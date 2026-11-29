@@ -5,6 +5,7 @@
 Nothing changes in the language: the editor writes (and reads) the same `make a sprite called NAME with pixel size N and M frames`
 letter-grid text HumanLang already has, so what it makes runs in the real interpreter unchanged and the old way of writing
 sprites by hand works exactly as before. You can go back and forth: draw, export, edit the code by hand, import it again.
+- **A hands-on lesson with the mascot:** the first time you open the editor (and any time from the Help button) the HumanLang mascot teaches you in 7 short steps: pick a colour, draw a pixel, erase it, add a second frame, draw on it, press Play, and export. Each step highlights the right button and waits until you have really done it (Next stays grey until then). A progress bar shows how far you are, and Back and Skip are always there. It runs on a practice sprite, and your own sprite is put back afterwards.
 - **A workspace laid out like Blender's:** tools in a slim column on the left (all eight always visible), the picture in the middle with its options and zoom above it, Colour and Sprite panels on the right (click a title to fold it), the frames timeline along the bottom and a status line under that. On a computer the editor fills the window, so nothing needs scrolling. Phones get a stacked layout.
 - **Tools:** Draw, Erase, Fill (flood fill), Pick (eyedropper), Line, Box and Circle (outline or filled), Move. Click-and-drag,
   zoom (wheel, pinch or buttons), pan (Space, middle mouse, or Move), a see-through checkerboard, a grid, always-sharp pixels,
@@ -23,7 +24,7 @@ sprites by hand works exactly as before. You can go back and forth: draw, export
   minimum height squashed pixel art), and a game that listens to no keys no longer shows touch buttons.
 - **Import code:** paste or open a sprite written by hand and it becomes a picture to edit; a mistake is explained by line.
 - **Save and open** in your browser (and as files), and **in your website account** when you are signed in (Save keeps both up to date, Open lists them under "In your account", and they show on your Account page), undo and redo that remember only what changed, a draft that survives a closed
-  tab, a short first-time tour, and a layout that works on phones.
+  tab, a short hands-on lesson, and a layout that works on phones.
 
 ## 0.7.1 - 2026-11-27 - "Flash"
 **HL v0.7.1 - Flash: a faster, smoother HumanLang everywhere** (the website, the Playground, and `hl` on your computer, because they

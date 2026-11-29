@@ -275,6 +275,19 @@ class SpriteEditorAccount(unittest.TestCase):
         self.assertIn("grid-template-areas", css)
         self.assertIn("overflow:hidden", css)
 
+    def test_the_lesson_is_there_with_its_controls_and_every_mascot_picture(self):
+        import sys
+        sys.path.insert(0, os.path.join(ROOT, "website"))
+        import build
+        page = build.sprites_page()
+        page = page if isinstance(page, str) else str(page)
+        for ident in ("sp-coach", "co-img", "co-bar", "co-wait", "co-skip", "co-back", "co-next", "h-tour"):
+            self.assertIn('id="%s"' % ident, page)
+        js = open(os.path.join(ROOT, "website", "static", "sprites.js"), encoding="utf-8").read()
+        import re
+        for pose in set(re.findall(r'pose: "(\w+)"', js)) | {"cheer", "thumbs", "goodjob", "hearteyes", "wow"}:
+            self.assertTrue(os.path.exists(os.path.join(ROOT, "website", "static", "mascot", pose + ".png")), pose)
+
 
 if __name__ == "__main__":
     unittest.main()

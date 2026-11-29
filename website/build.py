@@ -604,16 +604,20 @@ def sprites_page():
   <label class="sp-speed">Speed <input type="range" id="pv-speed" min="1" max="24" value="6" aria-label="Preview speed"></label></div>
  <div class="sp-actions"><button class="sp-btn primary" type="button" data-close>Close</button></div></div></dialog>
 
-<div class="sp-coach" id="sp-coach" hidden role="dialog" aria-label="Quick tour"><div class="sp-coach-n" id="co-n"></div><h4 id="co-t"></h4><p id="co-p"></p>
- <div class="sp-actions"><button class="sp-btn small" type="button" id="co-skip">Skip tour</button><span class="sp-grow"></span>
-  <button class="sp-btn small" type="button" id="co-back">Back</button><button class="sp-btn small primary" type="button" id="co-next">Next</button></div></div>
+<div class="sp-coach bl" id="sp-coach" hidden role="dialog" aria-label="Sprite Editor lesson">
+ <img class="sp-mas" id="co-img" src="mascot/jump.png" alt="" width="88" height="76" draggable="false">
+ <div class="sp-coach-body"><div class="sp-coach-n" id="co-n"></div>
+  <div class="sp-prog" id="co-bar" role="progressbar" aria-label="Lesson progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+  <h4 id="co-t"></h4><p id="co-p"></p><p class="sp-coach-wait" id="co-wait" role="status" aria-live="polite"></p>
+  <div class="sp-actions"><button class="sp-btn small" type="button" id="co-skip">Skip tutorial</button><span class="sp-grow"></span>
+   <button class="sp-btn small" type="button" id="co-back">Back</button><button class="sp-btn small primary" type="button" id="co-next">Next</button></div></div></div>
 
 <dialog class="sp-dlg wide" id="d-help"><div><h2>Help</h2>
  <p>Draw with the mouse (or your finger). When you are happy, press <b>Export to HumanLang</b> and copy the code into your program.</p>
  <div class="sp-keys"><div><b>P</b> Draw</div><div><b>E</b> Erase</div><div><b>F</b> Fill</div><div><b>I</b> Pick a colour</div><div><b>L</b> Line</div><div><b>R</b> Box</div><div><b>C</b> Circle</div><div><b>H</b> Move</div>
  <div><b>Space</b> + drag: move</div><div><b>Scroll</b> zoom</div><div><b>+ / -</b> zoom</div><div><b>0</b> fit</div><div><b>Ctrl+Z</b> undo</div><div><b>Ctrl+Y</b> redo</div><div><b>Ctrl+S</b> save</div><div><b>, / .</b> frame before / after</div><div><b>Enter</b> play</div></div>
  <p class="sp-hint">You can still write sprites by hand in HumanLang. This editor makes the same code, and <b>Import code</b> turns hand-written sprites into pictures.</p>
- <div class="sp-actions"><button class="sp-btn" type="button" id="h-tour">Show the quick tour</button><span class="sp-grow"></span><button class="sp-btn primary" type="button" data-close>Close</button></div></div></dialog>
+ <div class="sp-actions"><button class="sp-btn" type="button" id="h-tour">Play the tutorial again</button><span class="sp-grow"></span><button class="sp-btn primary" type="button" data-close>Close</button></div></div></dialog>
 </div>
 """
     from humanlang.design import CSS, EXTRA_COLOURS

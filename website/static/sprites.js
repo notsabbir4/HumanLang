@@ -53,7 +53,7 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
   };
-  const LIB = "hl-sprites-v1", DRAFT = "hl-sprite-draft-v1", PAL = "hl-sprite-palette-v1", RECENT = "hl-sprite-recent-v1", TOUR = "hl-sprite-tour-v1";
+  const LIB = "hl-sprites-v1", DRAFT = "hl-sprite-draft-v1", PAL = "hl-sprite-palette-v1", RECENT = "hl-sprite-recent-v1", TOUR = "hl-sprite-tour-v2", STASH = "hl-sprite-stash-v1";
   const rle = (buf) => { const o = []; for (let i = 0; i < buf.length;) { let j = i; while (j < buf.length && buf[j] === buf[i]) j++; o.push(buf[i], j - i); i = j; } return o; };
   const unrle = (a, n) => { const b = new Int32Array(n); let p = 0; for (let i = 0; i < a.length; i += 2) { b.fill(a[i], p, p + a[i + 1]); p += a[i + 1]; } return b; };
   const pack = (d) => ({ format: "hl-sprite", id: d.id, name: d.name, w: d.w, h: d.h, ps: d.ps, frames: d.frames.map(rle) });
@@ -592,27 +592,73 @@
   $("pv-speed").oninput = (e) => { fps = +e.target.value; $("f-speed").value = fps; $("f-fps").textContent = fps + "/s"; previewSpeed(); };
   document.querySelectorAll("[data-bg]").forEach((b) => (b.onclick = () => { $("pv-bg").className = "sp-pv-bg " + b.dataset.bg; document.querySelectorAll("[data-bg]").forEach((x) => x.classList.toggle("on", x === b)); }));
 
-  // ---- the quick tour -------------------------------------------------------------------------------------------------------------------------------------------
+  // ---- the tutorial: a short hands-on lesson. The mascot teaches; every step waits until you have done the thing. -----------------------------------------------------
+  const POSES = ["jump", "point", "code", "oops", "idea", "run", "party", "cheer", "thumbs", "goodjob", "hearteyes", "wow"];
+  POSES.forEach((n) => { const im = new Image(); im.src = "mascot/" + n + ".png"; });
+  const countPix = () => { const f = doc.frames[doc.cur]; let n = 0; for (let i = 0; i < f.length; i++) if (f[i] !== T) n++; return n; };
+  let base = { pix: 0, frames: 1 }, touched = {};
   const STEPS = [
-    ["1. Choose a colour", "Click a colour in your palette. You can also type a code like #ff8800 or a name like sky blue.", "#p-colour"],
-    ["2. Draw", "Click or drag on the squares to colour them. Scroll to zoom in and out.", "#sp-wrap"],
-    ["3. Erase", "The Erase tool makes pixels see-through again (the checkerboard). Press E, or click it.", '[data-tool="eraser"]'],
-    ["4. Add a frame", "Frames make a sprite move. Press Add to make a second picture, change it a little, then press Play.", "#f-add"],
-    ["5. Export", "When you are done, press Export to HumanLang, copy the code and paste it into your program.", "#b-export"],
+    { pose: "jump", fx: "hop", t: "Hi! Let's draw your first sprite", p: "I'll show you in about two minutes. You do each little thing yourself, and I'll tell you when it worked. This is a practice sprite, so you can't break anything.", sel: null, pos: "bl" },
+    { pose: "point", t: "Pick a colour", p: "This is your palette. Click any colour square.", sel: "#p-colour", pos: "bl", wait: "Click a colour on the right.", check: () => touched.colour },
+    { pose: "code", t: "Draw a pixel", p: "The checkerboard is your picture. Each square is one pixel. Click one square to colour it.", sel: "#sp-wrap", pos: "br", wait: "Click a square on the checkerboard.", start: () => setTool("pencil"), check: () => countPix() > base.pix },
+    { pose: "oops", t: "Oops! Erase it", p: "The Erase tool makes a pixel see-through again. Click Erase (left side), then click your pixel.", sel: '[data-tool="eraser"]', pos: "br", wait: "Click Erase, then click the pixel you drew.", check: () => touched.erased },
+    { pose: "idea", t: "Make a second frame", p: "A sprite moves like a flip-book: each frame is one page. Press Add to make a new page.", sel: "#f-add", pos: "tl", wait: "Press Add at the bottom.", check: () => doc.frames.length > base.frames },
+    { pose: "point", t: "Draw on the new frame", p: "Frame 2 is empty. Choose Draw (or press P) and put a pixel somewhere different, so the picture changes.", sel: "#sp-wrap", pos: "br", wait: "Click a square on the checkerboard.", start: () => { if (tool !== "pencil") setTool("pencil"); }, check: () => countPix() > base.pix },
+    { pose: "run", fx: "run", t: "Watch it move!", p: "Press Play. The editor flips between your frames, again and again. That is an animation.", sel: "#f-play", pos: "tl", wait: "Press the blue Play button at the bottom.", check: () => playing && doc.frames.length > 1 },
+    { pose: "code", t: "Turn it into code", p: "Press Export to HumanLang. It writes your sprite as HumanLang code that you can copy into your program.", sel: "#b-export", pos: "bl", wait: "Press Export at the top.", check: () => $("d-export").open },
+    { pose: "party", fx: "hop", t: "You did it!", p: "You drew, erased, animated and exported a sprite. Press New to start a real one. You can play this lesson again any time from the Help button (?).", sel: null, pos: "bl", last: true },
   ];
-  let step = -1, ringed = null;
+  const REACT = ["cheer", "thumbs", "goodjob", "hearteyes", "wow"];
+  let step = -1, ringed = null, tickT = 0, done = new Set(), stash = null;
+  const mas = $("co-img");
+  function setMas(pose, fx) { mas.src = "mascot/" + pose + ".png"; mas.className = "sp-mas" + (fx ? " " + fx : ""); }
+  function tourBegin() {
+    const f = doc.frames, has = f.length > 1 || f.some((fr) => fr.some((v) => v !== T));
+    stash = has ? { doc: pack(doc), dirty, saved } : null;
+    if (stash) store.set(STASH, stash);
+    load({ id: newId(), name: has ? "practice" : (doc.name || "player"), w: 16, h: 16, ps: 4, frames: [new Int32Array(256).fill(T)], cur: 0 });
+    done = new Set();
+  }
+  function tourEnd() {
+    clearInterval(tickT); step = -1; $("sp-coach").hidden = true; if (ringed) ringed.classList.remove("sp-ring"); ringed = null; store.set(TOUR, 1);
+    if (stash) { const st = stash; stash = null; try { load(unpack(st.doc), "Back to your sprite."); dirty = !!st.dirty; saved = !!st.saved; updateInfo(); saveDraftSoon(); } catch (e) { /* keep the practice one */ } }
+    store.set(STASH, null);
+  }
+  function complete(i) {
+    done.add(i); const r = REACT[Math.floor(Math.random() * REACT.length)];
+    setMas(r, "hop"); $("co-wait").textContent = "✔ Nice! Press Next."; $("co-wait").className = "sp-coach-wait ok";
+    $("co-next").disabled = false; $("co-next").classList.add("pulse");
+  }
   function tour(i) {
     if (ringed) ringed.classList.remove("sp-ring");
-    if (i < 0 || i >= STEPS.length) { step = -1; $("sp-coach").hidden = true; ringed = null; store.set(TOUR, 1); return; }
-    step = i; const [t, p, sel] = STEPS[i];
-    $("co-n").textContent = "Quick tour · " + (i + 1) + " of " + STEPS.length; $("co-t").textContent = t; $("co-p").textContent = p;
-    $("co-back").disabled = i === 0; $("co-next").textContent = i === STEPS.length - 1 ? "Done" : "Next";
-    ringed = document.querySelector(sel); if (ringed) { ringed.classList.add("sp-ring"); }
-    $("sp-coach").hidden = false;
+    if (i < 0 || i >= STEPS.length) { tourEnd(); return; }
+    if (step < 0 && !stash && i === 0) tourBegin();
+    step = i; touched = {}; const st = STEPS[i]; base = { pix: countPix(), frames: doc.frames.length };
+    if (st.start) st.start();
+    const n = STEPS.length - 1;   // the welcome and the last card are not "steps"
+    $("co-n").textContent = i === 0 ? "Quick lesson · 2 minutes" : st.last ? "All done" : "Step " + i + " of " + (n - 1);
+    $("co-bar").firstElementChild.style.width = Math.round((i / n) * 100) + "%"; $("co-bar").setAttribute("aria-valuenow", String(Math.round((i / n) * 100)));
+    $("co-t").textContent = st.t; $("co-p").textContent = st.p;
+    setMas(st.pose, st.fx);
+    const needs = !!st.check && !done.has(i);
+    $("co-wait").hidden = !st.check; $("co-wait").textContent = needs ? st.wait : "✔ Done. Press Next."; $("co-wait").className = "sp-coach-wait" + (needs ? "" : " ok");
+    $("co-back").disabled = i === 0; $("co-back").hidden = false;
+    $("co-skip").hidden = !!st.last; $("co-next").disabled = needs; $("co-next").classList.remove("pulse");
+    $("co-next").textContent = st.last ? "Finish" : i === 0 ? "Let's go!" : "Next";
+    $("sp-coach").className = "sp-coach " + st.pos; $("sp-coach").hidden = false;
+    ringed = st.sel ? document.querySelector(st.sel) : null;
+    if (ringed) { ringed.classList.add("sp-ring"); if (matchMedia("(max-width:900px)").matches) ringed.scrollIntoView({ block: "start", behavior: "smooth" }); }
+    clearInterval(tickT);
+    if (needs) tickT = setInterval(() => { if (step === i && !done.has(i) && STEPS[i].check()) { complete(i); clearInterval(tickT); } }, 150);
   }
   $("co-next").onclick = () => tour(step + 1); $("co-back").onclick = () => tour(step - 1); $("co-skip").onclick = () => tour(-1);
+  document.addEventListener("click", (e) => { if (step >= 0 && e.target.closest && e.target.closest("#c-pal button, #c-recent button")) touched.colour = true; }, true);
+  $("c-hex").addEventListener("change", () => { if (step >= 0) touched.colour = true; });
+  $("c-input").addEventListener("input", () => { if (step >= 0) touched.colour = true; });
+  $("sp-canvas").addEventListener("pointerup", () => { if (step >= 0 && tool === "eraser") touched.erased = true; });
+  $("d-export").addEventListener("close", () => { if (step === 7) { $("sp-coach").hidden = true; tour(8); } });
   $("b-help").onclick = () => openDlg($("d-help"));
-  $("h-tour").onclick = () => { $("d-help").close(); tour(0); };
+  $("h-tour").onclick = () => { $("d-help").close(); if (step >= 0) tourEnd(); tour(0); };
 
   // ---- the keyboard ----------------------------------------------------------------------------------------------------------------------------------------------------------
   const KEYS = { p: "pencil", e: "eraser", f: "bucket", i: "picker", l: "line", r: "rect", c: "oval", h: "hand" };
@@ -648,9 +694,11 @@
 
   // ---- start -----------------------------------------------------------------------------------------------------------------------------------------------------------------
   if (window.ResizeObserver) new ResizeObserver(() => { layout(); }).observe(wrap); else window.addEventListener("resize", layout);
+  const stashed = store.get(STASH, null);   // the tab was closed in the middle of the lesson: bring the real sprite back
+  if (stashed && stashed.doc) { store.set(DRAFT, stashed); store.set(STASH, null); }
   const draft = store.get(DRAFT, null);
   if (draft && draft.doc) { try { doc = unpack(draft.doc); dirty = !!draft.dirty; saved = !!draft.saved; } catch (e) { /* start fresh */ } }
   setTool("pencil"); renderColours(); renderFrames(); syncProps(); updateUndoUi(); buildChecker(); layout(); fit(); miniDraw(); updateInfo();
-  if (!store.get(TOUR, 0) && !(draft && draft.doc)) setTimeout(() => tour(0), 500);
+  if (!store.get(TOUR, 0)) setTimeout(() => tour(0), 600);
   window.HLSpriteEditor = { get doc() { return doc; }, tool: () => tool, undoCount: () => undoSt.length };   // for the tests
 })();
