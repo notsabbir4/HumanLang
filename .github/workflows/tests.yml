@@ -19,6 +19,8 @@ jobs:
       - name: Show the failures
         if: failure()
         shell: python
+        env:
+          PYTHONIOENCODING: utf-8
         run: |
           text = open("test.log", encoding="utf-8", errors="replace").read()
           print(text[-6000:])
