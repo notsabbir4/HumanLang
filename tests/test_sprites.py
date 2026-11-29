@@ -28,7 +28,7 @@ def node(script):
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
         f.write(PRELUDE % (json.dumps(CORE), json.dumps(data)) + script)
     try:
-        r = subprocess.run([NODE, f.name], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([NODE, f.name], capture_output=True, text=True, encoding="utf-8", timeout=60)
     finally:
         os.unlink(f.name)
     if r.returncode:
