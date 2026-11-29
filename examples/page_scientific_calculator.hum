@@ -1,0 +1,199 @@
+note: A scientific calculator: the looks AND the maths. Press the buttons, then "=". Angles are in degrees.
+note: Try: sin(30) = 0.5, 2^10, sqrt(144) with the √ button, 5! (a factorial), 50% (half), pi and e.
+use math
+use text
+
+set expr to ""
+set ans to "0"
+set history to ""
+set oops to ""
+set fresh to no
+
+set keys to list of "sin", "cos", "tan", "ln", "log", "√", "x²", "^", "π", "e", "(", ")", "!", "%", "⌫", "7", "8", "9", "÷", "AC", "4", "5", "6", "×", "Ans", "1", "2", "3", "−", "+", "0", ".", "abs", "1/x", "="
+set functions to list of "sin", "cos", "tan", "ln", "log", "√", "abs", "1/x", "π", "e", "x²", "^", "!", "%"
+set operators to list of "+", "−", "×", "÷", "^", "x²", "!", "%"
+
+note: what a button types into the formula
+define typed with k
+    if k is "√"
+        give back "sqrt("
+    if k is "x²"
+        give back "^2"
+    if k is "π"
+        give back "pi"
+    if k is "1/x"
+        give back "1/("
+    if k is "Ans"
+        give back ans
+    if functions contains k and length of k is greater than 1
+        give back k + "("
+    give back k
+
+note: digits, signs, brackets and functions
+define press with k
+    change oops to ""
+    if fresh
+        note: right after "=": a sign carries on with the answer, anything else starts a new sum
+        if operators contains k
+            change expr to ans
+        otherwise
+            change expr to ""
+        change fresh to no
+    change expr to expr + typed with k
+
+define clear_all
+    change expr to ""
+    change history to ""
+    change oops to ""
+    change fresh to no
+
+define backspace
+    change oops to ""
+    if fresh
+        change fresh to no
+    if length of expr is greater than 0
+        change expr to first (length of expr - 1) letters of expr
+
+define equals
+    if expr is not ""
+        try
+            set value to calculate expr
+            set shown to text of (round of value to 10 places)
+            change history to expr + " ="
+            change ans to shown
+            change expr to shown
+            change fresh to yes
+            change oops to ""
+        if that fails
+            change oops to problem
+
+show a page titled "Scientific calculator" with background "#1b1f2b", centered
+    put a heading "Scientific calculator" with colour white, size big
+    put a box with background "#10131b", padding 14, rounded 18, shadow, space between 8, width 380
+        put a box with background "#0a0c12", rounded 12, padding 12, space between 4
+            put a text history with size small, align right, colour "#8b93a7"
+            set screen to expr
+            if screen is ""
+                set screen to "0"
+            put a text screen with size huge, align right, colour white, bold
+            if oops is not ""
+                put a text oops with size small, align right, colour "#ff6b6b"
+            otherwise
+                put a text "angles are in degrees" with size small, align right, colour "#5d6579"
+        put a box with columns 5, space between 8
+            for each key in keys
+                if key is "="
+                    put a button key with background "#ff9f0a", colour white, rounded 10, height 44, bold
+                otherwise if key is "AC" or key is "⌫"
+                    put a button key with background "#c0392b", colour white, rounded 10, height 44
+                otherwise if operators contains key
+                    put a button key with background "#3a4258", colour "#ffb84d", rounded 10, height 44, bold
+                otherwise if functions contains key or key is "Ans"
+                    put a button key with background "#26304a", colour "#9ec5ff", rounded 10, height 44
+                otherwise
+                    put a button key with background "#eef1f7", colour "#10131b", rounded 10, height 44, bold
+
+when the button "sin" is clicked
+    press with "sin"
+
+when the button "cos" is clicked
+    press with "cos"
+
+when the button "tan" is clicked
+    press with "tan"
+
+when the button "ln" is clicked
+    press with "ln"
+
+when the button "log" is clicked
+    press with "log"
+
+when the button "√" is clicked
+    press with "√"
+
+when the button "x²" is clicked
+    press with "x²"
+
+when the button "^" is clicked
+    press with "^"
+
+when the button "π" is clicked
+    press with "π"
+
+when the button "e" is clicked
+    press with "e"
+
+when the button "(" is clicked
+    press with "("
+
+when the button ")" is clicked
+    press with ")"
+
+when the button "!" is clicked
+    press with "!"
+
+when the button "%" is clicked
+    press with "%"
+
+when the button "⌫" is clicked
+    backspace
+
+when the button "7" is clicked
+    press with "7"
+
+when the button "8" is clicked
+    press with "8"
+
+when the button "9" is clicked
+    press with "9"
+
+when the button "÷" is clicked
+    press with "÷"
+
+when the button "AC" is clicked
+    clear_all
+
+when the button "4" is clicked
+    press with "4"
+
+when the button "5" is clicked
+    press with "5"
+
+when the button "6" is clicked
+    press with "6"
+
+when the button "×" is clicked
+    press with "×"
+
+when the button "Ans" is clicked
+    press with "Ans"
+
+when the button "1" is clicked
+    press with "1"
+
+when the button "2" is clicked
+    press with "2"
+
+when the button "3" is clicked
+    press with "3"
+
+when the button "−" is clicked
+    press with "−"
+
+when the button "+" is clicked
+    press with "+"
+
+when the button "0" is clicked
+    press with "0"
+
+when the button "." is clicked
+    press with "."
+
+when the button "abs" is clicked
+    press with "abs"
+
+when the button "1/x" is clicked
+    press with "1/x"
+
+when the button "=" is clicked
+    equals

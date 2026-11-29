@@ -20,6 +20,52 @@ def click(values):
     return json.loads(livehost.event(json.dumps({"type": "click", "name": "", "text": "Add", "values": values})))
 
 
+CALC = os.path.join(os.path.dirname(__file__), "..", "examples", "page_scientific_calculator.hum")
+
+
+def press(*keys):
+    out = None
+    for k in keys:
+        out = json.loads(livehost.event(json.dumps({"type": "click", "name": "", "text": k, "values": {}})))
+    return out
+
+
+class ScientificCalculatorTests(unittest.TestCase):
+    """The Playground's calculator example really calculates: it is checked button by button."""
+
+    def setUp(self):
+        with open(CALC, encoding="utf-8") as f:
+            r = json.loads(livehost.start(f.read()))
+        self.assertTrue(r["live"], r)
+        self.assertNotIn("error", r, r)
+
+    def shows(self, answer, *keys):
+        press("AC")
+        self.assertIn(">%s<" % answer, press(*keys)["html"], keys)
+
+    def test_basic_sums_and_the_order_of_maths(self):
+        self.shows("14", "2", "+", "3", "×", "4", "=")
+        self.shows("0.3", "0", ".", "1", "+", "0", ".", "2", "=")
+        self.shows("14", "2", "(", "3", "+", "4", ")", "=")
+
+    def test_scientific_buttons(self):
+        self.shows("0.5", "sin", "3", "0", ")", "=")
+        self.shows("12", "√", "1", "4", "4", ")", "=")
+        self.shows("1024", "2", "^", "1", "0", "=")
+        self.shows("120", "5", "!", "=")
+        self.shows("2", "log", "1", "0", "0", ")", "=")
+        self.shows("49", "7", "x²", "=")
+
+    def test_continuing_with_the_answer_and_ans(self):
+        self.shows("82", "9", "×", "9", "=", "+", "1", "=")
+        self.shows("50", "6", "×", "7", "=", "AC", "Ans", "+", "8", "=")
+
+    def test_a_mistake_is_explained_not_crashed(self):
+        press("AC")
+        self.assertIn("divide by zero", press("1", "÷", "0", "=")["html"])
+        self.assertIn(">0<", press("AC")["html"])
+
+
 class LiveTests(unittest.TestCase):
     def test_click_updates_page(self):
         r = json.loads(livehost.start(PROG))

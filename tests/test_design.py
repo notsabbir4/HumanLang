@@ -134,7 +134,7 @@ class Drawings(unittest.TestCase):
         self.assertIn("crispEdges", html)
 
     def test_pixel_art_by_itself_and_a_football(self):
-        for name in ("page_pixel_hero.hum", "page_football.hum", "page_calculator.hum"):
+        for name in ("page_pixel_hero.hum", "page_football.hum", "page_scientific_calculator.hum"):
             with open(os.path.join(ROOT, "examples", name), encoding="utf-8") as f:
                 _, html = build(f.read())
             self.assertIn("<svg" if "calculator" not in name else "<button", html)

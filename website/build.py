@@ -780,7 +780,7 @@ def main():
         ("Start here", [("hello.hum", "Hello, world"), ("greet.hum", "Ask and answer"), ("loops.hum", "Lists and loops"),
                         ("fizzbuzz.hum", "FizzBuzz"), ("functions.hum", "Your own functions")]),
         ("Small programs", [("guess.hum", "Guess the number"), ("rock_paper_scissors.hum", "Rock, paper, scissors"), ("age_calculator.hum", "Age calculator")]),
-        ("Pictures and pages", [("page_football.hum", "A football on a pitch"), ("page_pixel_hero.hum", "A pixel art hero"), ("page_calculator.hum", "A calculator's looks")]),
+        ("Pictures and pages", [("page_football.hum", "A football on a pitch"), ("page_pixel_hero.hum", "A pixel art hero"), ("page_scientific_calculator.hum", "A scientific calculator")]),
         ("Games (more on the Games page)", [("humanlang_odyssey.hum", "HUMANLANG ODYSSEY"), ("planet_defenders_2.hum", "PLANET DEFENDERS 2")]),
     ]
     listed = {f for _, items in menu for f, _ in items}
