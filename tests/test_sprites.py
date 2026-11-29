@@ -290,6 +290,17 @@ class SpriteEditorAccount(unittest.TestCase):
         for pose in set(re.findall(r'pose: "(\w+)"', js)) | {"cheer", "thumbs", "goodjob", "hearteyes", "wow"}:
             self.assertTrue(os.path.exists(os.path.join(ROOT, "website", "static", "mascot", pose + ".png")), pose)
 
+    def test_the_playground_examples_menu_is_short_grouped_and_every_item_exists(self):
+        import sys
+        sys.path.insert(0, os.path.join(ROOT, "website"))
+        src = open(os.path.join(ROOT, "website", "build.py"), encoding="utf-8").read()
+        import re
+        files = re.findall(r'\("([\w]+\.hum)", "', src[src.index("menu = ["):src.index("listed =")])
+        self.assertTrue(8 <= len(files) <= 16, len(files))
+        for f in files:
+            self.assertTrue(os.path.exists(os.path.join(ROOT, "examples", f)) or os.path.exists(os.path.join(ROOT, "games", f)), f)
+        self.assertNotIn("limit_test.hum", files)
+
 
 if __name__ == "__main__":
     unittest.main()

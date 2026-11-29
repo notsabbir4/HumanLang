@@ -299,7 +299,7 @@ one meaning, so you can trust what you read.</p></div>
     return page("HumanLang - code that reads like you talk", body, "index.html", extra_body='<script src="learn-core.js"></script><script src="home-course.js"></script>')
 
 
-def playground_page(examples):
+def playground_page(examples, menu):
     body = """
 <div class="ide">
 <div class="ide-top">
@@ -368,7 +368,7 @@ They stay in this browser only. Use them by name, for example <code>draw the pic
 </div>
 """
     words = {"k": CONTROL + STATEMENT + DESIGN, "o": OPERATORS, "f": BUILTINS, "v": CONSTANTS}
-    script = (f'<script>window.HL_REPO = {json.dumps(REPO)}; window.HL_EXAMPLES = {json.dumps(examples)}; window.HL_WORDS = {json.dumps(words)};</script>\n'
+    script = (f'<script>window.HL_REPO = {json.dumps(REPO)}; window.HL_EXAMPLES = {json.dumps(examples)}; window.HL_MENU = {json.dumps(menu)}; window.HL_WORDS = {json.dumps(words)};</script>\n'
               '<script src="arcade.js"></script><script src="community-lib.js"></script><script src="playground.js"></script>'
               '<script src="collab-core.js"></script><script src="collab.js"></script><script src="save.js"></script>')
     return page("Playground - HumanLang", body, "playground.html", extra_body=script, main_class="ide-page")
@@ -774,6 +774,17 @@ def main():
     for p in sorted(glob.glob(os.path.join(ROOT, "examples", "*.hum"))):
         name = os.path.basename(p)
         examples[name] = {"code": read(p), "inputs": answers.get(name, "")}
+    # The Examples menu: a short, grouped list. Files not named here stay in the repo but are not offered (the Games page opens
+    # every game in the Playground by its file name, so the games stay loadable by link).
+    menu = [
+        ("Start here", [("hello.hum", "Hello, world"), ("greet.hum", "Ask and answer"), ("loops.hum", "Lists and loops"),
+                        ("fizzbuzz.hum", "FizzBuzz"), ("functions.hum", "Your own functions")]),
+        ("Small programs", [("guess.hum", "Guess the number"), ("rock_paper_scissors.hum", "Rock, paper, scissors"), ("age_calculator.hum", "Age calculator")]),
+        ("Pictures and pages", [("page_football.hum", "A football on a pitch"), ("page_pixel_hero.hum", "A pixel art hero"), ("page_calculator.hum", "A calculator's looks")]),
+        ("Games (more on the Games page)", [("humanlang_odyssey.hum", "HUMANLANG ODYSSEY"), ("planet_defenders_2.hum", "PLANET DEFENDERS 2")]),
+    ]
+    listed = {f for _, items in menu for f, _ in items}
+    examples = {k: v for k, v in examples.items() if k in listed}
     games = []
     with open(os.path.join(ROOT, "games", "index.json"), encoding="utf-8") as f:
         for g in json.load(f):
@@ -807,7 +818,7 @@ def main():
     write(os.path.join(out, "install.html"), download_page())
     write(os.path.join(out, "editors.html"), doc_page("Editors", read(os.path.join(HERE, "editors_page.md")), "editors.html"))
     write(os.path.join(out, "changelog.html"), doc_page("What's new", read(os.path.join(ROOT, "CHANGELOG.md")), "changelog.html"))
-    write(os.path.join(out, "playground.html"), playground_page(examples))
+    write(os.path.join(out, "playground.html"), playground_page(examples, menu))
     write(os.path.join(out, "games.html"), games_page(games))
     write(os.path.join(out, "sprites.html"), sprites_page())
     write(os.path.join(out, "community.html"), community_page())

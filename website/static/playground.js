@@ -374,14 +374,21 @@
     for (const [n, f] of Object.entries(ex.files || {})) myFiles[n] = { kind: f.kind, url: f.url, size: f.size || 0 };   // a game's own files come along (this visit only)
     renderFiles();
     code.value = ex.code; inputs.value = ex.inputs || ""; show("", false); lastPage = null; tabPreview.hidden = true; showTab("console");
+    if (!pick.querySelector('option[value="' + name + '"]')) {   // a game opened from the Games page that the menu does not list
+      let g = pick.querySelector("optgroup.opened"); if (!g) { g = document.createElement("optgroup"); g.className = "opened"; g.label = "Opened from the Games page"; pick.insertBefore(g, pick.firstChild); }
+      const o = document.createElement("option"); o.value = name; o.textContent = name.replace(/\.hum$/, "").replace(/_/g, " ").toUpperCase(); g.appendChild(o);
+    }
     pick.value = name; code.scrollTop = 0; code.scrollLeft = 0; refresh(); liveSoon();
   }
 
   function encode(text) { return btoa(String.fromCharCode(...new TextEncoder().encode(text))); }
   function decode(b64) { return new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); }
 
-  for (const name of Object.keys(examples)) {
-    const o = document.createElement("option"); o.value = name; o.textContent = name; pick.appendChild(o);
+  const titles = {};
+  for (const [group, items] of window.HL_MENU) {
+    const g = document.createElement("optgroup"); g.label = group;
+    for (const [file, label] of items) { titles[file] = label; if (!examples[file]) continue; const o = document.createElement("option"); o.value = file; o.textContent = label; g.appendChild(o); }
+    pick.appendChild(g);
   }
   pick.onchange = () => loadExample(pick.value);
   runBtn.onclick = () => run(); stopBtn.onclick = stop;
