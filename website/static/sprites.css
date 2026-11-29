@@ -120,9 +120,11 @@ button.sp-seg.on{background:var(--acc);border-color:var(--acc);color:var(--accfg
 .sp-keys b{display:inline-block;min-width:34px;text-align:center;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:0 6px;margin-right:6px}
 
 /* the tour */
+.sp-coach[hidden],.sp-app [hidden]{display:none!important}
 .sp-coach{position:fixed;width:min(372px,94vw);display:flex;gap:10px;background:#fff;color:#10141c;border-radius:16px;padding:12px 14px 12px 8px;box-shadow:0 18px 60px #000b;z-index:60;animation:coachin .25s ease-out both}
 .sp-coach.bl{left:62px;bottom:40px}.sp-coach.br{right:14px;bottom:40px}.sp-coach.tl{left:62px;top:118px}
 .sp-coach-body{flex:1;min-width:0}
+.sp-coach.big{width:min(440px,94vw)}.sp-coach ul{margin:2px 0 8px;padding-left:18px;color:#38425a;font-size:.9rem}.sp-coach li{margin:0 0 4px}.sp-coach code{background:#eef2fa;border-radius:5px;padding:1px 5px;font-size:.85em}
 .sp-coach h4{margin:2px 0 4px;font-size:1.05rem}.sp-coach p{margin:0 0 8px;color:#38425a;font-size:.93rem}
 .sp-coach-n{font-size:.74rem;color:#5b6784;font-weight:700;text-transform:uppercase;letter-spacing:.6px}
 .sp-prog{height:6px;border-radius:99px;background:#e3e9f6;margin:5px 0 8px;overflow:hidden}.sp-prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,#1c9bff,#3ecf8e);border-radius:99px;transition:width .35s}

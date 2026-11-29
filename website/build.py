@@ -610,7 +610,7 @@ def sprites_page():
   <div class="sp-prog" id="co-bar" role="progressbar" aria-label="Lesson progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
   <h4 id="co-t"></h4><p id="co-p"></p><p class="sp-coach-wait" id="co-wait" role="status" aria-live="polite"></p>
   <div class="sp-actions"><button class="sp-btn small" type="button" id="co-skip">Skip tutorial</button><span class="sp-grow"></span>
-   <button class="sp-btn small" type="button" id="co-back">Back</button><button class="sp-btn small primary" type="button" id="co-next">Next</button></div></div></div>
+   <button class="sp-btn small" type="button" id="co-back">Back</button><button class="sp-btn small" type="button" id="co-keep" hidden>Keep my heart</button><button class="sp-btn small primary" type="button" id="co-next">Next</button></div></div></div>
 
 <dialog class="sp-dlg wide" id="d-help"><div><h2>Help</h2>
  <p>Draw with the mouse (or your finger). When you are happy, press <b>Export to HumanLang</b> and copy the code into your program.</p>

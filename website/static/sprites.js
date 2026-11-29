@@ -44,7 +44,7 @@
   const newId = () => "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   let doc = { id: newId(), name: "player", w: 16, h: 16, ps: 4, frames: [new Int32Array(256).fill(T)], cur: 0 };
   let tool = "pencil", color = 0xe43a4c, shapeFilled = false, dirty = false, saved = false;
-  let showGrid = true, onion = false, playing = false, playIdx = 0, fps = 6;
+  let guide = null, showGrid = true, onion = false, playing = false, playIdx = 0, fps = 6;
   let undoSt = [], redoSt = [];
   const MAX_UNDO = 300, MAX_STRUCT = 40;
 
@@ -134,6 +134,7 @@
     if (onion && doc.cur > 0) { toImage(doc.frames[doc.cur - 1], onionCv, doc.w, doc.h); ctx.globalAlpha = 0.3; ctx.drawImage(onionCv, ox, oy, W, H); ctx.globalAlpha = 1; }
     if (offDirty || off.width !== doc.w || off.height !== doc.h) { toImage(frame(), off, doc.w, doc.h); offDirty = false; }
     ctx.drawImage(off, ox, oy, W, H);
+    if (guide) drawGuide(ox, oy, z);
     if (preview) {
       ctx.fillStyle = tool === "eraser" ? "#ffffff66" : css(color);
       for (const [x, y] of preview) ctx.fillRect(ox + x * z, oy + y * z, z, z);
@@ -147,6 +148,27 @@
     ctx.strokeStyle = "rgba(255,255,255,.45)"; ctx.lineWidth = 1; ctx.strokeRect(ox - 0.5, oy - 0.5, W + 1, H + 1);
     if (hover && !panning && tool !== "hand") {
       ctx.strokeStyle = "#ffffffcc"; ctx.lineWidth = Math.max(1, Math.round(dpr)); ctx.strokeRect(ox + hover[0] * z + 0.5, oy + hover[1] * z + 0.5, z - 1, z - 1);
+    }
+  }
+
+  // the lesson's "draw this" picture: faint dashed squares to colour in, and a red cross on a pixel to erase
+  function drawGuide(ox, oy, z) {
+    const f = frame(), pad = Math.max(2, Math.round(z * 0.12));
+    if (guide.cells) {
+      ctx.save(); ctx.setLineDash([Math.max(3, z * 0.25), Math.max(3, z * 0.2)]); ctx.lineWidth = Math.max(1, Math.round(dpr * 1.5));
+      ctx.fillStyle = "rgba(124,199,255,.22)"; ctx.strokeStyle = "#7cc7ff";
+      for (const [x, y] of guide.cells) { if (f[y * doc.w + x] !== T) continue; ctx.fillRect(ox + x * z, oy + y * z, z, z); ctx.strokeRect(ox + x * z + pad, oy + y * z + pad, z - 2 * pad, z - 2 * pad); }
+      ctx.restore();
+    }
+    if (guide.mark) {
+      const [x, y] = guide.mark; if (f[y * doc.w + x] === T) return;
+      const x0 = ox + x * z, y0 = oy + y * z, q = pad * 1.4;
+      ctx.save(); ctx.lineCap = "round"; ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.fillRect(x0, y0, z, z);
+      for (const [col, w] of [["#000000", Math.max(4, Math.round(z * 0.3))], ["#ff2d2d", Math.max(2, Math.round(z * 0.17))]]) {
+        ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath();
+        ctx.moveTo(x0 + q, y0 + q); ctx.lineTo(x0 + z - q, y0 + z - q); ctx.moveTo(x0 + z - q, y0 + q); ctx.lineTo(x0 + q, y0 + z - q); ctx.stroke();
+      }
+      ctx.strokeStyle = "#ffe14d"; ctx.lineWidth = Math.max(2, Math.round(z * 0.1)); ctx.strokeRect(x0 + 1, y0 + 1, z - 2, z - 2); ctx.restore();
     }
   }
 
@@ -592,37 +614,47 @@
   $("pv-speed").oninput = (e) => { fps = +e.target.value; $("f-speed").value = fps; $("f-fps").textContent = fps + "/s"; previewSpeed(); };
   document.querySelectorAll("[data-bg]").forEach((b) => (b.onclick = () => { $("pv-bg").className = "sp-pv-bg " + b.dataset.bg; document.querySelectorAll("[data-bg]").forEach((x) => x.classList.toggle("on", x === b)); }));
 
-  // ---- the tutorial: a short hands-on lesson. The mascot teaches; every step waits until you have done the thing. -----------------------------------------------------
+  // ---- the tutorial: a short hands-on lesson. The mascot teaches; the picture to draw is shown on the canvas; every step waits until you have done the thing. -----------------------------------------------------
   const POSES = ["jump", "point", "code", "oops", "idea", "run", "party", "cheer", "thumbs", "goodjob", "hearteyes", "wow"];
   POSES.forEach((n) => { const im = new Image(); im.src = "mascot/" + n + ".png"; });
   const countPix = () => { const f = doc.frames[doc.cur]; let n = 0; for (let i = 0; i < f.length; i++) if (f[i] !== T) n++; return n; };
-  let base = { pix: 0, frames: 1 }, touched = {};
+  // the heart, 16x16: rows 6-9, with its tip at (7,9); the second picture is the heart without the tip, 2 squares higher
+  const HEART = [[6, 6], [8, 6], [5, 7], [6, 7], [7, 7], [8, 7], [9, 7], [6, 8], [7, 8], [8, 8], [7, 9]];
+  const TIP = [7, 9], HEART2 = [[6, 4], [8, 4], [5, 5], [6, 5], [7, 5], [8, 5], [9, 5], [6, 6], [7, 6], [8, 6]];
+  const filled = (fi, cells) => { const f = doc.frames[fi]; return f ? cells.filter(([x, y]) => f[y * doc.w + x] !== T).length : 0; };
+  let base = { pix: 0, frames: 1 }, touched = {}, onionWas = false;
   const STEPS = [
-    { pose: "jump", fx: "hop", t: "Hi! Let's draw your first sprite", p: "I'll show you in about two minutes. You do each little thing yourself, and I'll tell you when it worked. This is a practice sprite, so you can't break anything.", sel: null, pos: "bl" },
-    { pose: "point", t: "Pick a colour", p: "This is your palette. Click any colour square.", sel: "#p-colour", pos: "bl", wait: "Click a colour on the right.", check: () => touched.colour },
-    { pose: "code", t: "Draw a pixel", p: "The checkerboard is your picture. Each square is one pixel. Click one square to colour it.", sel: "#sp-wrap", pos: "br", wait: "Click a square on the checkerboard.", start: () => setTool("pencil"), check: () => countPix() > base.pix },
-    { pose: "oops", t: "Oops! Erase it", p: "The Erase tool makes a pixel see-through again. Click Erase (left side), then click your pixel.", sel: '[data-tool="eraser"]', pos: "br", wait: "Click Erase, then click the pixel you drew.", check: () => touched.erased },
-    { pose: "idea", t: "Make a second frame", p: "A sprite moves like a flip-book: each frame is one page. Press Add to make a new page.", sel: "#f-add", pos: "tl", wait: "Press Add at the bottom.", check: () => doc.frames.length > base.frames },
-    { pose: "point", t: "Draw on the new frame", p: "Frame 2 is empty. Choose Draw (or press P) and put a pixel somewhere different, so the picture changes.", sel: "#sp-wrap", pos: "br", wait: "Click a square on the checkerboard.", start: () => { if (tool !== "pencil") setTool("pencil"); }, check: () => countPix() > base.pix },
-    { pose: "run", fx: "run", t: "Watch it move!", p: "Press Play. The editor flips between your frames, again and again. That is an animation.", sel: "#f-play", pos: "tl", wait: "Press the blue Play button at the bottom.", check: () => playing && doc.frames.length > 1 },
-    { pose: "code", t: "Turn it into code", p: "Press Export to HumanLang. It writes your sprite as HumanLang code that you can copy into your program.", sel: "#b-export", pos: "bl", wait: "Press Export at the top.", check: () => $("d-export").open },
-    { pose: "party", fx: "hop", t: "You did it!", p: "You drew, erased, animated and exported a sprite. Press New to start a real one. You can play this lesson again any time from the Help button (?).", sel: null, pos: "bl", last: true },
+    { pose: "jump", fx: "hop", t: "Hi! Let's draw your first sprite", p: "A sprite is a small picture for your games. In about two minutes you will draw a heart, make it hop, and turn it into code. I'll show you what to draw, and I'll tell you when each step worked. This is a practice sprite, so you can't break anything.", sel: null, pos: "bl" },
+    { pose: "point", t: "Pick a colour", p: "This is the colour palette. Click a colour square to choose the colour you will draw with. I like red!", sel: "#p-colour", pos: "bl", wait: "Click any colour square on the right.", check: () => touched.colour },
+    { pose: "code", t: "Draw this heart", p: "The checkerboard is your picture, and every square is one pixel. The faint blue squares show the heart. Click them, or hold the mouse button and drag over them, to colour them in.", sel: "#sp-wrap", pos: "br", wait: () => "Coloured " + filled(0, HEART) + " of " + HEART.length + " squares.", guide: () => ({ cells: HEART }), start: () => { selectFrame(0); setTool("pencil"); }, check: () => filled(0, HEART) === HEART.length },
+    { pose: "oops", t: "Oops! Erase a pixel", p: "Pretend the pixel at the bottom point of the heart is a mistake (it is marked with a red cross in a yellow box). 1) Click the Erase tool on the left. 2) Click that marked pixel. Erase makes a pixel see-through again.", sel: '[data-tool="eraser"]', pos: "br", wait: "Click Erase, then click the marked pixel.", guide: () => ({ mark: TIP }), start: () => selectFrame(0), check: () => filled(0, [TIP]) === 0 },
+    { pose: "idea", t: "Add a second frame", p: "A sprite moves like a flip-book: every frame is one page. Press Add to make page 2. It appears in the Frames strip at the bottom, and it starts empty.", sel: "#f-add", pos: "tl", wait: "Press Add under the picture.", check: () => doc.frames.length > base.frames },
+    { pose: "point", t: "Draw the heart again, higher", p: "Frame 2 is selected. Draw the heart again, 2 squares higher than before (follow the faint blue squares). That makes it look like it jumps. The faint picture of frame 1 is the 'Onion skin' to help you line up.", sel: "#sp-wrap", pos: "br", wait: () => "Coloured " + filled(1, HEART2) + " of " + HEART2.length + " squares.", guide: () => ({ cells: HEART2 }), start: () => { if (doc.frames.length > 1) selectFrame(1); setTool("pencil"); onionWas = onion; onion = true; $("o-onion").checked = true; }, check: () => filled(1, HEART2) === HEART2.length },
+    { pose: "run", fx: "run", t: "Watch it hop!", p: "Press Play. The editor shows frame 1, then frame 2, again and again, and your heart hops. Move the Speed slider to make it faster or slower. Press Play again (it says Stop) to stop.", sel: "#f-play", pos: "tl", wait: "Press the blue Play button.", start: () => { onion = onionWas; $("o-onion").checked = onionWas; }, check: () => playing && doc.frames.length > 1 },
+    { pose: "code", t: "Turn it into code", p: "Press Export to HumanLang. A box opens with your sprite written as HumanLang code. Choose 'Ready to run' to try it straight away, or 'Just the sprite' to paste into your own program. Press Copy code, then close the box.", sel: "#b-export", pos: "bl", wait: "Press Export at the top.", start: () => { if (playing) setPlaying(false); }, check: () => $("d-export").open },
+    { pose: "party", fx: "hop", t: "You made a hopping heart!", last: true, sel: null, pos: "bl",
+      html: "<b>What now?</b><ul><li><b>Use it:</b> paste the copied code at the top of your program, then write <code>draw the sprite heart at 100, 100 frame 1</code> (use the name in the Name box; frame numbers start at 1).</li><li><b>Keep it:</b> press <b>Save</b> (top) so you can open it later.</li><li><b>Your own sprite:</b> press <b>New</b>.</li><li><b>Stuck?</b> The <b>?</b> button replays this lesson.</li></ul>" },
   ];
   const REACT = ["cheer", "thumbs", "goodjob", "hearteyes", "wow"];
   let step = -1, ringed = null, tickT = 0, done = new Set(), stash = null;
   const mas = $("co-img");
+  const waitText = (st) => (typeof st.wait === "function" ? st.wait() : st.wait);
   function setMas(pose, fx) { mas.src = "mascot/" + pose + ".png"; mas.className = "sp-mas" + (fx ? " " + fx : ""); }
+  function setGuide(g) { guide = g; offDirty = true; queue(); }
   function tourBegin() {
     const f = doc.frames, has = f.length > 1 || f.some((fr) => fr.some((v) => v !== T));
     stash = has ? { doc: pack(doc), dirty, saved } : null;
     if (stash) store.set(STASH, stash);
-    load({ id: newId(), name: has ? "practice" : (doc.name || "player"), w: 16, h: 16, ps: 4, frames: [new Int32Array(256).fill(T)], cur: 0 });
+    onionWas = onion;
+    load({ id: newId(), name: "heart", w: 16, h: 16, ps: 4, frames: [new Int32Array(256).fill(T)], cur: 0 });
     done = new Set();
   }
-  function tourEnd() {
+  function tourEnd(keep) {
     clearInterval(tickT); step = -1; $("sp-coach").hidden = true; if (ringed) ringed.classList.remove("sp-ring"); ringed = null; store.set(TOUR, 1);
-    if (stash) { const st = stash; stash = null; try { load(unpack(st.doc), "Back to your sprite."); dirty = !!st.dirty; saved = !!st.saved; updateInfo(); saveDraftSoon(); } catch (e) { /* keep the practice one */ } }
-    store.set(STASH, null);
+    setGuide(null); if (playing) setPlaying(false); onion = onionWas; $("o-onion").checked = onionWas;
+    const st = stash; stash = null; store.set(STASH, null);
+    if (st) { try { load(unpack(st.doc), "Back to your sprite."); dirty = !!st.dirty; saved = !!st.saved; updateInfo(); saveDraftSoon(); } catch (e) { /* keep the practice one */ } }
+    else if (!keep) load({ id: newId(), name: "player", w: 16, h: 16, ps: 4, frames: [new Int32Array(256).fill(T)], cur: 0 }, "Ready for your own sprite.");
   }
   function complete(i) {
     done.add(i); const r = REACT[Math.floor(Math.random() * REACT.length)];
@@ -631,34 +663,39 @@
   }
   function tour(i) {
     if (ringed) ringed.classList.remove("sp-ring");
-    if (i < 0 || i >= STEPS.length) { tourEnd(); return; }
-    if (step < 0 && !stash && i === 0) tourBegin();
+    if (i < 0 || i >= STEPS.length) { tourEnd(false); return; }
+    if (step < 0 && i === 0) tourBegin();
     step = i; touched = {}; const st = STEPS[i]; base = { pix: countPix(), frames: doc.frames.length };
     if (st.start) st.start();
+    setGuide(st.guide ? st.guide() : null);
     const n = STEPS.length - 1;   // the welcome and the last card are not "steps"
     $("co-n").textContent = i === 0 ? "Quick lesson · 2 minutes" : st.last ? "All done" : "Step " + i + " of " + (n - 1);
     $("co-bar").firstElementChild.style.width = Math.round((i / n) * 100) + "%"; $("co-bar").setAttribute("aria-valuenow", String(Math.round((i / n) * 100)));
-    $("co-t").textContent = st.t; $("co-p").textContent = st.p;
+    $("co-t").textContent = st.t;
+    if (st.html) { $("co-p").innerHTML = st.html; } else { $("co-p").textContent = st.p; }
     setMas(st.pose, st.fx);
     const needs = !!st.check && !done.has(i);
-    $("co-wait").hidden = !st.check; $("co-wait").textContent = needs ? st.wait : "✔ Done. Press Next."; $("co-wait").className = "sp-coach-wait" + (needs ? "" : " ok");
+    $("co-wait").hidden = !st.check; $("co-wait").textContent = needs ? waitText(st) : "✔ Done. Press Next."; $("co-wait").className = "sp-coach-wait" + (needs ? "" : " ok");
     $("co-back").disabled = i === 0; $("co-back").hidden = false;
-    $("co-skip").hidden = !!st.last; $("co-next").disabled = needs; $("co-next").classList.remove("pulse");
+    $("co-skip").hidden = !!st.last; $("co-keep").hidden = !(st.last && !stash); $("co-next").disabled = needs; $("co-next").classList.remove("pulse");
     $("co-next").textContent = st.last ? "Finish" : i === 0 ? "Let's go!" : "Next";
-    $("sp-coach").className = "sp-coach " + st.pos; $("sp-coach").hidden = false;
+    $("sp-coach").className = "sp-coach " + st.pos + (st.last ? " big" : ""); $("sp-coach").hidden = false;
     ringed = st.sel ? document.querySelector(st.sel) : null;
     if (ringed) { ringed.classList.add("sp-ring"); if (matchMedia("(max-width:900px)").matches) ringed.scrollIntoView({ block: "start", behavior: "smooth" }); }
     clearInterval(tickT);
-    if (needs) tickT = setInterval(() => { if (step === i && !done.has(i) && STEPS[i].check()) { complete(i); clearInterval(tickT); } }, 150);
+    if (needs) tickT = setInterval(() => {
+      if (step !== i || done.has(i)) return;
+      if (STEPS[i].check()) { complete(i); clearInterval(tickT); } else if (typeof STEPS[i].wait === "function") $("co-wait").textContent = waitText(STEPS[i]);
+    }, 150);
   }
-  $("co-next").onclick = () => tour(step + 1); $("co-back").onclick = () => tour(step - 1); $("co-skip").onclick = () => tour(-1);
+  $("co-next").onclick = () => tour(step + 1); $("co-back").onclick = () => tour(step - 1); $("co-skip").onclick = () => tourEnd(false);
+  $("co-keep").onclick = () => tourEnd(true);
   document.addEventListener("click", (e) => { if (step >= 0 && e.target.closest && e.target.closest("#c-pal button, #c-recent button")) touched.colour = true; }, true);
   $("c-hex").addEventListener("change", () => { if (step >= 0) touched.colour = true; });
   $("c-input").addEventListener("input", () => { if (step >= 0) touched.colour = true; });
-  $("sp-canvas").addEventListener("pointerup", () => { if (step >= 0 && tool === "eraser") touched.erased = true; });
   $("d-export").addEventListener("close", () => { if (step === 7) { $("sp-coach").hidden = true; tour(8); } });
   $("b-help").onclick = () => openDlg($("d-help"));
-  $("h-tour").onclick = () => { $("d-help").close(); if (step >= 0) tourEnd(); tour(0); };
+  $("h-tour").onclick = () => { $("d-help").close(); if (step >= 0) tourEnd(true); tour(0); };
 
   // ---- the keyboard ----------------------------------------------------------------------------------------------------------------------------------------------------------
   const KEYS = { p: "pencil", e: "eraser", f: "bucket", i: "picker", l: "line", r: "rect", c: "oval", h: "hand" };
@@ -700,5 +737,5 @@
   if (draft && draft.doc) { try { doc = unpack(draft.doc); dirty = !!draft.dirty; saved = !!draft.saved; } catch (e) { /* start fresh */ } }
   setTool("pencil"); renderColours(); renderFrames(); syncProps(); updateUndoUi(); buildChecker(); layout(); fit(); miniDraw(); updateInfo();
   if (!store.get(TOUR, 0)) setTimeout(() => tour(0), 600);
-  window.HLSpriteEditor = { get doc() { return doc; }, tool: () => tool, undoCount: () => undoSt.length };   // for the tests
+  window.HLSpriteEditor = { get doc() { return doc; }, tool: () => tool, undoCount: () => undoSt.length, view: () => ({ ox: view.ox / dpr, oy: view.oy / dpr, z: view.z / dpr }) };   // for the tests
 })();

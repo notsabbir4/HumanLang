@@ -285,6 +285,8 @@ class SpriteEditorAccount(unittest.TestCase):
             self.assertIn('id="%s"' % ident, page)
         js = open(os.path.join(ROOT, "website", "static", "sprites.js"), encoding="utf-8").read()
         import re
+        css = open(os.path.join(ROOT, "website", "static", "sprites.css"), encoding="utf-8").read()
+        self.assertIn(".sp-coach[hidden]", css)   # without this the card's own display style keeps it on screen after Skip/Finish
         for pose in set(re.findall(r'pose: "(\w+)"', js)) | {"cheer", "thumbs", "goodjob", "hearteyes", "wow"}:
             self.assertTrue(os.path.exists(os.path.join(ROOT, "website", "static", "mascot", pose + ".png")), pose)
 
