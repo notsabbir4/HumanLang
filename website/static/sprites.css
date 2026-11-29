@@ -136,6 +136,20 @@ button.sp-seg.on{background:var(--acc);border-color:var(--acc);color:var(--accfg
  body:has(.sp-page) header.site .in{padding-top:6px;padding-bottom:6px}
 }
 @media (max-height:820px) and (min-width:901px){ .sp-side .sp-hint{display:none} .sp-body{padding:6px 10px 8px} }
+/* short windows (a laptop with its browser bars): squeeze, so everything still fits without scrolling */
+@media (max-height:720px) and (min-width:901px){
+ .sp-side .sp-hint,.sp-panel .sp-chips{display:none}
+ .sp-panel h3{padding:5px 10px}.sp-body{padding:6px 10px 6px}
+ .sp-panel h4{margin:6px 0 3px}
+ .sp-big{width:34px;height:34px}.sp-sw button{width:20px;height:20px}.sp-sw{min-height:20px}
+ #p-props .sp-row{margin:3px 0}
+ #p-props .sp-row input[type=number]{width:60px;padding:3px 6px}
+ .sp-time{padding:3px 10px 4px}.sp-tl-body{margin-top:3px}
+ .sp-frames{min-height:48px}.sp-fr{flex-direction:row;gap:5px;padding:2px 6px 2px 3px}.sp-fr canvas{width:32px;height:32px}
+ .sp-mini-prev{width:52px;height:50px}.sp-mini-prev canvas{max-width:46px;max-height:44px}
+ .sp-tool{width:34px;height:34px}.sp-tool i{width:20px;height:20px}.sp-tools{gap:2px;padding:6px 4px}.sp-tools hr{margin:2px 0}
+ .sp-opts{min-height:34px;padding:2px 10px}
+}
 @media (max-width:1100px) and (min-width:901px){ .sp-main{grid-template-columns:50px minmax(0,1fr) 236px} }
 @media (max-width:1320px) and (min-width:901px){ .sp-top .lb{display:none} .sp-top .sp-brand .lb{display:inline} }
 
