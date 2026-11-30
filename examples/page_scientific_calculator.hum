@@ -70,12 +70,25 @@ define equals
 show a page titled "Scientific calculator" with background "#1b1f2b", centered
     put a heading "Scientific calculator" with colour white, size big
     put a box with background "#10131b", padding 14, rounded 18, shadow, space between 8, width 380
-        put a box with background "#0a0c12", rounded 12, padding 12, space between 4
+        put a box with background "#0a0c12", rounded 12, padding 12, space between 4, width full
             put a text history with size small, align right, colour "#8b93a7"
             set screen to expr
             if screen is ""
                 set screen to "0"
-            put a text screen with size huge, align right, colour white, bold
+            note: long numbers get smaller, and past 16 characters only the end is shown
+            set size_word to "huge"
+            if length of screen is greater than 8
+                set size_word to "big"
+            if length of screen is greater than 12
+                set size_word to "normal"
+            if length of screen is greater than 16
+                set screen to "…" + last 16 letters of screen
+            if size_word is "huge"
+                put a text screen with size huge, align right, colour white, bold
+            otherwise if size_word is "big"
+                put a text screen with size big, align right, colour white, bold
+            otherwise
+                put a text screen with size normal, align right, colour white, bold
             if oops is not ""
                 put a text oops with size small, align right, colour "#ff6b6b"
             otherwise

@@ -56,6 +56,12 @@ class ScientificCalculatorTests(unittest.TestCase):
         self.shows("2", "log", "1", "0", "0", ")", "=")
         self.shows("49", "7", "x²", "=")
 
+    def test_long_digits_stay_inside_the_screen(self):
+        press("AC")
+        html = press(*["8"] * 30)["html"]
+        self.assertIn(">…" + "8" * 16 + "<", html)
+        self.assertNotIn("8" * 17, html)
+
     def test_continuing_with_the_answer_and_ans(self):
         self.shows("82", "9", "×", "9", "=", "+", "1", "=")
         self.shows("50", "6", "×", "7", "=", "AC", "Ans", "+", "8", "=")

@@ -187,7 +187,7 @@
   function stopGame() { if (arcade) { arcade.stop(); arcade = null; } frameWaiting = null; }
   function startGame() {
     stopGame();
-    running = true; runBtn.disabled = true; stopBtn.disabled = false;
+    running = true; stopBtn.disabled = false;
     show("", false); took.textContent = ""; setStatus("Starting the game...");
     worker.postMessage({ type: "gamestart", code: code.value, store: getStore(), assets: fileKinds() });
   }
@@ -238,7 +238,7 @@
 
   function startWorker() {
     ready = false; running = false;
-    runBtn.disabled = true; stopBtn.disabled = true;
+    stopBtn.disabled = true;
     setStatus("Loading HumanLang... (the first time takes a few seconds)");
     worker = new Worker("worker.js");
     worker.onmessage = (e) => {
@@ -346,14 +346,14 @@
     if (!ready || running) return;
     if (hasGame(code.value) && again !== true) { startGame(); return; }
     if (hasLive(code.value) && again !== true) {
-      stopGame(); gamebox.hidden = true; preview.hidden = false; running = true; runBtn.disabled = true; stopBtn.disabled = false;
+      stopGame(); gamebox.hidden = true; preview.hidden = false; running = true; stopBtn.disabled = false;
       if (!liveRun) { show("", false); took.textContent = ""; showTab("console"); }
       startedAt = performance.now(); setStatus("Running...");
       worker.postMessage({ type: "livestart", code: code.value, store: getStore() });
       return;
     }
     stopGame(); gamebox.hidden = true; preview.hidden = false;
-    running = true; runBtn.disabled = true; stopBtn.disabled = false;
+    running = true; stopBtn.disabled = false;
     if (again !== true && !liveRun) { show("", false); startedAt = performance.now(); took.textContent = ""; showTab("console"); }
     else if (liveRun) { startedAt = performance.now(); took.textContent = ""; }
     setStatus("Running...");
@@ -391,7 +391,15 @@
     pick.appendChild(g);
   }
   pick.onchange = () => loadExample(pick.value);
-  runBtn.onclick = () => run(); stopBtn.onclick = stop;
+  // Run is never dead: a click while the playground is still loading, or while a preview is
+  // building itself, is remembered and runs the moment the worker is free
+  let wantRun = false;
+  runBtn.onclick = () => {
+    if (!ready || running) { wantRun = true; setStatus(ready ? "Finishing the last run, then running..." : "Loading HumanLang, it will run as soon as it is ready..."); return; }
+    liveRun = false; run();
+  };
+  setInterval(() => { if (wantRun && ready && !running) { wantRun = false; clearTimeout(liveTimer); pending = false; liveRun = false; run(); } }, 120);
+  stopBtn.onclick = stop;
   shareBtn.onclick = async () => {
     const link = location.origin + location.pathname + "#code=" + encodeURIComponent(encode(code.value)) +
       (inputs.value ? "&in=" + encodeURIComponent(encode(inputs.value)) : "");
