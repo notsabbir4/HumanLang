@@ -218,7 +218,7 @@
   function liveSoon() {
     clearTimeout(liveTimer);
     if (!hasPage(code.value)) return;
-    liveTimer = setTimeout(() => { if (running) pending = true; else { liveRun = true; run(); } }, 600);
+    liveTimer = setTimeout(() => { if (!ready) return; /* the first-run check below starts it once HumanLang has loaded */ if (running) pending = true; else { liveRun = true; run(); } }, 600);
   }
   function setTheme(t) {
     document.documentElement.dataset.theme = t;
@@ -395,7 +395,12 @@
   // building itself, is remembered and runs the moment the worker is free
   let wantRun = false;
   runBtn.onclick = () => {
-    if (!ready || running) { wantRun = true; setStatus(ready ? "Finishing the last run, then running..." : "Loading HumanLang, it will run as soon as it is ready..."); return; }
+    if (!ready) {
+      wantRun = true; showTab("console");
+      show("Loading HumanLang... (the first time can take 10 seconds or more on a slow connection)\n\nYou already pressed Run: your program will start by itself the moment this finishes. No need to press it again.", false);
+      setStatus("Loading HumanLang, then your program runs..."); return;
+    }
+    if (running) { wantRun = true; setStatus("Finishing the last run, then running..."); return; }
     liveRun = false; run();
   };
   setInterval(() => { if (wantRun && ready && !running) { wantRun = false; clearTimeout(liveTimer); pending = false; liveRun = false; run(); } }, 120);
