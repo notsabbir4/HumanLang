@@ -3,6 +3,7 @@
 ## 0.8.1 - "Sprite Editor"
 - The Playground's Run button no longer gets ignored while the page is loading or a preview is building: a click is remembered and runs as soon as it can.
 - The scientific calculator's screen is full width, shrinks long numbers and never spills out of the box.
+- Big answers on the calculator show the short way (5.99999e+20) and the history line is shortened instead of spilling out.
 **The Visual Sprite Editor: draw a sprite with your mouse, get the HumanLang code.** Open **Sprites** in the website menu.
 Nothing changes in the language: the editor writes (and reads) the same `make a sprite called NAME with pixel size N and M frames`
 letter-grid text HumanLang already has, so what it makes runs in the real interpreter unchanged and the old way of writing

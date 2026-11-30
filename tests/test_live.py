@@ -62,6 +62,10 @@ class ScientificCalculatorTests(unittest.TestCase):
         self.assertIn(">…" + "8" * 16 + "<", html)
         self.assertNotIn("8" * 17, html)
 
+    def test_big_answers_are_written_the_short_way(self):
+        self.shows("5.99999e+20", *"99999999966666666666", "×", "6", "=")
+        self.shows("33.33333333", "1", "0", "0", "÷", "3", "=")
+
     def test_continuing_with_the_answer_and_ans(self):
         self.shows("82", "9", "×", "9", "=", "+", "1", "=")
         self.shows("50", "6", "×", "7", "=", "AC", "Ans", "+", "8", "=")

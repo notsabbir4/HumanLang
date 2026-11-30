@@ -71,10 +71,30 @@ show a page titled "Scientific calculator" with background "#1b1f2b", centered
     put a heading "Scientific calculator" with colour white, size big
     put a box with background "#10131b", padding 14, rounded 18, shadow, space between 8, width 380
         put a box with background "#0a0c12", rounded 12, padding 12, space between 4, width full
-            put a text history with size small, align right, colour "#8b93a7"
+            set past to history
+            if length of past is greater than 30
+                set past to "…" + last 29 letters of past
+            put a text past with size small, align right, colour "#8b93a7"
             set screen to expr
             if screen is ""
                 set screen to "0"
+            note: a big answer is written the short way, like 5.99999e+31
+            if fresh is yes and length of screen is greater than 12
+                set sign to ""
+                set digits to screen
+                if first 1 letters of digits is "−" or first 1 letters of digits is "-"
+                    set sign to "-"
+                    set digits to last (length of digits - 1) letters of digits
+                set whole to digits
+                set power to 0
+                for each letter in digits
+                    if letter is "." or letter is "e"
+                        stop
+                    change power to power + 1
+                if power is greater than 12 and (find "e" in digits) is 0 and (find "." in digits) is 0
+                    set screen to sign + first 1 letters of digits + "." + letters 2 to 6 of digits + "e+" + text of (power - 1)
+                otherwise if length of screen is greater than 12 and (find "e" in digits) is 0
+                    set screen to first 12 letters of screen + "…"
             note: long numbers get smaller, and past 16 characters only the end is shown
             set size_word to "huge"
             if length of screen is greater than 8
