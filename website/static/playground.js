@@ -170,10 +170,32 @@
 
   // ---- designs: a program that says "show a page" gets a live preview that follows the typing ----
   const hasPage = (text) => /^[ \t]*show a page\b/m.test(text);
+  // Every page the preview shows carries a tiny "I have drawn" signal. If the signal does not come
+  // (a blank white preview), the page is loaded again by itself, up to 3 times, and if it still
+  // does not appear the person is told what to do. This protects every program, not one example.
+  let pageTries = 0, pageToken = 0, pageDrawn = false, pageTimer = null;
+  const PING = "<script>try{parent.postMessage({hl:'drawn'},'*')}catch(e){}<\/script>";
+  function loadPage(html) {
+    pageDrawn = false; clearTimeout(pageTimer);
+    const token = ++pageToken;
+    const doc = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, () => PING + "</body>") : html + PING;
+    preview.srcdoc = "";                                   // always a fresh load, never "same as before, skip"
+    setTimeout(() => {
+      if (token !== pageToken) return;
+      preview.srcdoc = doc + "<!--" + token + "-->";
+      pageTimer = setTimeout(() => {
+        if (token !== pageToken || pageDrawn) return;
+        if (++pageTries <= 3) loadPage(html);
+        else { pnote.textContent = "The preview did not appear. Press Run again."; pnote.hidden = false; }
+      }, 1500);
+    }, 30);
+  }
+  window.addEventListener("message", (e) => {
+    if (e.source === preview.contentWindow && e.data && e.data.hl === "drawn") { pageDrawn = true; pageTries = 0; }
+  });
   function showPage(html) {
-    lastPage = html; tabPreview.hidden = false;
-    if (preview.srcdoc !== html) preview.srcdoc = html;
-    pnote.hidden = true;
+    lastPage = html; tabPreview.hidden = false; pnote.hidden = true;
+    pageTries = 0; loadPage(html);
   }
   // ---- games: a program that says "play a game" runs in the Preview tab, frame by frame ----
   // what programs "remember" lives in this browser's storage
@@ -307,7 +329,7 @@
     clearTimeout(slowTimer); running = false; runBtn.disabled = false; stopBtn.disabled = true;
     took.textContent = Math.round(performance.now() - startedAt) + " ms";
     if (m.error) { show(m.error, true); setStatus("Finished with an error"); showTab("console"); return; }
-    if (m.page) { preview.srcdoc = ""; showPage(m.page); if (!liveRun) showTab("preview"); }
+    if (m.page) { showPage(m.page); if (!liveRun) showTab("preview"); }
     show(m.out || quietNote(), false);
     if (m.warnings && m.warnings.length) {
       const box = document.createElement("div"); box.className = "warn"; box.textContent = m.warnings.join("\n\n"); out.appendChild(box);
