@@ -17,7 +17,7 @@ You need Rust (https://rustup.rs). Then:
 
 The core language: say, set, change, add, subtract, remove, ask, if / otherwise, repeat, repeat while, for each,
 define / give back, stop, skip, try / if that fails, fail with, lists, records, text and list phrases,
-`use math`, `use random`, `use text`, `use files` (read, write, csv), `use dates` (the time is UTC for now).
+`use math`, `use random`, `use text`, `use files` (read, write, csv), `use dates`.
 Error messages, hints and heads-ups are the same as the Python engine's.
 
 ## What does not work yet

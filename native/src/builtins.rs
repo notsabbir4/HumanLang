@@ -1,6 +1,6 @@
 //! The built-in phrases ("length of", "sorted of", "first 3 letters of", reading and writing files ...).
 use crate::ast::*;
-use crate::errors::{py_strip, Err};
+use crate::errors::py_strip;
 use crate::interp::{char_len, Interp, R, MAX_TEXT};
 use crate::num;
 use crate::value::*;
@@ -40,23 +40,11 @@ impl Interp {
         use Builtin::*;
         match b {
             Today | Now => {
-                let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
-                let (days, rem) = (secs.div_euclid(86400), secs.rem_euclid(86400));
+                let (y, mo, d, h, mi) = local_now();
                 if b == Now {
-                    return Ok(Value::text(format!("{:02}:{:02}", rem / 3600, (rem % 3600) / 60)));
+                    return Ok(Value::text(format!("{:02}:{:02}", h, mi)));
                 }
-                // civil date from days since 1970-01-01 (UTC; the native engine has no time-zone data yet)
-                let z = days + 719468;
-                let era = z.div_euclid(146097);
-                let doe = z.rem_euclid(146097);
-                let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-                let y = yoe + era * 400;
-                let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-                let mp = (5 * doy + 2) / 153;
-                let d = doy - (153 * mp + 2) / 5 + 1;
-                let m = if mp < 10 { mp + 3 } else { mp - 9 };
-                let y = if m <= 2 { y + 1 } else { y };
-                Ok(Value::text(format!("{:04}-{:02}-{:02}", y, m, d)))
+                Ok(Value::text(format!("{:04}-{:02}-{:02}", y, mo, d)))
             }
             Replace => {
                 let (old, new, text) = match (&a[0], &a[1], &a[2]) {
@@ -563,5 +551,33 @@ fn show_value(v: &Value) -> String {
     match v {
         Value::Text(t) => format!("\"{}\"", t),
         _ => fmt(v),
+    }
+}
+
+/// (year, month, day, hour, minute) on the computer's own clock, in its own time zone
+#[cfg(unix)]
+fn local_now() -> (i32, u32, u32, u32, u32) {
+    extern "C" {
+        fn time(t: *mut i64) -> i64;
+        fn localtime_r(t: *const i64, out: *mut i32) -> *mut i32;
+    }
+    unsafe {
+        let t = time(std::ptr::null_mut());
+        let mut tm = [0i32; 24]; // a `struct tm` is smaller than this
+        localtime_r(&t, tm.as_mut_ptr());
+        // tm_sec, tm_min, tm_hour, tm_mday, tm_mon, tm_year
+        (tm[5] + 1900, tm[4] as u32 + 1, tm[3] as u32, tm[2] as u32, tm[1] as u32)
+    }
+}
+
+#[cfg(windows)]
+fn local_now() -> (i32, u32, u32, u32, u32) {
+    extern "system" {
+        fn GetLocalTime(out: *mut u16);
+    }
+    unsafe {
+        let mut st = [0u16; 8]; // year, month, day of week, day, hour, minute, second, ms
+        GetLocalTime(st.as_mut_ptr());
+        (st[0] as i32, st[1] as u32, st[3] as u32, st[4] as u32, st[5] as u32)
     }
 }
