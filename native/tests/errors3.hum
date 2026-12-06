@@ -1,0 +1,3 @@
+define half with n
+    give back n / 2
+say half with "text"

@@ -1,0 +1,42 @@
+# HL Native
+
+This is HumanLang **without Python**. It is a second engine, written in Rust, that runs `.hum` programs by itself.
+The Python engine (`humanlang/`) is still the main one and keeps working. HL Native must print **exactly the same**
+as the Python engine; a tool checks that (see below).
+
+## Build and run
+
+You need Rust (https://rustup.rs). Then:
+
+    cd native
+    cargo build --release
+    target/release/hl run ../examples/hello.hum
+    target/release/hl check ../examples/hello.hum
+
+## What works now
+
+The core language: say, set, change, add, subtract, remove, ask, if / otherwise, repeat, repeat while, for each,
+define / give back, stop, skip, try / if that fails, fail with, lists, records, text and list phrases,
+`use math`, `use random`, `use text`, `use files` (read, write, csv), `use dates` (the time is UTC for now).
+Error messages, hints and heads-ups are the same as the Python engine's.
+
+## What does not work yet
+
+Pages, live pages, sprites, games and physics. A program that uses them stops with a message that says so.
+The plan for them is in `docs/native.md`.
+
+## Check that it matches Python
+
+    python tools/native_diff.py
+
+It runs every program in `tests/programs`, `native/tests` and `examples` with both engines and prints MATCH,
+DIFF (a difference: a bug) or UNSUPPORTED. Today: 24 MATCH, 0 DIFF, 3 UNSUPPORTED.
+
+## Speed (10 million counting steps, and fibonacci of 27; same computer)
+
+| program | Python engine | HL Native |
+|---|---|---|
+| count to 10 million | 10.4 s | 0.75 s |
+| fibonacci 27 (recursion) | 1.7 s | 0.06 s |
+
+Not as fast as it can be yet: the next step is a faster inner loop.

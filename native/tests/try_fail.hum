@@ -1,0 +1,12 @@
+try
+    say 1 / 0
+if that fails
+    say "caught: {problem}"
+define check with n
+    if n is less than 0
+        fail with "negative!"
+    give back n
+try
+    say check with -1
+if that fails
+    say problem

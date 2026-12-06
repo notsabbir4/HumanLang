@@ -1,5 +1,8 @@
 # Changelog
 
+## Next (in progress): HL Native
+- A second engine written in Rust that runs HumanLang without Python (folder `native/`, command `hl`). It matches the Python engine's output on every core program (`python tools/native_diff.py`) and is about 14 to 29 times faster. Pages, games and sprites are not in it yet. Plan: `docs/native.md`.
+
 ## 0.8.1 - "Sprite Editor"
 - The Playground's Run button no longer gets ignored while the page is loading or a preview is building: a click is remembered and runs as soon as it can.
 - Pressing Run while HumanLang is still loading now says so in the output box and runs your program by itself when loading finishes; the automatic first run can no longer get stuck.

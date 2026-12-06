@@ -12,13 +12,15 @@ pub struct HlError {
     pub own: bool,
     /// the native engine does not have this part of HumanLang yet
     pub unsupported: bool,
+    /// "stop the program": ends everything quietly
+    pub exit: bool,
 }
 
 pub type Err = Box<HlError>;
 
 impl HlError {
     pub fn new(message: impl Into<String>, line: Option<usize>, hint: Option<String>) -> Err {
-        Box::new(HlError { message: message.into(), line, hint, trace: Vec::new(), own: false, unsupported: false })
+        Box::new(HlError { message: message.into(), line, hint, trace: Vec::new(), own: false, unsupported: false, exit: false })
     }
 
     pub fn format(&self, source_lines: &[String]) -> String {

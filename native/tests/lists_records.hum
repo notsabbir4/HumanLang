@@ -1,0 +1,24 @@
+use math
+use text
+set fruits to list of "pear", "Apple", "banana"
+say sorted of fruits
+say length of fruits
+say reversed of fruits
+set person to record with name "Ann" and age 30
+say field name of person
+change field age of person to 31
+say person
+set nums to list of 5, 3, 9.5, 1
+say sum of nums
+say largest of nums
+say smallest of nums
+say sorted of nums
+say first 2 letters of "hello"
+say last 3 letters of "hello"
+say letters 2 to 4 of "hello"
+say find "l" in "hello"
+say uppercase of "abc"
+say join (split "a,b,c" by ",") by "-"
+say replace "a" by "o" in "banana"
+say round of 2.5
+say round of 3.14159 to 2 places

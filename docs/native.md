@@ -20,4 +20,4 @@ and must give the **same output** as the Python one. We prove that by running th
 Phases 5 to 7 are very large. Each is its own big project (months, not days). The order above is the order of the work.
 
 ## State
-Phase 1: foundation written (`native/src`: numbers, values, errors). Lexer, parser, interpreter and the `hl` command are still to do.
+Phase 1: the core language runs natively. 24 of 24 core programs match the Python engine. 14 to 29 times faster so far; a faster inner loop is next.
