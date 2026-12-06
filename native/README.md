@@ -36,7 +36,7 @@ DIFF (a difference: a bug) or UNSUPPORTED. Today: 24 MATCH, 0 DIFF, 3 UNSUPPORTE
 
 | program | Python engine | HL Native |
 |---|---|---|
-| count to 10 million | 10.4 s | 0.75 s |
-| fibonacci 27 (recursion) | 1.7 s | 0.06 s |
+| count to 10 million | 10.4 s | 0.26 s (40x) |
+| fibonacci 27 (recursion) | 1.7 s | 0.035 s (48x) |
 
-Not as fast as it can be yet: the next step is a faster inner loop.
+Still not as fast as C. Next: a compiled form of the program (bytecode) and faster text and list work.

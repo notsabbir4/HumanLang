@@ -383,6 +383,14 @@ impl Interp {
             Kind::Add(e, p) => {
                 if let Place::Var(v) = p {
                     let loc = self.target(v)?;
+                    if let Some(b) = self.peek_int(e) {
+                        if let Value::Int(a) = self.at(loc) {
+                            if let Some(r) = a.checked_add(b) {
+                                *self.at_mut(loc) = Value::Int(r);
+                                return Ok(Flow::Next);
+                            }
+                        }
+                    }
                     let val = self.eval(e)?;
                     self.add_to(loc, &[], val, &v.name)?;
                 } else {
@@ -933,9 +941,41 @@ impl Interp {
         }
     }
 
+    /// A whole number that can be read in place (a number written in the program, or a variable holding one):
+    /// no copy, no checks. The hot loops live on this.
+    #[inline(always)]
+    fn peek_int(&self, e: &Expr) -> Option<i64> {
+        match e {
+            Expr::Lit(Value::Int(i)) => Some(*i),
+            Expr::Var(v) => {
+                if v.local != NONE {
+                    if let Value::Int(i) = &self.stack[self.base + v.local as usize] {
+                        return Some(*i);
+                    }
+                }
+                if v.global != NONE && v.local == NONE {
+                    if let Value::Int(i) = &self.globals[v.global as usize] {
+                        return Some(*i);
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
     pub fn eval_bool(&mut self, e: &Expr) -> R<bool> {
         match e {
             Expr::Cmp(op, a, b) => {
+                if let (Some(p), Some(q)) = (self.peek_int(a), self.peek_int(b)) {
+                    return Ok(match op {
+                        CmpOp::Eq => p == q,
+                        CmpOp::Lt => p < q,
+                        CmpOp::Gt => p > q,
+                        CmpOp::Ge => p >= q,
+                        CmpOp::Le => p <= q,
+                    });
+                }
                 let x = self.eval(a)?;
                 let y = self.eval(b)?;
                 if let (Value::Int(p), Value::Int(q)) = (&x, &y) {
@@ -1004,6 +1044,18 @@ impl Interp {
                 Ok(Value::Text(Rc::new(s)))
             }
             Expr::Bin(op, a, b) => {
+                if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul) {
+                    if let (Some(p), Some(q)) = (self.peek_int(a), self.peek_int(b)) {
+                        let r = match op {
+                            BinOp::Add => p.checked_add(q),
+                            BinOp::Sub => p.checked_sub(q),
+                            _ => p.checked_mul(q),
+                        };
+                        if let Some(r) = r {
+                            return Ok(Value::Int(r));
+                        }
+                    }
+                }
                 let x = self.eval(a)?;
                 let y = self.eval(b)?;
                 if let (Value::Int(p), Value::Int(q)) = (&x, &y) {
