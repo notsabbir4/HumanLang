@@ -1,0 +1,23 @@
+# HL Native: HumanLang without Python
+
+**Goal:** HumanLang runs by itself, fast, with no Python, like C. Later: 3D, games, movies.
+
+The Python engine (`humanlang/`) stays and keeps working. The new engine is written in Rust in `native/`
+and must give the **same output** as the Python one. We prove that by running the same programs through both.
+
+## Phases
+
+1. **Core (started):** numbers, text, lists, records, if / repeat / for each, define / give back, errors, `ask`.
+   Fast by design (variables become numbered slots, no slow lookups). Done when `tools/native_diff.py` says MATCH for every core program.
+2. **Pages and games:** designed pages, sprites, the game loop, physics, sound. Output to a window (not the browser).
+3. **Browser version:** the native engine compiled to WebAssembly, so the website no longer needs Python (Pyodide).
+4. **2D engine:** fast sprites and tilemaps, 60 frames per second with many objects.
+5. **3D:** a real 3D engine: models, camera, lights, textures, a 3D scene in plain HL words.
+6. **3D movies:** render scenes frame by frame to a video file.
+7. **A and AA games:** collision, animation, audio, saving, large worlds. (AAA is not a goal for now.)
+
+## Honest note
+Phases 5 to 7 are very large. Each is its own big project (months, not days). The order above is the order of the work.
+
+## State
+Phase 1: foundation written (`native/src`: numbers, values, errors). Lexer, parser, interpreter and the `hl` command are still to do.

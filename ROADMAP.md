@@ -3,6 +3,10 @@
 This list is driven by **what beginners get stuck on**, not by what other languages have. The order will
 change as feedback arrives. Open an issue (or a proposal, see `docs/proposals/`) to argue for something.
 
+## New direction (set 2026-12-05 by the owner)
+
+HL becomes independent of Python, very fast, and grows toward 3D, movies and A/AA games. See `docs/native.md`.
+
 ## Likely next (needs beginner feedback to confirm)
 
 - **Counting loops.** Today you count with `repeat while` and a variable. A phrase such as
@@ -20,7 +24,6 @@ change as feedback arrives. Open an issue (or a proposal, see `docs/proposals/`)
 
 ## Not planned
 
-- Speed competition with C, C++ or Java. HL is for learning and small tools.
 - Free-form English. Each sentence pattern has one meaning.
 - Classes and inheritance. Records first, if anything.
 

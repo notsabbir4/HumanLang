@@ -6,3 +6,4 @@ node_modules/
 website/dist/
 .venv/
 *.pyc
+native/target/

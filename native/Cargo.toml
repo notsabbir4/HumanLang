@@ -1,0 +1,20 @@
+[package]
+name = "hl-native"
+version = "0.1.0"
+edition = "2021"
+description = "HL Native: runs HumanLang (.hum) programs without Python"
+license-file = "../LICENSE"
+
+[[bin]]
+name = "hl"
+path = "src/main.rs"
+
+[dependencies]
+# none on purpose: the native engine uses only the Rust standard library
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = false
