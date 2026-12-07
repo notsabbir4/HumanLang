@@ -1,0 +1,11 @@
+set names to list of "Ann", "Ben", "Cy"
+show a page titled "Team" with background "#f5f5f5", centered
+    put a heading "Our team" with colour "#222", size huge
+    put a text "Three friends" with size small, align center
+    put a box with background white, padding 16, rounded 12, shadow, space between 8, width 400
+        for each name in names
+            if name is "Ben"
+                put a text name with bold, colour red
+            otherwise
+                put a text name
+        put a button "Join" with background "#2a6", colour white, rounded 8

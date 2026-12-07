@@ -45,6 +45,8 @@ fn collect(stmts: &[Stmt], names: &mut Vec<Rc<str>>, seen: &mut HashMap<Rc<str>,
                 }
             }
             Kind::While(_, b) | Kind::Times(_, b) => collect(b, names, seen, with_defines),
+            Kind::Page(p) => collect(&p.body, names, seen, with_defines),
+            Kind::Put(p) => collect(&p.body, names, seen, with_defines),
             Kind::Try(a, b, vars) => {
                 for v in vars.iter() {
                     add_name(names, seen, &v.name);
@@ -177,7 +179,39 @@ impl Res {
                     self.expr(a, scope);
                 }
             }
+            Kind::Page(p) => {
+                if let Some(t) = &mut p.title {
+                    self.expr(t, scope);
+                }
+                self.props(&mut p.props, scope);
+                self.stmts(&mut p.body, scope);
+            }
+            Kind::Put(p) => {
+                if let Some(c) = &mut p.content {
+                    self.expr(c, scope);
+                }
+                if let Some((x, y)) = &mut p.pos {
+                    self.expr(x, scope);
+                    self.expr(y, scope);
+                }
+                for (x, y) in p.points.iter_mut() {
+                    self.expr(x, scope);
+                    self.expr(y, scope);
+                }
+                self.props(&mut p.props, scope);
+                self.stmts(&mut p.body, scope);
+            }
             Kind::Stop | Kind::Skip | Kind::Exit | Kind::Use(_) => {}
+        }
+    }
+
+    fn props(&mut self, props: &mut Vec<(String, PSpec)>, scope: Option<&Scope>) {
+        for (_, spec) in props.iter_mut() {
+            match spec {
+                PSpec::ColourExpr(e) | PSpec::Num(e) | PSpec::Text(e) | PSpec::Flag(Some(e)) => self.expr(e, scope),
+                PSpec::ColourVar(v) => self.read(v, scope),
+                _ => {}
+            }
         }
     }
 

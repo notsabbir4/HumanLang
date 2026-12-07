@@ -1,0 +1,6 @@
+set keys to list of "1", "2", "3", "4", "5", "6"
+show a page titled "Keypad" with background "#1b1f2b", centered
+    put a box with columns 3, space between 6, padding 10
+        for each k in keys
+            put a button k with height 40, rounded 10
+    put a text "Ünï — ö" with colour white

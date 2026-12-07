@@ -43,6 +43,17 @@ def main():
             status = "MATCH"
         else:
             status = "DIFF"
+        if status == "MATCH" and "show a page" in open(f, encoding="utf-8").read() and not py[0]:
+            # a page must also be BUILT to the very same HTML, byte for byte
+            import tempfile
+            with tempfile.TemporaryDirectory() as tmp:
+                a, b = os.path.join(tmp, "py.html"), os.path.join(tmp, "native.html")
+                run([sys.executable, "-m", "humanlang", "build", f, "--out", a], b"", ROOT)
+                run([HL, "build", f, "--out", b], b"", ROOT)
+                same = os.path.exists(a) and os.path.exists(b) and open(a, "rb").read() == open(b, "rb").read()
+                if not same:
+                    status = "DIFF"
+                    print(f"    the built HTML differs for {rel}")
         counts[status] += 1
         print(f"{status:12} {rel}")
         if status == "DIFF":

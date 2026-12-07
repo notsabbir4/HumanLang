@@ -20,4 +20,5 @@ and must give the **same output** as the Python one. We prove that by running th
 Phases 5 to 7 are very large. Each is its own big project (months, not days). The order above is the order of the work.
 
 ## State
+Phase 1 done, phase 2 started: the core language and designed pages run natively (pages build byte-identical HTML). Live pages, games and physics are next.
 Phase 1: the core language runs natively. 24 of 24 core programs match the Python engine. 40 to 48 times faster than Python on loops and recursion so far.

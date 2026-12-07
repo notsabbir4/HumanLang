@@ -52,6 +52,12 @@ pub struct Interp {
     pub rng: u64,
     pub source_lines: Vec<String>,
     pub stdin: std::io::BufReader<std::io::Stdin>,
+    /// the pages shown so far, newest last
+    pub designs: Vec<crate::page::Node>,
+    /// the page and the boxes being built right now
+    pub design_stack: Vec<crate::page::Node>,
+    pub design_names: std::collections::HashSet<String>,
+    pub design_count: usize,
 }
 
 pub fn pl(n: usize) -> &'static str {
@@ -94,6 +100,10 @@ impl Interp {
             rng: seed | 1,
             source_lines,
             stdin: std::io::BufReader::new(std::io::stdin()),
+            designs: Vec::new(),
+            design_stack: Vec::new(),
+            design_names: std::collections::HashSet::new(),
+            design_count: 0,
         }
     }
 
@@ -299,6 +309,8 @@ impl Interp {
 
     fn exec(&mut self, s: &Stmt) -> R<Flow> {
         match &s.kind {
+            Kind::Page(p) => return self.x_page(p),
+            Kind::Put(p) => return self.x_put(p),
             Kind::Say(e) => {
                 let v = self.eval(e)?;
                 match &v {

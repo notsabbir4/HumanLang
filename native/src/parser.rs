@@ -74,15 +74,17 @@ fn example_for(w: &str) -> Option<&'static str> {
 const VALUE_WORDS: [&str; 5] = ["yes", "no", "nothing", "list", "item"];
 
 pub struct Parser {
-    lines: Vec<Line>,
-    pos: usize,
-    toks: Rc<Vec<Tok>>,
-    i: usize,
-    lineno: usize,
-    level: usize,
-    example: Option<String>,
-    in_function: usize,
-    in_loop: usize,
+    pub(crate) lines: Vec<Line>,
+    pub(crate) pos: usize,
+    pub(crate) toks: Rc<Vec<Tok>>,
+    pub(crate) i: usize,
+    pub(crate) lineno: usize,
+    pub(crate) level: usize,
+    pub(crate) example: Option<String>,
+    pub(crate) in_function: usize,
+    pub(crate) in_loop: usize,
+    pub(crate) in_design: usize,
+    pub(crate) design_content: bool,
     defined: HashSet<String>,
     declared: HashSet<String>,
     pub warnings: Vec<(usize, String, String)>,
@@ -110,6 +112,8 @@ impl Parser {
             example: None,
             in_function: 0,
             in_loop: 0,
+            in_design: 0,
+            design_content: false,
             defined: HashSet::new(),
             declared: HashSet::new(),
             warnings: Vec::new(),
@@ -117,19 +121,19 @@ impl Parser {
     }
 
     // ---- token helpers ---------------------------------------------------
-    fn peek(&self, k: usize) -> Option<&Tok> {
+    pub(crate) fn peek(&self, k: usize) -> Option<&Tok> {
         self.toks.get(self.i + k)
     }
 
-    fn word(&self, w: &str, k: usize) -> bool {
+    pub(crate) fn word(&self, w: &str, k: usize) -> bool {
         matches!(self.peek(k), Some(Tok::Word(x)) if x == w)
     }
 
-    fn words(&self, ws: &[&str]) -> bool {
+    pub(crate) fn words(&self, ws: &[&str]) -> bool {
         ws.iter().enumerate().all(|(k, w)| self.word(w, k))
     }
 
-    fn is_op(&self, c: char, k: usize) -> bool {
+    pub(crate) fn is_op(&self, c: char, k: usize) -> bool {
         matches!(self.peek(k), Some(Tok::Op(x)) if *x == c)
     }
 
@@ -284,7 +288,7 @@ impl Parser {
         false
     }
 
-    fn accept(&mut self, w: &str) -> bool {
+    pub(crate) fn accept(&mut self, w: &str) -> bool {
         if self.word(w, 0) {
             self.i += 1;
             true
@@ -293,7 +297,7 @@ impl Parser {
         }
     }
 
-    fn show(t: &Tok) -> String {
+    pub(crate) fn show(t: &Tok) -> String {
         match t {
             Tok::Str(parts) => {
                 let mut s = String::from("\"");
@@ -311,7 +315,7 @@ impl Parser {
         }
     }
 
-    fn fail(&self, msg: &str, hint: Option<&str>) -> Err {
+    pub(crate) fn fail(&self, msg: &str, hint: Option<&str>) -> Err {
         let mut m = msg.to_string();
         if !(m.ends_with('.') || m.ends_with('?') || m.ends_with('!')) {
             m.push('.');
@@ -323,7 +327,7 @@ impl Parser {
         HlError::new(m, Some(self.lineno), h)
     }
 
-    fn expect(&mut self, w: &str) -> R<()> {
+    pub(crate) fn expect(&mut self, w: &str) -> R<()> {
         if self.accept(w) {
             return Ok(());
         }
@@ -341,7 +345,7 @@ impl Parser {
         Err(self.fail(&format!("I expected \"{}\" here but found \"{}\"", w, Self::show(&t)), hint.as_deref()))
     }
 
-    fn end(&self) -> R<()> {
+    pub(crate) fn end(&self) -> R<()> {
         if let Some(t) = self.peek(0) {
             let mut hint: Option<String> = None;
             if let Tok::Op('(') = t {
@@ -358,7 +362,7 @@ impl Parser {
         Ok(())
     }
 
-    fn name(&mut self) -> R<VarRef> {
+    pub(crate) fn name(&mut self) -> R<VarRef> {
         match self.peek(0) {
             None => Err(self.fail("The line ended too early; I expected a name here", None)),
             Some(Tok::Word(w)) => {
@@ -375,7 +379,7 @@ impl Parser {
     }
 
     // ---- blocks and statements --------------------------------------------
-    fn load(&mut self, idx: usize) {
+    pub(crate) fn load(&mut self, idx: usize) {
         self.toks = self.lines[idx].toks.clone();
         self.i = 0;
         self.lineno = self.lines[idx].no;
@@ -415,7 +419,7 @@ impl Parser {
         Ok(stmts)
     }
 
-    fn body(&mut self, lvl: usize) -> R<Vec<Stmt>> {
+    pub(crate) fn body(&mut self, lvl: usize) -> R<Vec<Stmt>> {
         if self.pos >= self.lines.len() || self.lines[self.pos].indent <= lvl {
             return Err(HlError::new(
                 "I expected an indented block under this line.",
@@ -465,7 +469,6 @@ impl Parser {
         }
         let nd = |s: &Parser, x: &str| !s.declared.contains(x);
         let unsup = (w == "when" && nd(self, "when") && self.word("the", 1) && (self.word("button", 2) || self.word("input", 2) || self.word("box", 2)))
-            || (w == "show" && nd(self, "show") && self.word("a", 1) && self.word("page", 2))
             || (w == "remember" && nd(self, "remember") && self.peek(1).is_some())
             || (w == "forget" && nd(self, "forget") && self.peek(1).is_some())
             || (w == "make" && nd(self, "make") && ((self.word("the", 1) && self.word("body", 2)) || (self.word("a", 1) && (self.word("sprite", 2) || self.word("map", 2) || self.word("body", 2)))))
@@ -474,10 +477,23 @@ impl Parser {
             || (w == "play" && nd(self, "play") && ((self.word("a", 1) && self.word("game", 2)) || (self.word("the", 1) && (self.word("sound", 2) || self.word("music", 2) || self.word("video", 2))) || self.word("video", 1)))
             || (w == "draw" && nd(self, "draw") && self.word("the", 1) && (self.word("sprite", 2) || self.word("map", 2) || self.word("picture", 2)))
             || (w == "move" && nd(self, "move") && self.word("the", 1) && (self.word("camera", 2) || self.word("body", 2)))
-            || (w == "change" && nd(self, "change") && ((self.word("tile", 1) && (self.word("in", 2) || self.word("at", 2))) || (self.word("the", 1) && self.word("tile", 2))))
-            || (w == "put" && nd(self, "put"));
+            || (w == "change" && nd(self, "change") && ((self.word("tile", 1) && (self.word("in", 2) || self.word("at", 2))) || (self.word("the", 1) && self.word("tile", 2))));
         if unsup {
             return Err(unsupported());
+        }
+        if w == "show" && nd(self, "show") && self.word("a", 1) && self.word("page", 2) {
+            self.i = 1;
+            let kind = self.st_page()?;
+            return Ok(Stmt { line, kind });
+        }
+        if w == "put" && nd(self, "put") {
+            if self.in_design == 0 && self.in_function == 0 {
+                self.example = Some(crate::design::EXAMPLE_PAGE.to_string());
+                return Err(self.fail("\"put\" only works inside a page", Some("Start a page first, then indent what goes on it:\nshow a page\n    put a button \"Click me\"")));
+            }
+            self.i = 1;
+            let kind = self.st_put()?;
+            return Ok(Stmt { line, kind });
         }
         if STATEMENT_WORDS.contains(&w.as_str()) {
             self.i = 1;
@@ -708,12 +724,15 @@ impl Parser {
             return Err(unsupported());
         }
         let saved = self.in_loop;
+        let saved_design = self.in_design;
         self.in_loop = 0;
+        self.in_design = 0;
         self.defined.insert(name.name.to_string());
         self.in_function += 1;
         let body = self.body(lvl);
         self.in_function -= 1;
         self.in_loop = saved;
+        self.in_design = saved_design;
         let body = body?;
         let def = FuncDef { name: name.name.clone(), params: params.into_iter().map(|p| p.name).collect(), body, nlocals: 0, local_names: Vec::new() };
         let _ = line;
@@ -878,7 +897,7 @@ impl Parser {
     }
 
     // ---- expressions ---------------------------------------------------------
-    pub fn expr(&mut self) -> R<Expr> {
+    pub(crate) fn expr(&mut self) -> R<Expr> {
         let mut left = self.and_()?;
         while self.accept("or") {
             let r = self.and_()?;
@@ -953,7 +972,7 @@ impl Parser {
         Ok(if negate { Expr::Not(Box::new(node)) } else { node })
     }
 
-    fn arith(&mut self) -> R<Expr> {
+    pub(crate) fn arith(&mut self) -> R<Expr> {
         let mut left = self.term()?;
         loop {
             let op = match self.peek(0) {
@@ -1241,7 +1260,7 @@ impl Parser {
         if reserved(w) {
             return Err(self.fail(&format!("I expected a value here but found \"{}\"", w), None));
         }
-        if self.word("with", 1) {
+        if self.word("with", 1) && !(self.design_content && self.prop_word(2)) {
             self.i += 2;
             let args = self.call_args(w)?;
             return Ok(Expr::Call(VarRef::new(w), args));
@@ -1288,7 +1307,10 @@ impl Parser {
                     let saved_toks = std::mem::replace(&mut self.toks, Rc::new(toks));
                     let saved_i = std::mem::replace(&mut self.i, 0);
                     let saved_ex = self.example.take();
-                    let e = self.expr()?;
+                    let saved_dc = std::mem::replace(&mut self.design_content, false);
+                    let e = self.expr();
+                    self.design_content = saved_dc;
+                    let e = e?;
                     if self.peek(0).is_some() {
                         let msg = format!("I didn't understand \"{}\" inside the text", val);
                         return Err(self.fail(&msg, Some("Inside { } write a name or a calculation, like {age + 1}.")));

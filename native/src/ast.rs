@@ -158,6 +158,44 @@ pub enum Seq {
     Range(Expr, Expr),
 }
 
+/// How a property of a page thing was written (before it is worked out)
+pub enum PSpec {
+    /// colour words that were understood while reading ("#rrggbb", or "none")
+    Colour(String),
+    /// a colour in quotes (or with { }): worked out when the page is built
+    ColourExpr(Expr),
+    /// one word that is not a colour: maybe a variable that holds one
+    ColourVar(VarRef),
+    Num(Expr),
+    Text(Expr),
+    /// just the word (rounded may have a number)
+    Flag(Option<Expr>),
+    Word(String),
+}
+
+pub struct PixelArt {
+    pub rows: Vec<String>,
+    /// letter -> colour ("#rrggbb"), None for see-through
+    pub legend: std::collections::HashMap<char, Option<String>>,
+}
+
+pub struct PageStmt {
+    pub title: Option<Expr>,
+    pub props: Vec<(String, PSpec)>,
+    pub body: Vec<Stmt>,
+}
+
+pub struct PutStmt {
+    pub kind: &'static str,
+    pub content: Option<Expr>,
+    pub name: Option<String>,
+    pub pos: Option<(Expr, Expr)>,
+    pub points: Vec<(Expr, Expr)>,
+    pub props: Vec<(String, PSpec)>,
+    pub body: Vec<Stmt>,
+    pub extra: Option<PixelArt>,
+}
+
 pub struct FuncDef {
     pub name: Rc<str>,
     pub params: Vec<Rc<str>>,
@@ -199,4 +237,6 @@ pub enum Kind {
     Use(u8),
     Try(Vec<Stmt>, Vec<Stmt>, [VarRef; 3]),
     CallStmt(VarRef, Vec<Expr>),
+    Page(Box<PageStmt>),
+    Put(Box<PutStmt>),
 }

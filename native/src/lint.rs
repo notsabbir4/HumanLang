@@ -16,6 +16,14 @@ fn blocks(s: &Stmt) -> Vec<&Vec<Stmt>> {
         }
         Kind::While(_, b) | Kind::Times(_, b) | Kind::For(_, _, b) => vec![b],
         Kind::Try(a, b, _) => vec![a, b],
+        Kind::Page(p) => vec![&p.body],
+        Kind::Put(p) => {
+            if p.body.is_empty() {
+                vec![]
+            } else {
+                vec![&p.body]
+            }
+        }
         _ => vec![],
     }
 }
@@ -74,6 +82,15 @@ fn place_vars(p: &Place, f: &mut dyn FnMut(&str)) {
     }
 }
 
+fn spec_vars(props: &[(String, PSpec)], f: &mut dyn FnMut(&str)) {
+    for (_, spec) in props {
+        match spec {
+            PSpec::ColourExpr(e) | PSpec::Num(e) | PSpec::Text(e) | PSpec::Flag(Some(e)) => expr_vars(e, f),
+            _ => {}
+        }
+    }
+}
+
 /// every variable the statement's own expressions look at (nested blocks are skipped)
 fn reads(s: &Stmt, f: &mut dyn FnMut(&str)) {
     match &s.kind {
@@ -103,6 +120,26 @@ fn reads(s: &Stmt, f: &mut dyn FnMut(&str)) {
         },
         Kind::Give(Some(e)) => expr_vars(e, f),
         Kind::CallStmt(_, args) => args.iter().for_each(|x| expr_vars(x, f)),
+        Kind::Page(p) => {
+            if let Some(t) = &p.title {
+                expr_vars(t, f);
+            }
+            spec_vars(&p.props, f);
+        }
+        Kind::Put(p) => {
+            if let Some(c) = &p.content {
+                expr_vars(c, f);
+            }
+            if let Some((x, y)) = &p.pos {
+                expr_vars(x, f);
+                expr_vars(y, f);
+            }
+            for (x, y) in &p.points {
+                expr_vars(x, f);
+                expr_vars(y, f);
+            }
+            spec_vars(&p.props, f);
+        }
         _ => {}
     }
 }

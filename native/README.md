@@ -19,10 +19,11 @@ The core language: say, set, change, add, subtract, remove, ask, if / otherwise,
 define / give back, stop, skip, try / if that fails, fail with, lists, records, text and list phrases,
 `use math`, `use random`, `use text`, `use files` (read, write, csv), `use dates`.
 Error messages, hints and heads-ups are the same as the Python engine's.
+**Designed pages** work too: `hl build page.hum` saves the very same HTML as the Python engine (checked byte for byte), and `hl run` saves and opens the page.
 
 ## What does not work yet
 
-Pages, live pages, sprites, games and physics. A program that uses them stops with a message that says so.
+Live pages (`when the button ... is clicked`), games and physics. A program that uses them stops with a message that says so.
 The plan for them is in `docs/native.md`.
 
 ## Check that it matches Python
@@ -30,7 +31,7 @@ The plan for them is in `docs/native.md`.
     python tools/native_diff.py
 
 It runs every program in `tests/programs`, `native/tests` and `examples` with both engines and prints MATCH,
-DIFF (a difference: a bug) or UNSUPPORTED. Today: 24 MATCH, 0 DIFF, 3 UNSUPPORTED.
+DIFF (a difference: a bug) or UNSUPPORTED. Today: 29 MATCH, 0 DIFF, 1 UNSUPPORTED (a live page). Pages are also checked by building them with both engines and comparing the HTML.
 
 ## Speed (10 million counting steps, and fibonacci of 27; same computer)
 
