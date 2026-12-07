@@ -688,3 +688,150 @@ impl Parser {
         Ok(PixelArt { rows: rows.into_iter().map(|(_, r)| r).collect(), legend })
     }
 }
+
+
+// ---- 3D scenes -------------------------------------------------------------------------------
+pub const SCENE_THINGS: [&str; 6] = ["cube", "sphere", "plane", "cylinder", "camera", "light"];
+const SCENE_EXAMPLE: &str = "make a scene called world with size 640 by 360\nput a cube in world at 0, 0, 0 with colour red, size 2\nput a camera in world at 0, 2, 6 looking at 0, 0, 0\nsave world as picture \"cube.png\"";
+
+impl Parser {
+    /// 3D words. Gives back None when the line is not one of them.
+    pub(crate) fn try_scene(&mut self, w: &str, free: bool) -> R<Option<Kind>> {
+        if !free {
+            return Ok(None);
+        }
+        let article = self.word("a", 1) || self.word("an", 1);
+        let is_make = w == "make" && article && self.word("scene", 2);
+        let is_put = w == "put" && article && matches!(self.peek(2), Some(Tok::Word(t)) if SCENE_THINGS.contains(&t.as_str()));
+        let is_save = w == "save" && self.word("as", 2) && self.word("picture", 3);
+        if !(is_make || is_put || is_save) {
+            return Ok(None);
+        }
+        self.example = Some(SCENE_EXAMPLE.to_string());
+        self.i = 1;
+        let mut args: Vec<(String, Expr)> = Vec::new();
+        if is_save {
+            let name = self.scene_name()?;
+            self.expect("as")?;
+            self.expect("picture")?;
+            args.push(("path".to_string(), self.arith()?));
+            self.end()?;
+            return Ok(Some(Kind::Scene(Box::new(SceneStmt { op: "save", what: String::new(), name, args }))));
+        }
+        self.i += 1; // a / an
+        if is_make {
+            self.expect("scene")?;
+            self.expect("called")?;
+            let name = self.scene_name()?;
+            if self.accept("with") {
+                self.scene_props(&mut args)?;
+            }
+            self.end()?;
+            return Ok(Some(Kind::Scene(Box::new(SceneStmt { op: "scene", what: String::new(), name, args }))));
+        }
+        let what = match self.peek(0) {
+            Some(Tok::Word(t)) => t.clone(),
+            _ => String::new(),
+        };
+        self.i += 1;
+        self.expect("in")?;
+        let name = self.scene_name()?;
+        loop {
+            if self.accept("at") {
+                self.scene_triple(&mut args, "")?;
+            } else if self.words(&["looking", "at"]) {
+                self.i += 2;
+                self.scene_triple(&mut args, "look ")?;
+            } else if self.accept("with") {
+                self.scene_props(&mut args)?;
+            } else {
+                break;
+            }
+        }
+        self.end()?;
+        Ok(Some(Kind::Scene(Box::new(SceneStmt { op: "object", what, name, args }))))
+    }
+
+    fn scene_name(&mut self) -> R<String> {
+        match self.peek(0).cloned() {
+            Some(Tok::Word(n)) => {
+                self.i += 1;
+                Ok(n)
+            }
+            _ => Err(self.fail("I expected the name of the scene here", Some("Name it when you make it: make a scene called world"))),
+        }
+    }
+
+    fn scene_triple(&mut self, args: &mut Vec<(String, Expr)>, prefix: &str) -> R<()> {
+        for (k, axis) in ["x", "y", "z"].iter().enumerate() {
+            if k > 0 {
+                self.comma("a 3D spot (across, up, towards you)")?;
+            }
+            let e = self.arith()?;
+            args.push((format!("{}{}", prefix, axis), e));
+        }
+        Ok(())
+    }
+
+    /// colour red, size 2, turned 30 ...   (also: size 640 by 360, background "#112233", view 60)
+    fn scene_props(&mut self, args: &mut Vec<(String, Expr)>) -> R<()> {
+        loop {
+            let name = match self.peek(0) {
+                Some(Tok::Word(n)) => n.clone(),
+                _ => return Err(self.fail("I expected a property here, like colour or size", Some("For example: with colour red, size 2"))),
+            };
+            self.i += 1;
+            match name.as_str() {
+                "colour" | "color" | "background" => {
+                    let key = if name == "background" { "background" } else { "colour" };
+                    let e = self.scene_colour()?;
+                    args.push((key.to_string(), e));
+                }
+                "size" => {
+                    let first = self.arith()?;
+                    if self.accept("by") {
+                        args.push(("width".to_string(), first));
+                        args.push(("height".to_string(), self.arith()?));
+                    } else {
+                        args.push(("size".to_string(), first));
+                    }
+                }
+                "turned" | "tipped" | "view" => {
+                    let e = self.arith()?;
+                    args.push((name.clone(), e));
+                }
+                other => {
+                    let known = ["colour", "background", "size", "turned", "tipped", "view"];
+                    let hint = suggest(other, &known).unwrap_or_else(|| format!("A 3D thing can have: {}.", known.join(", ")));
+                    return Err(self.fail(&format!("I don't know the property \"{}\" for a 3D scene", other), Some(&hint)));
+                }
+            }
+            if self.is_op(',', 0) || self.word("and", 0) {
+                self.i += 1;
+            } else {
+                return Ok(());
+            }
+        }
+    }
+
+    /// a colour word written bare (red, dark blue) or any text/expression
+    fn scene_colour(&mut self) -> R<Expr> {
+        let mut words: Vec<String> = Vec::new();
+        let mut k = 0;
+        while let Some(Tok::Word(t)) = self.peek(k) {
+            words.push(t.clone());
+            k += 1;
+            if words.len() == 2 {
+                break;
+            }
+        }
+        for n in (1..=words.len()).rev() {
+            let phrase = words[..n].join(" ");
+            if !self.declared.contains(&words[0]) && resolve_colour(&phrase).is_some() {
+                self.i += n;
+                return Ok(Expr::Lit(Value::text(phrase)));
+            }
+        }
+        self.arith()
+    }
+}

@@ -1,0 +1,11 @@
+use files
+use math
+for each frame from 0 to 59
+    set angle to frame * 6
+    make a scene called world with size 480 by 270, background "#0e1424"
+    put a plane in world at 0, -1, 0 with colour "#2d6a4f", size 16
+    put a cube in world at -2, 0, 0 with colour red, size 2, turned angle
+    put a sphere in world at 2, 0, 0 with colour "#3a86ff", size 2
+    put a light in world at 4, 8, 6
+    put a camera in world at 0, 3, 9 looking at 0, 0, 0
+    save world as picture "f{frame}.png"

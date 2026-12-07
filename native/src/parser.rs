@@ -86,7 +86,7 @@ pub struct Parser {
     pub(crate) in_design: usize,
     pub(crate) design_content: bool,
     defined: HashSet<String>,
-    declared: HashSet<String>,
+    pub(crate) declared: HashSet<String>,
     pub warnings: Vec<(usize, String, String)>,
 }
 
@@ -480,6 +480,9 @@ impl Parser {
             || (w == "change" && nd(self, "change") && ((self.word("tile", 1) && (self.word("in", 2) || self.word("at", 2))) || (self.word("the", 1) && self.word("tile", 2))));
         if unsup {
             return Err(unsupported());
+        }
+        if let Some(kind) = self.try_scene(&w, nd(self, &w))? {
+            return Ok(Stmt { line, kind });
         }
         if w == "show" && nd(self, "show") && self.word("a", 1) && self.word("page", 2) {
             self.i = 1;

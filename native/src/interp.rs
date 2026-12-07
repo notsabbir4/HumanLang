@@ -58,6 +58,7 @@ pub struct Interp {
     pub design_stack: Vec<crate::page::Node>,
     pub design_names: std::collections::HashSet<String>,
     pub design_count: usize,
+    pub scenes: std::collections::HashMap<String, crate::scene3d::Scene>,
 }
 
 pub fn pl(n: usize) -> &'static str {
@@ -104,6 +105,7 @@ impl Interp {
             design_stack: Vec::new(),
             design_names: std::collections::HashSet::new(),
             design_count: 0,
+            scenes: std::collections::HashMap::new(),
         }
     }
 
@@ -310,6 +312,7 @@ impl Interp {
     fn exec(&mut self, s: &Stmt) -> R<Flow> {
         match &s.kind {
             Kind::Page(p) => return self.x_page(p),
+            Kind::Scene(sc) => return self.x_scene(sc),
             Kind::Put(p) => return self.x_put(p),
             Kind::Say(e) => {
                 let v = self.eval(e)?;

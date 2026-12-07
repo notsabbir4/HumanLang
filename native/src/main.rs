@@ -14,6 +14,7 @@ mod num;
 mod page;
 mod parser;
 mod resolve;
+mod scene3d;
 mod value;
 
 use std::io::Write;

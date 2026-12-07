@@ -21,6 +21,8 @@ define / give back, stop, skip, try / if that fails, fail with, lists, records, 
 Error messages, hints and heads-ups are the same as the Python engine's.
 **Designed pages** work too: `hl build page.hum` saves the very same HTML as the Python engine (checked byte for byte), and `hl run` saves and opens the page.
 
+**3D works too** (native only): scenes with cubes, spheres, planes, cylinders, lights and a camera, saved as PNG pictures, and movies made frame by frame. See `docs/3d.md` and `native/examples3d/`.
+
 ## What does not work yet
 
 Live pages (`when the button ... is clicked`), games and physics. A program that uses them stops with a message that says so.

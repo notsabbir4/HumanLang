@@ -19,5 +19,35 @@ class NativeMatchesPython(unittest.TestCase):
         self.assertIn(" 0 DIFF", r.stdout)
 
 
+@unittest.skipUnless(shutil.which("cargo"), "Rust is not installed")
+class NativeDraws3D(unittest.TestCase):
+    def test_scene_picture(self):
+        import tempfile
+        import zlib
+        exe = os.path.join(ROOT, "native", "target", "release", "hl" + (".exe" if os.name == "nt" else ""))
+        subprocess.run(["cargo", "build", "--release"], cwd=os.path.join(ROOT, "native"), capture_output=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(ROOT, "native", "examples3d", "shapes.hum")
+            r = subprocess.run([exe, "run", src], cwd=tmp, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            data = open(os.path.join(tmp, "shapes.png"), "rb").read()
+            self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+            # find IDAT and check the picture is not one flat colour
+            i = data.index(b"IDAT")
+            n = int.from_bytes(data[i - 4:i], "big")
+            raw = zlib.decompress(data[i + 4:i + 4 + n])
+            self.assertGreater(len(set(raw)), 40)
+
+    def test_scene_mistakes_are_friendly(self):
+        import tempfile
+        exe = os.path.join(ROOT, "native", "target", "release", "hl" + (".exe" if os.name == "nt" else ""))
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "bad.hum")
+            open(p, "w").write("put a cube in nowhere at 0, 0, 0\n")
+            r = subprocess.run([exe, "run", p], capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('I don\'t know a scene called "nowhere"', r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

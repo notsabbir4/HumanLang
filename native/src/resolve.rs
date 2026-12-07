@@ -201,6 +201,11 @@ impl Res {
                 self.props(&mut p.props, scope);
                 self.stmts(&mut p.body, scope);
             }
+            Kind::Scene(sc) => {
+                for (_, e) in sc.args.iter_mut() {
+                    self.expr(e, scope);
+                }
+            }
             Kind::Stop | Kind::Skip | Kind::Exit | Kind::Use(_) => {}
         }
     }

@@ -185,6 +185,17 @@ pub struct PageStmt {
     pub body: Vec<Stmt>,
 }
 
+/// 3D: `make a scene`, `put a cube in NAME ...`, `save NAME as picture "x.png"`
+pub struct SceneStmt {
+    /// "scene", "object" or "save"
+    pub op: &'static str,
+    /// cube, sphere, plane, cylinder, camera, light (for "object")
+    pub what: String,
+    pub name: String,
+    /// named numbers and texts: x y z, size, width, height, colour, background, turned, tipped, look x/y/z, view, path
+    pub args: Vec<(String, Expr)>,
+}
+
 pub struct PutStmt {
     pub kind: &'static str,
     pub content: Option<Expr>,
@@ -239,4 +250,5 @@ pub enum Kind {
     CallStmt(VarRef, Vec<Expr>),
     Page(Box<PageStmt>),
     Put(Box<PutStmt>),
+    Scene(Box<SceneStmt>),
 }

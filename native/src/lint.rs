@@ -140,6 +140,7 @@ fn reads(s: &Stmt, f: &mut dyn FnMut(&str)) {
             }
             spec_vars(&p.props, f);
         }
+        Kind::Scene(sc) => sc.args.iter().for_each(|(_, e)| expr_vars(e, f)),
         _ => {}
     }
 }

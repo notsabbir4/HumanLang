@@ -215,3 +215,115 @@ impl Interp {
         Ok(Flow::Next)
     }
 }
+
+fn hex_rgb(hex: &str) -> [u8; 3] {
+    let h = hex.trim_start_matches('#');
+    let p = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0);
+    if h.len() >= 6 {
+        [p(0), p(2), p(4)]
+    } else {
+        [0, 0, 0]
+    }
+}
+
+impl Interp {
+    fn scene_arg<'a>(&self, sc: &'a SceneStmt, key: &str) -> Option<&'a Expr> {
+        sc.args.iter().find(|(k, _)| k == key).map(|(_, e)| e)
+    }
+
+    fn scene_num(&mut self, sc: &SceneStmt, key: &str, what: &str, default: f64) -> R<f64> {
+        match self.scene_arg(sc, key) {
+            Some(e) => self.dnumber(e, what),
+            None => Ok(default),
+        }
+    }
+
+    fn scene_rgb(&mut self, sc: &SceneStmt, key: &str, default: [u8; 3]) -> R<[u8; 3]> {
+        match self.scene_arg(sc, key) {
+            Some(e) => {
+                let v = self.eval(e)?;
+                Ok(hex_rgb(&self.dcolour(&fmt(&v))?))
+            }
+            None => Ok(default),
+        }
+    }
+
+    pub fn x_scene(&mut self, sc: &SceneStmt) -> R<Flow> {
+        use crate::scene3d::*;
+        let name = sc.name.clone();
+        match sc.op {
+            "scene" => {
+                let w = self.scene_num(sc, "width", "The scene's width", 640.0)?;
+                let h = self.scene_num(sc, "height", "The scene's height", 360.0)?;
+                if !(16.0..=4096.0).contains(&w) || !(16.0..=4096.0).contains(&h) || w != w.trunc() || h != h.trunc() {
+                    return Err(self.err(format!("A scene's size must be whole numbers from 16 to 4096, but got {} by {}.", show_f(w), show_f(h)), None));
+                }
+                let bg = self.scene_rgb(sc, "background", [24, 28, 40])?;
+                let mut scene = Scene::new(w as usize, h as usize, bg);
+                scene.fov = self.scene_num(sc, "view", "The view", 50.0)?.clamp(10.0, 120.0);
+                self.scenes.insert(name, scene);
+            }
+            "object" => {
+                if !self.scenes.contains_key(&name) {
+                    let known: Vec<String> = self.scenes.keys().cloned().collect();
+                    let hint = crate::errors::suggest(&name, &known).unwrap_or_else(|| format!("Make it first: make a scene called {}", name));
+                    return Err(self.err(format!("I don't know a scene called \"{}\".", name), Some(&hint)));
+                }
+                let x = self.scene_num(sc, "x", "The spot's first number (across)", 0.0)?;
+                let y = self.scene_num(sc, "y", "The spot's second number (up)", 0.0)?;
+                let z = self.scene_num(sc, "z", "The spot's third number (towards you)", 0.0)?;
+                let at = V3(x, y, z);
+                match sc.what.as_str() {
+                    "camera" => {
+                        let (lx, ly, lz) = (self.scene_num(sc, "look x", "The look-at spot", 0.0)?, self.scene_num(sc, "look y", "The look-at spot", 0.0)?, self.scene_num(sc, "look z", "The look-at spot", 0.0)?);
+                        let s = self.scenes.get_mut(&name).unwrap();
+                        s.eye = at;
+                        s.target = V3(lx, ly, lz);
+                    }
+                    "light" => self.scenes.get_mut(&name).unwrap().lights.push(at),
+                    other => {
+                        let size = self.scene_num(sc, "size", "\"size\"", 1.0)?;
+                        if size <= 0.0 {
+                            return Err(self.err(format!("\"size\" must be more than 0, but got {}.", show_f(size)), None));
+                        }
+                        let turn = self.scene_num(sc, "turned", "\"turned\"", 0.0)?;
+                        let tip = self.scene_num(sc, "tipped", "\"tipped\"", 0.0)?;
+                        let colour = self.scene_rgb(sc, "colour", [200, 200, 205])?;
+                        let shape = match other {
+                            "cube" => Shape::Cube,
+                            "sphere" => Shape::Sphere,
+                            "plane" => Shape::Plane,
+                            _ => Shape::Cylinder,
+                        };
+                        let s = self.scenes.get_mut(&name).unwrap();
+                        if s.objects.len() >= 20000 {
+                            return Err(self.err("This scene has more than 20,000 things in it, so I stopped.", None));
+                        }
+                        s.objects.push(Object { shape, at, size, turn, tip, colour });
+                    }
+                }
+            }
+            _ => {
+                let scene = match self.scenes.get(&name) {
+                    Some(s) => s.clone(),
+                    None => {
+                        let known: Vec<String> = self.scenes.keys().cloned().collect();
+                        let hint = crate::errors::suggest(&name, &known).unwrap_or_else(|| format!("Make it first: make a scene called {}", name));
+                        return Err(self.err(format!("I don't know a scene called \"{}\".", name), Some(&hint)));
+                    }
+                };
+                let path = self.scene_arg(sc, "path").map(|e| self.eval(e)).transpose()?.unwrap_or(Value::Nothing);
+                let path = match path {
+                    Value::Text(p) => p.to_string(),
+                    v => return Err(self.err(format!("A file name must be text, but got {}.", desc(&v)), None)),
+                };
+                self.require(MOD_FILES)?;
+                let bytes = render_png(&scene);
+                if let Err(e) = std::fs::write(&path, bytes) {
+                    return Err(self.err(self.file_problem(&path, &e, "write"), None));
+                }
+            }
+        }
+        Ok(Flow::Next)
+    }
+}
