@@ -691,7 +691,7 @@ impl Parser {
 
 
 // ---- 3D scenes -------------------------------------------------------------------------------
-pub const SCENE_THINGS: [&str; 6] = ["cube", "sphere", "plane", "cylinder", "camera", "light"];
+pub const SCENE_THINGS: [&str; 7] = ["cube", "sphere", "plane", "cylinder", "camera", "light", "model"];
 const SCENE_EXAMPLE: &str = "make a scene called world with size 640 by 360\nput a cube in world at 0, 0, 0 with colour red, size 2\nput a camera in world at 0, 2, 6 looking at 0, 0, 0\nsave world as picture \"cube.png\"";
 
 impl Parser {
@@ -739,6 +739,9 @@ impl Parser {
         loop {
             if self.accept("at") {
                 self.scene_triple(&mut args, "")?;
+            } else if self.accept("from") {
+                let e = self.arith()?;
+                args.push(("model".to_string(), e));
             } else if self.words(&["looking", "at"]) {
                 self.i += 2;
                 self.scene_triple(&mut args, "look ")?;
@@ -787,6 +790,10 @@ impl Parser {
                     let e = self.scene_colour()?;
                     args.push((key.to_string(), e));
                 }
+                "shadows" => {
+                    let e = self.arith()?;
+                    args.push(("shadows".to_string(), e));
+                }
                 "size" => {
                     let first = self.arith()?;
                     if self.accept("by") {
@@ -796,12 +803,16 @@ impl Parser {
                         args.push(("size".to_string(), first));
                     }
                 }
-                "turned" | "tipped" | "view" => {
+                "checkers" => {
+                    let e = self.scene_colour()?;
+                    args.push(("checkers".to_string(), e));
+                }
+                "cell" | "view" | "turned" | "tipped" => {
                     let e = self.arith()?;
                     args.push((name.clone(), e));
                 }
                 other => {
-                    let known = ["colour", "background", "size", "turned", "tipped", "view"];
+                    let known = ["colour", "background", "size", "turned", "tipped", "view", "checkers", "cell", "shadows"];
                     let hint = suggest(other, &known).unwrap_or_else(|| format!("A 3D thing can have: {}.", known.join(", ")));
                     return Err(self.fail(&format!("I don't know the property \"{}\" for a 3D scene", other), Some(&hint)));
                 }

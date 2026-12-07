@@ -260,6 +260,10 @@ impl Interp {
                 }
                 let bg = self.scene_rgb(sc, "background", [24, 28, 40])?;
                 let mut scene = Scene::new(w as usize, h as usize, bg);
+                if let Some(e) = self.scene_arg(sc, "shadows") {
+                    let v = self.eval(e)?;
+                    scene.shadows = !matches!(&v, Value::Bool(false)) && fmt(&v) != "no";
+                }
                 scene.fov = self.scene_num(sc, "view", "The view", 50.0)?.clamp(10.0, 120.0);
                 self.scenes.insert(name, scene);
             }
@@ -289,17 +293,44 @@ impl Interp {
                         let turn = self.scene_num(sc, "turned", "\"turned\"", 0.0)?;
                         let tip = self.scene_num(sc, "tipped", "\"tipped\"", 0.0)?;
                         let colour = self.scene_rgb(sc, "colour", [200, 200, 205])?;
+                        let mut mesh = None;
+                        if other == "model" {
+                            let file = match self.scene_arg(sc, "model") {
+                                Some(e) => self.eval(e)?,
+                                None => return Err(self.err("A model needs its file.", Some("Write: put a model in world from \"ship.obj\" at 0, 0, 0"))),
+                            };
+                            let file = fmt(&file);
+                            self.require(MOD_FILES)?;
+                            let text = self.read_text(&file)?;
+                            match load_obj(&text) {
+                                Ok(m) => mesh = Some(std::rc::Rc::new(m)),
+                                Err(why) => return Err(self.err(format!("I couldn't read the model \"{}\": {}.", file, why), Some("HumanLang reads .obj models (the usual text format)."))),
+                            }
+                        }
                         let shape = match other {
+                            "model" => Shape::Model,
                             "cube" => Shape::Cube,
                             "sphere" => Shape::Sphere,
                             "plane" => Shape::Plane,
                             _ => Shape::Cylinder,
                         };
-                        let s = self.scenes.get_mut(&name).unwrap();
-                        if s.objects.len() >= 20000 {
+                        let s0 = self.scenes.get_mut(&name).unwrap();
+                        if s0.objects.len() >= 20000 {
                             return Err(self.err("This scene has more than 20,000 things in it, so I stopped.", None));
                         }
-                        s.objects.push(Object { shape, at, size, turn, tip, colour });
+                        let checker = match self.scene_arg(sc, "checkers") {
+                            Some(_) => {
+                                let c2 = self.scene_rgb(sc, "checkers", [0, 0, 0])?;
+                                let cell = self.scene_num(sc, "cell", "\"cell\"", 1.0)?;
+                                if cell <= 0.0 {
+                                    return Err(self.err(format!("\"cell\" must be more than 0, but got {}.", show_f(cell)), None));
+                                }
+                                Some((c2, cell))
+                            }
+                            None => None,
+                        };
+                        let s = self.scenes.get_mut(&name).unwrap();
+                        s.objects.push(Object { shape, at, size, turn, tip, colour, checker, mesh });
                     }
                 }
             }

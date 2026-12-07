@@ -38,6 +38,21 @@ class NativeDraws3D(unittest.TestCase):
             raw = zlib.decompress(data[i + 4:i + 4 + n])
             self.assertGreater(len(set(raw)), 40)
 
+    def test_model_with_shadows_and_checkers(self):
+        import tempfile
+        import zlib
+        exe = os.path.join(ROOT, "native", "target", "release", "hl" + (".exe" if os.name == "nt" else ""))
+        folder = os.path.join(ROOT, "native", "examples3d")
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("model.hum", "donut.obj"):
+                shutil.copy(os.path.join(folder, name), tmp)
+            r = subprocess.run([exe, "run", "model.hum"], cwd=tmp, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            data = open(os.path.join(tmp, "model.png"), "rb").read()
+            i = data.index(b"IDAT")
+            raw = zlib.decompress(data[i + 4:i + 4 + int.from_bytes(data[i - 4:i], "big")])
+            self.assertGreater(len(set(raw)), 60)
+
     def test_scene_mistakes_are_friendly(self):
         import tempfile
         exe = os.path.join(ROOT, "native", "target", "release", "hl" + (".exe" if os.name == "nt" else ""))

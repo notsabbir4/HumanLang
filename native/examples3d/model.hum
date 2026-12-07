@@ -1,0 +1,9 @@
+note: loads a 3D model (donut.obj) and puts it on a chequered floor. Run it from this folder.
+use files
+make a scene called world with size 800 by 450, background "#ffd6a5"
+put a plane in world at 0, -1, 0 with colour white, checkers "#6d597a", cell 1, size 24
+put a model in world from "donut.obj" at 0, 0.6, 0 with colour "#e56b6f", size 3.2, tipped 60, turned 20
+put a sphere in world at 3, -0.1, 1 with colour "#355070", size 1.8
+put a light in world at -5, 9, 6
+put a camera in world at 0, 3.5, 9 looking at 0.5, 0, 0
+save world as picture "model.png"
