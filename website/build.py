@@ -142,7 +142,7 @@ def render_markdown(text):
 
 # ---- page template -----------------------------------------------------------
 NAV = [("index.html", "Home"), ("tutorial.html", "Tutorial"), ("reference.html", "Reference"),
-       ("playground.html", "Playground"), ("sprites.html", "Sprites"), ("games.html", "Games"), ("community.html", "Community"), ("editors.html", "Editors"),
+       ("playground.html", "Playground"), ("sprites.html", "Sprites"), ("play.html", "Play"), ("games.html", "Games"), ("community.html", "Community"), ("editors.html", "Editors"),
        ("install.html", "Download")]
 REPO = "https://github.com/notsabbir4/HumanLang"
 # The website's accounts, saved programs and shared coding live on a Supabase project. These two values are PUBLIC by design
@@ -628,6 +628,12 @@ def sprites_page():
     return page("Sprite Editor - HumanLang", body, "sprites.html", extra_head=head, extra_body=script, main_class="sp-page")
 
 
+def play_page():
+    """HumanLang Play: the 3D game and movie maker. A full-screen page of its own (not wrapped in the site template)."""
+    tpl = read(os.path.join(HERE, "play.html.tpl"))
+    return tpl.replace("%%LATEST%%", LATEST).replace("%%REPO%%", REPO)
+
+
 def community_page():
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import community_check
@@ -758,6 +764,9 @@ def main():
             shutil.copy(f, out)
     if os.path.isdir(os.path.join(HERE, "static", "mascot")):
         shutil.copytree(os.path.join(HERE, "static", "mascot"), os.path.join(out, "mascot"))
+    for d in ("play", "vendor"):   # Play (the 3D maker) and the 3D library it draws with
+        if os.path.isdir(os.path.join(HERE, "static", d)):
+            shutil.copytree(os.path.join(HERE, "static", d), os.path.join(out, d))
     shutil.copy(os.path.join(ROOT, "humanlang", "arcade.js"), out)
     for name in ("logo.png", "certificate-template.jpg", "certificate-signature.png", "icon-32.png", "icon-180.png", "social-preview.png"):
         shutil.copy(os.path.join(ROOT, "assets", name), out)
@@ -821,6 +830,7 @@ def main():
     write(os.path.join(out, "playground.html"), playground_page(examples, menu))
     write(os.path.join(out, "games.html"), games_page(games))
     write(os.path.join(out, "sprites.html"), sprites_page())
+    write(os.path.join(out, "play.html"), play_page())
     write(os.path.join(out, "community.html"), community_page())
     write(os.path.join(out, "account.html"), account_page())
     write(os.path.join(out, ".nojekyll"), "")

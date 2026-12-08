@@ -1,6 +1,7 @@
 # Changelog
 
-## Next (in progress): HL Native
+## Next (in progress): Play and HL Native
+- **Play: make 3D games and movies with your mouse** (new **Play** page, and a desktop app). Make a project file, choose **Game** or **Movie**; the two workspaces are different. Blender-style editor with shapes, lights, cameras, models (.glb/.obj), materials, sky, shadows, reflections and glow. Games: behaviours, a Play button with walking, jumping and collisions, export as one web page or a HumanLang script. Movies: a keyframe timeline, camera cuts, render to a video (up to 4K) or PNG frames. Desktop apps for Windows, Mac and Linux are built by the release workflow. Details and honest limits: `docs/play.md`.
 - A second engine written in Rust that runs HumanLang without Python (folder `native/`, command `hl`). It matches the Python engine's output on every core program (`python tools/native_diff.py`) and is about 40 to 48 times faster on loops and recursion. Designed pages and sprites pictures work and build the same HTML; live pages and games are not in it yet. **3D:** scenes with shapes, lights and a camera saved as PNG pictures, and movies frame by frame a live window you steer with the keyboard and mouse, and named things you can move, ask about and remove, enough for a small 3D game (`docs/3d.md`). Plan: `docs/native.md`.
 
 ## 0.8.1 - "Sprite Editor"

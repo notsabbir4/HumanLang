@@ -1,0 +1,21 @@
+{
+  "name": "humanlang-play",
+  "productName": "HumanLang Play",
+  "version": "0.0.0",
+  "description": "Play: make 3D games and movies with your mouse. The desktop app of HumanLang Play.",
+  "author": "HumanLang",
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": { "start": "electron .", "dist": "electron-builder --publish never" },
+  "devDependencies": { "electron": "^33.2.0", "electron-builder": "^25.1.8" },
+  "build": {
+    "appId": "app.humanlang.play",
+    "productName": "HumanLang Play",
+    "files": ["main.js", "preload.js", "app/**"],
+    "directories": { "output": "dist", "buildResources": "build" },
+    "win": { "target": "nsis", "artifactName": "HumanLang-Play-windows.${ext}" },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true },
+    "mac": { "target": [{ "target": "dmg", "arch": ["universal"] }], "artifactName": "HumanLang-Play-mac.${ext}", "category": "public.app-category.graphics-design" },
+    "linux": { "target": "AppImage", "artifactName": "HumanLang-Play-linux.${ext}", "category": "Graphics" }
+  }
+}

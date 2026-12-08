@@ -7,3 +7,8 @@ website/dist/
 .venv/
 *.pyc
 native/target/
+
+desktop/app/
+desktop/dist/
+desktop/node_modules/
+desktop/VERSION

@@ -30,8 +30,10 @@ jobs:
     uses: ./.github/workflows/installer.yml
   editors:
     uses: ./.github/workflows/editors.yml
+  desktop:
+    uses: ./.github/workflows/desktop.yml
   publish:
-    needs: [binaries, installer, editors]
+    needs: [binaries, installer, editors, desktop]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
