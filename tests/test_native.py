@@ -8,6 +8,14 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def setUpModule():
+    """Build the native engine once, before any test here (tests run in alphabetical order)."""
+    if shutil.which("cargo"):
+        b = subprocess.run(["cargo", "build", "--release"], cwd=os.path.join(ROOT, "native"), capture_output=True, text=True)
+        if b.returncode:
+            raise RuntimeError(b.stderr[-2000:])
+
+
 @unittest.skipUnless(shutil.which("cargo"), "Rust is not installed")
 class NativeMatchesPython(unittest.TestCase):
     def test_same_output(self):
