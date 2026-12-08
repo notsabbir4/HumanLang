@@ -26,7 +26,13 @@ fn reserved(w: &str) -> bool {
 
 const MODULES: [&str; 5] = ["math", "random", "text", "files", "dates"];
 
-const PREFIXES: [(&[&str], Builtin); 25] = [
+const PREFIXES: [(&[&str], Builtin); 31] = [
+    (&["the", "distance", "from"], Builtin::Distance),
+    (&["the", "x", "of"], Builtin::ObjX),
+    (&["the", "y", "of"], Builtin::ObjY),
+    (&["the", "z", "of"], Builtin::ObjZ),
+    (&["the", "mouse", "x"], Builtin::MouseX),
+    (&["the", "mouse", "y"], Builtin::MouseY),
     (&["sine", "of"], Builtin::Sine),
     (&["cosine", "of"], Builtin::Cosine),
     (&["key", "pressed"], Builtin::KeyPressed),
@@ -140,7 +146,7 @@ impl Parser {
         matches!(self.peek(k), Some(Tok::Op(x)) if *x == c)
     }
 
-    fn ahead(&self, w: &str) -> bool {
+    pub(crate) fn ahead(&self, w: &str) -> bool {
         self.toks.iter().skip(self.i + 1).any(|t| matches!(t, Tok::Word(x) if x == w))
     }
 
@@ -1040,7 +1046,7 @@ impl Parser {
         Ok(left)
     }
 
-    fn unary(&mut self) -> R<Expr> {
+    pub(crate) fn unary(&mut self) -> R<Expr> {
         if self.is_op('-', 0) {
             self.i += 1;
             let e = self.unary()?;
@@ -1241,8 +1247,24 @@ impl Parser {
         for (phrase, b) in PREFIXES.iter() {
             if self.words(phrase) {
                 self.i += phrase.len();
-                if *b == Builtin::Today || *b == Builtin::Now {
+                if *b == Builtin::Today || *b == Builtin::Now || *b == Builtin::MouseX || *b == Builtin::MouseY {
                     return Ok(Expr::Fn(*b, Vec::new()));
+                }
+                if *b == Builtin::Distance {
+                    self.example = Some("the distance from \"player\" to \"coin\" in \"world\"".to_string());
+                    let a = self.unary()?;
+                    self.expect("to")?;
+                    let c = self.unary()?;
+                    self.expect("in")?;
+                    let sc = self.unary()?;
+                    return Ok(Expr::Fn(*b, vec![a, c, sc]));
+                }
+                if matches!(*b, Builtin::ObjX | Builtin::ObjY | Builtin::ObjZ) {
+                    self.example = Some("the x of \"player\" in \"world\"".to_string());
+                    let a = self.unary()?;
+                    self.expect("in")?;
+                    let sc = self.unary()?;
+                    return Ok(Expr::Fn(*b, vec![a, sc]));
                 }
                 let arg = self.unary()?;
                 if *b == Builtin::Sorted && self.words(&["by", "field"]) {

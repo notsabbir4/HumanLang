@@ -697,6 +697,15 @@ const SCENE_EXAMPLE: &str = "make a scene called world with size 640 by 360\nput
 impl Parser {
     /// 3D words. Gives back None when the line is not one of them.
     pub(crate) fn try_scene(&mut self, w: &str, free: bool) -> R<Option<Kind>> {
+        // while a scene line is read, "name with ..." is not a function call: "with" starts the properties
+        let before = self.design_content;
+        self.design_content = true;
+        let r = self.try_scene_inner(w, free);
+        self.design_content = before;
+        r
+    }
+
+    fn try_scene_inner(&mut self, w: &str, free: bool) -> R<Option<Kind>> {
         if !free {
             return Ok(None);
         }
@@ -708,6 +717,32 @@ impl Parser {
         let is_open = w == "open" && article && self.word("window", 2);
         if is_open {
             return self.st_window().map(Some);
+        }
+        let is_move = w == "move" && !self.word("the", 1) && self.ahead("in") && self.ahead("to");
+        let is_turn = w == "turn" && !self.word("the", 1) && self.ahead("in") && self.ahead("to");
+        let is_delete = w == "delete" && self.ahead("from");
+        if is_move || is_turn || is_delete {
+            self.example = Some("move player in world to 1, 0, 2\nturn player in world to 90\ndelete coin from world".to_string());
+            self.i = 1;
+            let called = self.obj_name()?;
+            let mut args: Vec<(String, Expr)> = vec![("called".to_string(), called)];
+            if is_delete {
+                self.expect("from")?;
+                let name = self.scene_name()?;
+                self.end()?;
+                return Ok(Some(Kind::Scene(Box::new(SceneStmt { op: "delete", what: String::new(), name, args }))));
+            }
+            self.expect("in")?;
+            let name = self.scene_name()?;
+            self.expect("to")?;
+            if is_move {
+                self.scene_triple(&mut args, "")?;
+            } else {
+                let e = self.arith()?;
+                args.push(("turned".to_string(), e));
+            }
+            self.end()?;
+            return Ok(Some(Kind::Scene(Box::new(SceneStmt { op: if is_move { "move" } else { "turn" }, what: String::new(), name, args }))));
         }
         if is_clear {
             self.example = Some(SCENE_EXAMPLE.to_string());
@@ -746,6 +781,11 @@ impl Parser {
             _ => String::new(),
         };
         self.i += 1;
+        let mut args: Vec<(String, Expr)> = Vec::new();
+        if self.accept("called") {
+            let called = self.obj_name()?;
+            args.push(("called".to_string(), called));
+        }
         self.expect("in")?;
         let name = self.scene_name()?;
         loop {
@@ -765,6 +805,18 @@ impl Parser {
         }
         self.end()?;
         Ok(Some(Kind::Scene(Box::new(SceneStmt { op: "object", what, name, args }))))
+    }
+
+    /// the name of a thing in a scene: a bare word (player), or text / a calculation: "coin{n}" or (key)
+    fn obj_name(&mut self) -> R<Expr> {
+        match self.peek(0).cloned() {
+            Some(Tok::Word(n)) => {
+                self.i += 1;
+                Ok(Expr::Lit(Value::text(n)))
+            }
+            Some(_) => self.unary(),
+            None => Err(self.fail("I expected the name of the thing here", Some("A bare word like player, text like \"coin{n}\", or a name in brackets like (key)"))),
+        }
     }
 
     fn scene_name(&mut self) -> R<String> {

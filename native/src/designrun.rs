@@ -267,6 +267,36 @@ impl Interp {
                 scene.fov = self.scene_num(sc, "view", "The view", 50.0)?.clamp(10.0, 120.0);
                 self.scenes.insert(name, scene);
             }
+            "move" | "turn" | "delete" => {
+                let who = match self.scene_arg(sc, "called") {
+                    Some(e) => {
+                        let v = self.eval(e)?;
+                        fmt(&v)
+                    }
+                    None => String::new(),
+                };
+                let (x, y, z) = (self.scene_num(sc, "x", "The spot's first number (across)", 0.0)?, self.scene_num(sc, "y", "The spot's second number (up)", 0.0)?, self.scene_num(sc, "z", "The spot's third number (towards you)", 0.0)?);
+                let deg = self.scene_num(sc, "turned", "\"turned\"", 0.0)?;
+                let scene = match self.scenes.get_mut(&name) {
+                    Some(s) => s,
+                    None => return Err(self.err(format!("I don't know a scene called \"{}\".", name), Some(&format!("Make it first: make a scene called {}", name)))),
+                };
+                let pos = scene.objects.iter().position(|o| o.name.as_deref() == Some(who.as_str()));
+                match pos {
+                    None => {
+                        let names: Vec<String> = scene.objects.iter().filter_map(|o| o.name.clone()).collect();
+                        let hint = crate::errors::suggest(&who, &names).unwrap_or_else(|| if names.is_empty() { format!("Give a thing a name when you put it: put a cube called {} in {} at 0, 0, 0", who, name) } else { format!("The named things are: {}.", names.join(", ")) });
+                        return Err(self.err(format!("There is nothing called \"{}\" in \"{}\".", who, name), Some(&hint)));
+                    }
+                    Some(i) => match sc.op {
+                        "move" => scene.objects[i].at = V3(x, y, z),
+                        "turn" => scene.objects[i].turn = deg,
+                        _ => {
+                            scene.objects.remove(i);
+                        }
+                    },
+                }
+            }
             "clear" => match self.scenes.get_mut(&name) {
                 Some(s) => {
                     s.objects.clear();
@@ -337,7 +367,21 @@ impl Interp {
                             None => None,
                         };
                         let s = self.scenes.get_mut(&name).unwrap();
-                        s.objects.push(Object { shape, at, size, turn, tip, colour, checker, mesh });
+                        let called = match self.scene_arg(sc, "called") {
+                            Some(e) => {
+                                let v = self.eval(e)?;
+                                Some(fmt(&v))
+                            }
+                            None => None,
+                        };
+                        if let Some(n) = &called {
+                            let s1 = self.scenes.get(&name).unwrap();
+                            if s1.objects.iter().any(|o| o.name.as_deref() == Some(n.as_str())) {
+                                return Err(self.err(format!("Two things in this scene are called \"{}\".", n), Some("Give each one its own name, or move the first one with: move NAME in SCENE to X, Y, Z")));
+                            }
+                        }
+                        let s = self.scenes.get_mut(&name).unwrap();
+                        s.objects.push(Object { name: called, shape, at, size, turn, tip, colour, checker, mesh });
                     }
                 }
             }
@@ -398,6 +442,11 @@ impl Interp {
         let mut result = Ok(Flow::Next);
         while disp.alive() {
             self.keys = disp.keys();
+            let (mx, my, down) = disp.mouse();
+            self.mouse = (mx, my);
+            if down {
+                self.keys.insert("mouse".to_string());
+            }
             match self.exec_block(&w.body) {
                 Ok(Flow::Stop) => break,
                 Ok(Flow::Return) => {

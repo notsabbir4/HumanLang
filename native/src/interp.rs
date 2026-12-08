@@ -61,6 +61,8 @@ pub struct Interp {
     pub scenes: std::collections::HashMap<String, crate::scene3d::Scene>,
     /// the keys held down right now (lowercase names), while a window is open
     pub keys: std::collections::HashSet<String>,
+    /// where the mouse is in the window (pixels)
+    pub mouse: (f64, f64),
 }
 
 pub fn pl(n: usize) -> &'static str {
@@ -109,6 +111,7 @@ impl Interp {
             design_count: 0,
             scenes: std::collections::HashMap::new(),
             keys: std::collections::HashSet::new(),
+            mouse: (0.0, 0.0),
         }
     }
 

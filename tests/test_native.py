@@ -75,6 +75,25 @@ class NativeDraws3D(unittest.TestCase):
                 pics.append(open(out, "rb").read())
             self.assertNotEqual(pics[0], pics[1], "holding the right arrow must turn the camera")
 
+    def test_a_tiny_game_keeps_score(self):
+        exe = os.path.join(ROOT, "native", "target", "release", "hl" + (".exe" if os.name == "nt" else ""))
+        src = os.path.join(ROOT, "native", "examples3d", "coin_collector.hum")
+        env = dict(os.environ, HL_HEADLESS="60", HL_KEYS="0:left,0:up")
+        r = subprocess.run([exe, "run", src], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "Score: 1")
+
+    def test_asking_for_a_missing_thing_suggests_the_name(self):
+        import tempfile
+        exe = os.path.join(ROOT, "native", "target", "release", "hl" + (".exe" if os.name == "nt" else ""))
+        with tempfile.TemporaryDirectory() as tmp:
+            p = os.path.join(tmp, "x.hum")
+            open(p, "w").write('make a scene called w\nput a cube called player in w at 0, 0, 0\nmove plyer in w to 1, 1, 1\n')
+            r = subprocess.run([exe, "run", p], capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('nothing called "plyer"', r.stderr)
+            self.assertIn("player", r.stderr)
+
     def test_no_screen_gives_a_friendly_message(self):
         exe = os.path.join(ROOT, "native", "target", "release", "hl" + (".exe" if os.name == "nt" else ""))
         src = os.path.join(ROOT, "native", "examples3d", "fly.hum")

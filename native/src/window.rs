@@ -8,6 +8,8 @@ pub trait Display {
     /// false once the person closed the window
     fn alive(&mut self) -> bool;
     fn keys(&mut self) -> HashSet<String>;
+    /// (x, y, left button down)
+    fn mouse(&mut self) -> (f64, f64, bool);
     fn show(&mut self, rgb: &[u8], w: usize, h: usize);
     fn finish(&mut self) {}
 }
@@ -66,6 +68,10 @@ impl Display for Real {
     fn keys(&mut self) -> HashSet<String> {
         self.win.get_keys().into_iter().filter_map(key_name).collect()
     }
+    fn mouse(&mut self) -> (f64, f64, bool) {
+        let (x, y) = self.win.get_mouse_pos(minifb::MouseMode::Clamp).unwrap_or((0.0, 0.0));
+        (x as f64, y as f64, self.win.get_mouse_down(minifb::MouseButton::Left))
+    }
     fn show(&mut self, rgb: &[u8], w: usize, h: usize) {
         for (i, px) in rgb.chunks(3).enumerate() {
             self.buf[i] = ((px[0] as u32) << 16) | ((px[1] as u32) << 8) | px[2] as u32;
@@ -88,6 +94,15 @@ impl Display for Headless {
     }
     fn keys(&mut self) -> HashSet<String> {
         self.scripted.iter().filter(|(f, _)| *f <= self.shown).map(|(_, k)| k.clone()).collect()
+    }
+    fn mouse(&mut self) -> (f64, f64, bool) {
+        // HL_MOUSE="x,y,down" (down is 1 or 0)
+        let v: Vec<f64> = std::env::var("HL_MOUSE").unwrap_or_default().split(',').filter_map(|p| p.trim().parse().ok()).collect();
+        if v.len() >= 2 {
+            (v[0], v[1], v.get(2).copied().unwrap_or(0.0) > 0.0)
+        } else {
+            (0.0, 0.0, false)
+        }
     }
     fn show(&mut self, rgb: &[u8], w: usize, h: usize) {
         self.shown += 1;

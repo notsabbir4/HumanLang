@@ -45,6 +45,8 @@ pub enum Shape {
 
 #[derive(Clone, Debug)]
 pub struct Object {
+    /// a name makes the thing findable later (move it, ask where it is, delete it)
+    pub name: Option<String>,
     pub shape: Shape,
     pub at: V3,
     pub size: f64,

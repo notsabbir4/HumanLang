@@ -63,6 +63,34 @@ impl Interp {
                 }
                 Ok(Value::text(r))
             }
+            MouseX => Ok(Value::Int(self.mouse.0.round() as i64)),
+            MouseY => Ok(Value::Int(self.mouse.1.round() as i64)),
+            Distance | ObjX | ObjY | ObjZ => {
+                let scene_name = fmt(&a[a.len() - 1]);
+                let find = |me: &Interp, who: &Value| -> R<crate::scene3d::V3> {
+                    let who = fmt(who);
+                    let scene = me.scenes.get(&scene_name).ok_or_else(|| me.err(format!("I don't know a scene called \"{}\".", scene_name), None))?;
+                    match scene.objects.iter().find(|o| o.name.as_deref() == Some(who.as_str())) {
+                        Some(o) => Ok(o.at),
+                        None => {
+                            let names: Vec<String> = scene.objects.iter().filter_map(|o| o.name.clone()).collect();
+                            let hint = crate::errors::suggest(&who, &names).unwrap_or_else(|| format!("Give a thing a name when you put it: put a cube called {} in {} at 0, 0, 0", who, scene_name));
+                            Err(me.err(format!("There is nothing called \"{}\" in \"{}\".", who, scene_name), Some(&hint)))
+                        }
+                    }
+                };
+                let p = find(self, &a[0])?;
+                let r = match b {
+                    ObjX => p.0,
+                    ObjY => p.1,
+                    ObjZ => p.2,
+                    _ => {
+                        let q = find(self, &a[1])?;
+                        p.sub(q).len()
+                    }
+                };
+                num::from_f64((r * 1e9).round() / 1e9).map_err(|e| self.num_err(e))
+            }
             First | Last | Slice | Find => self.text_phrase(b, &a),
             KeyPressed => match &a[0] {
                 Value::Text(k) => Ok(Value::Bool(self.keys.contains(&k.to_lowercase()))),

@@ -1,0 +1,38 @@
+note: a tiny 3D game. Steer the red cube with the arrow keys and touch all five coins. Esc closes the window.
+use math
+use text
+make a scene called world with size 640 by 360, background "#8ecae6"
+put a plane called floor in world at 0, -1, 0 with colour white, checkers "#264653", cell 2, size 30
+put a cube called player in world at 0, 0, 0 with colour red, size 1.4
+for each n from 1 to 5
+    set coin_x to n * 2.4 - 7.2
+    set coin_z to (n mod 2) * 5 - 2.5
+    put a sphere called "coin{n}" in world at coin_x, 0, coin_z with colour "#ffd60a", size 1
+put a light in world at -6, 12, 8
+put a camera in world at 0, 11, 13 looking at 0, 0, 0
+set px to 0
+set pz to 0
+set score to 0
+set taken to empty list
+open a window for world titled "Coin collector"
+    if key pressed "left"
+        change px to px - 0.18
+    if key pressed "right"
+        change px to px + 0.18
+    if key pressed "up"
+        change pz to pz - 0.18
+    if key pressed "down"
+        change pz to pz + 0.18
+    move player in world to px, 0, pz
+    turn player in world to px * 40
+    for each n from 1 to 5
+        set key to "coin{n}"
+        if find key in taken is 0
+            if (the distance from "player" to key in "world") is less than 1.2
+                add key to taken
+                delete (key) from world
+                add 1 to score
+                say "Score: {score}"
+                if score is 5
+                    say "You got them all!"
+                    stop
