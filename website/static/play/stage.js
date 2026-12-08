@@ -5,15 +5,46 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { Sky } from "three/addons/objects/Sky.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 
 const C = self.HLStudioCore;
+const GRADE_SHADER = {   // the last touch of a film look, after tone mapping: gentle contrast, vignette, a little grain
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.32 }, grain: { value: 0.018 }, contrast: { value: 1.06 }, saturation: { value: 1.06 } },
+  vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, vignette, grain, contrast, saturation; varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + time) * 43758.5453); }
+    void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 col = c.rgb;
+      col = (col - 0.5) * contrast + 0.5; float l = dot(col, vec3(0.2126,0.7152,0.0722)); col = mix(vec3(l), col, saturation);
+      vec2 d = vUv - 0.5; col *= 1.0 - vignette * smoothstep(0.25, 0.85, length(d) * 1.25);
+      col += (hash(vUv * 1200.0) - 0.5) * grain; gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a); }`
+};
+const PRESENT_SHADER = {   // shows a path-traced picture with the same film colours as the real-time view
+  vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+  fragmentShader: `uniform sampler2D map; uniform float vignette, grain, contrast, saturation; varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
+    void main(){ vec3 col = texture2D(map, vUv).rgb;
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      col = gl_FragColor.rgb; col = (col - 0.5) * contrast + 0.5; float l = dot(col, vec3(0.2126,0.7152,0.0722)); col = mix(vec3(l), col, saturation);
+      vec2 d = vUv - 0.5; col *= 1.0 - vignette * smoothstep(0.25, 0.85, length(d) * 1.25); col += (hash(vUv * 1200.0) - 0.5) * grain;
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0); }`
+};
 const SKY_GAIN = 0.35;   // the sky shader is very bright; this keeps it (and the light taken from it) in a pleasant range
 function dimSky(sky) { sky.material.fragmentShader = sky.material.fragmentShader.replace(/gl_FragColor\s*=\s*vec4\(\s*retColor\s*,\s*1\.0\s*\)\s*;/, "gl_FragColor = vec4( retColor * " + SKY_GAIN.toFixed(3) + ", 1.0 );"); sky.material.needsUpdate = true; }
 const DEG = Math.PI / 180;
+// the path tracer expects newer three.js scenes, which have these two rotations; give older scenes the same
+["backgroundRotation", "environmentRotation"].forEach(k => {
+  if (!(k in THREE.Scene.prototype)) Object.defineProperty(THREE.Scene.prototype, k, { configurable: true,
+    get() { const v = new THREE.Euler(); Object.defineProperty(this, k, { value: v, writable: true, configurable: true }); return v; },
+    set(v) { Object.defineProperty(this, k, { value: v, writable: true, configurable: true }); } });
+});
 
 function geometryFor(type) {
   switch (type) {
@@ -56,6 +87,8 @@ export class Stage {
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.25, 0.6, 1.0);
     this.composer.addPass(this.renderPass); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
+    this.grade = new ShaderPass(GRADE_SHADER); this.grade.enabled = false; this.composer.addPass(this.grade);
+    this.ultra = false; this.ptActive = false;
     this.sync();
   }
 
@@ -86,7 +119,7 @@ export class Stage {
     this.applyWorld();
     this.setHelpers(this.helpers && !this.playing);
     this.select(this.selectedId);
-    this.dirty = true;
+    this.dirty = true; this.ptInvalidate && this.ptInvalidate();
   }
 
   removeNode(id) {
@@ -259,7 +292,7 @@ export class Stage {
       if (o.type !== "light" && o.type !== "camera") g.scale.fromArray(p.scale);
     });
     this.scene.updateMatrixWorld(true);
-    this.dirty = true;
+    this.dirty = true; this.ptInvalidate();
   }
 
   /** look through a camera object (movie view). Returns false if there is none. */
@@ -296,13 +329,140 @@ export class Stage {
   }
 
   render() {
+    if (this.ptActive && this.pt) {
+      if (this.ptNeedsBuild) this.ptBuild();
+      if (this.pt.samples < this.ptTarget) this.pt.renderSample(); else if (!this.ptDone) { this.pt.renderSample(); this.ptDone = true; }
+      this.dirty = !this.ptDone; return;
+    }
+    if (this.grade.enabled) this.grade.uniforms.time.value = (performance.now() % 1000) / 1000;
+    if (this.gtao) this.gtao.camera = this.camera;
     if (this.box) this.box.update();
     this.renderPass.camera = this.camera;
     this.composer.render();
-    this.dirty = false;
+    this.dirty = this.grade.enabled && this.playing;
   }
 
   dispose() { this.stopPlay(); this.renderer.dispose(); if (this.renderer.domElement.parentNode) this.renderer.domElement.parentNode.removeChild(this.renderer.domElement); }
+
+
+  // ---- Ultra (real-time) and Cinematic (path tracing): the desktop app's top quality ---------------------------------------
+  /** Ultra: ambient occlusion that darkens creases and contact points, plus a film grade. Costs more GPU time. */
+  setUltra(on) {
+    this.ultra = !!on;
+    if (on && !this.gtao) {
+      this.gtao = new GTAOPass(this.scene, this.camera, this.size.w * this.size.pr, this.size.h * this.size.pr);
+      this.gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.4, thickness: 1.5, scale: 1.2, samples: 16, distanceFallOff: 1, screenSpaceRadius: false });
+      this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+      this.gtao.blendIntensity = 1;
+      this.composer.insertPass(this.gtao, 1);
+    }
+    if (this.gtao) this.gtao.enabled = !!on;
+    this.grade.enabled = !!on;
+    this.dirty = true;
+  }
+
+  async loadPT() {
+    if (this.ptMod) return this.ptMod;
+    this.ptMod = await import(new URL("../vendor/pathtracer/pathtracer.js", import.meta.url).href);
+    return this.ptMod;
+  }
+
+  /** Cinematic: a GPU path tracer. Light really bounces: soft shadows from every light, colour bleeding, true reflections and glass, depth of field. */
+  async ptStart() {
+    const M = await this.loadPT();
+    if (!this.pt) {
+      const pt = this.pt = new M.WebGLPathTracer(this.renderer);
+      pt.renderDelay = 0; pt.minSamples = 1; pt.fadeDuration = 0; pt.rasterizeScene = false; pt.dynamicLowRes = false; pt.synchronizeRenderSize = true; pt.textureSize.set(2048, 2048);
+      pt.renderToCanvasCallback = (target, renderer) => this.ptPresent(target, renderer);
+      this.denoiser = new M.DenoiseMaterial({ map: null }); this.denoiseQuad = new FullScreenQuad(this.denoiser);
+      this.presentMat = new THREE.ShaderMaterial({ uniforms: { map: { value: null }, vignette: { value: 0.28 }, grain: { value: 0.0 }, contrast: { value: 1.05 }, saturation: { value: 1.05 } }, vertexShader: PRESENT_SHADER.vertexShader, fragmentShader: PRESENT_SHADER.fragmentShader, toneMapped: true, depthTest: false, depthWrite: false });
+      this.presentQuad = new FullScreenQuad(this.presentMat);
+      this.denoiseRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+    }
+    this.ptActive = true; this.ptBuild();
+  }
+
+  /** (re)reads the scene into the path tracer. Needed after the scene changes, not when the camera moves. */
+  ptBuild() {
+    const M = this.ptMod, s = this.project.settings, cin = this.cinematic(), sc = this.scene, pt = this.pt;
+    const hidden = []; // objects under a hidden parent must not be traced
+    const walk = (o, off) => { const hid = off || o.visible === false; if (hid && !off && false) { } if (off && o.visible) { o.visible = false; hidden.push(o); } o.children.forEach(c => walk(c, hid)); };
+    sc.children.forEach(c => walk(c, c.visible === false));
+    const saved = { sky: this.sky.visible, grid: this.grid.visible, box: this.box && this.box.visible, tc: [] };
+    this.sky.visible = false; this.grid.visible = false; if (this.box) this.box.visible = false;
+    this.nodes.forEach(g => g.traverse(o => { if (o.userData.helper && o.visible) { o.visible = false; hidden.push(o); } }));
+    sc.traverse(o => { if (o.isTransformControls && o.visible) { o.visible = false; hidden.push(o); } });
+    // light from the sky: draw the sky into a cube picture the tracer can use
+    this.ptDisposeEnv();
+    const rt = this.ptEnvRT = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType });
+    if (s.background === "sky") {
+      const tmp = new THREE.Scene(), sk = new Sky(); sk.scale.setScalar(2000); dimSky(sk);
+      const u = sk.material.uniforms; ["turbidity", "rayleigh", "mieCoefficient", "mieDirectionalG"].forEach(k => { u[k].value = this.sky.material.uniforms[k].value; });
+      u.sunPosition.value.copy(this.sky.material.uniforms.sunPosition.value); tmp.add(sk);
+      const cc = new THREE.CubeCamera(0.1, 5000, rt); const tm = this.renderer.toneMapping; this.renderer.toneMapping = THREE.NoToneMapping; cc.update(this.renderer, tmp); this.renderer.toneMapping = tm;
+      sc.background = rt.texture; sc.environment = rt.texture; sc.environmentIntensity = Math.max(0.2, s.environment * 1.7); sc.backgroundIntensity = 1;
+    } else {
+      const g = this.ptGradient = new M.GradientEquirectTexture(16); g.topColor.set(s.skyColor); g.bottomColor.set(s.skyColor); g.update();
+      sc.background = new THREE.Color(s.skyColor); sc.environment = g; sc.environmentIntensity = Math.max(0.05, s.environment); sc.backgroundIntensity = 1;
+    }
+    sc.fog = null;
+    pt.bounces = cin.bounces; pt.filterGlossyFactor = 0.4; pt.multipleImportanceSampling = true; pt.transmissiveBounces = 6;
+    pt.tiles.set(cin.tiles, cin.tiles);
+    this.ptSetCamera();
+    pt.setScene(sc, this.ptCam);
+    hidden.forEach(o => { o.visible = true; });
+    this.sky.visible = saved.sky; this.grid.visible = saved.grid; if (this.box) this.box.visible = saved.box;
+    this.ptNeedsBuild = false; this.ptTarget = cin.samples; this.ptDone = false;
+  }
+
+  ptDisposeEnv() { if (this.ptEnvRT) { this.ptEnvRT.dispose(); this.ptEnvRT = null; } if (this.ptGradient) { this.ptGradient.dispose(); this.ptGradient = null; } }
+
+  cinematic() { return Object.assign({ samples: 256, bounces: 6, tiles: 1, dof: false, fstop: 2.8, focus: 10 }, this.project.settings.cinematic || {}); }
+
+  /** copy the active camera (editor or movie camera) into the path tracer's camera */
+  ptSetCamera() {
+    const M = this.ptMod, cin = this.cinematic(), src = this.camera;
+    if (!this.ptCam || this.ptCamDof !== cin.dof) { this.ptCamDof = cin.dof; this.ptCam = cin.dof ? new M.PhysicalCamera() : new THREE.PerspectiveCamera(); }
+    const c = this.ptCam; src.updateMatrixWorld(true);
+    c.position.copy(src.position); c.quaternion.copy(src.quaternion); c.fov = src.fov; c.aspect = src.aspect; c.near = src.near; c.far = src.far; c.zoom = src.zoom;
+    if (cin.dof) { c.fStop = cin.fstop; c.focusDistance = cin.focus; c.apertureBlades = 6; }
+    c.updateProjectionMatrix(); c.updateMatrixWorld(true);
+  }
+  ptCameraMoved() { if (!this.ptActive || !this.pt) return; this.ptSetCamera(); this.pt.setCamera(this.ptCam); this.ptDone = false; this.dirty = true; }
+  ptInvalidate() { if (this.ptActive) { this.ptNeedsBuild = true; this.dirty = true; } }
+  get ptSamples() { return this.pt ? Math.floor(this.pt.samples) : 0; }
+
+  ptPresent(target, renderer) {
+    const cin = this.cinematic(); let tex = target.texture;
+    const { w, h, pr } = this.size, W = Math.round(w * pr), H = Math.round(h * pr);
+    if (cin.denoise !== false) {
+      if (this.denoiseRT.width !== W || this.denoiseRT.height !== H) this.denoiseRT.setSize(W, H);
+      this.denoiser.map = tex; this.denoiser.sigma = 3; this.denoiser.threshold = 0.05; this.denoiser.kSigma = 1;
+      renderer.setRenderTarget(this.denoiseRT); this.denoiseQuad.render(renderer); renderer.setRenderTarget(null); tex = this.denoiseRT.texture;
+    }
+    this.presentMat.uniforms.map.value = tex;
+    const ac = renderer.autoClear; renderer.autoClear = true; renderer.setRenderTarget(null); this.presentQuad.render(renderer); renderer.autoClear = ac;
+  }
+
+  ptStop() {
+    if (!this.ptActive) return;
+    this.ptActive = false; this.ptDisposeEnv(); this.worldKey = ""; this.scene.environmentIntensity = 1; this.applyWorld(); this.dirty = true;
+  }
+
+  /** draw one finished picture with the path tracer at an exact size; resolves when `samples` is reached */
+  async ptRenderFrame(samples, progress, cancelled) {
+    if (!this.ptActive) await this.ptStart(); else { this.ptSetCamera(); this.ptBuild(); }
+    const pt = this.pt; let guard = 0;
+    while (pt.isCompiling && guard++ < 4000) await new Promise(r => setTimeout(r, 10));
+    let i = 0;
+    while (pt.samples < samples && i < samples * 40) {
+      if (cancelled && cancelled()) return false;
+      pt.renderSample(); i++;
+      if (i % 3 === 0) { this.renderer.getContext().finish(); if (progress) progress(Math.floor(pt.samples), samples); await new Promise(r => setTimeout(r, 0)); }
+    }
+    pt.renderSample();
+    return true;
+  }
 
   // ---- playing a game -----------------------------------------------------------------------------------------------
   startPlay(cb) {

@@ -30,8 +30,15 @@ It is a Blender-style editor with two workspaces. You always start the same way:
 and the buttons on the Play page link to `releases/latest/download/<name>`. The apps are **not signed** (signing needs paid certificates), so Windows SmartScreen and macOS Gatekeeper warn the first time.
 Try it locally: `python desktop/prepare.py && cd desktop && npm install && npm start`.
 
+## Desktop app: Ultra and Cinematic (the top quality)
+The desktop app has two extra quality levels (the web page does not show them, it shows a "Get the desktop app" box instead):
+- **Ultra** (real time): ambient occlusion that darkens creases and contact points, plus a film grade (contrast, colour, vignette, grain). Works while you edit and while you play. Exported games keep it.
+- **Cinematic** (path tracing): a GPU path tracer ([three-gpu-pathtracer](https://github.com/gkjohnson/three-gpu-pathtracer), MIT). Light really bounces: true reflections and glass, soft shadows from every light, colour bleeding, light from the sky, optional depth of field, denoising. Use the **Trace** button to preview it live, **File > Export > Cinematic still** for pictures up to 8K, or choose it in **Render movie** (video or PNG frames). A path-traced movie takes minutes per second of video on a good graphics card.
+- To try it in a normal browser for testing, open `play.html?cinematic=1`.
+- Rebuild the path tracer file with `tools/vendor_pathtracer.sh`.
+
 ## Honest limits
-- Play draws with the browser's WebGL. That is real-time rendering of very good quality for games and short films, but it is not Unreal Engine 5: no ray tracing or path tracing, no Nanite or Lumen, no huge photo-scanned worlds, no skeletal animation editor, no sound, no physics beyond walking and jumping.
+- Play draws with WebGL. Real-time mode is very good for games and short films, and the desktop app's Cinematic mode produces film-quality stills and movies (true path tracing). It is still not Unreal Engine 5: no Nanite or Lumen (huge photo-scanned worlds with real-time global illumination), no skeletal animation editor, no sound, no physics beyond walking and jumping. Path tracing is offline (final pictures), not real time.
 - Video rendering needs a browser with WebCodecs (Chrome, Edge, the desktop app, recent Safari and Firefox). Otherwise use the PNG frames option.
 - The HumanLang script export uses HumanLang's own small software renderer, so it looks simpler than Play's picture.
 - The Mac and Windows apps are built by GitHub but could not be tested where they were written; the Linux app is smoke-tested (`desktop/test/electron_smoke.js`).

@@ -20,6 +20,7 @@ function h(tag, attrs, ...kids) {
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const r3 = n => Math.round(n * 1000) / 1000;
 const desktop = !!(window.hlDesktop || /Electron/.test(navigator.userAgent));
+const CINE = desktop || /[?&]cinematic/.test(location.search);   // Ultra and Cinematic (path tracing) are the desktop app's top quality
 
 // ---------------------------------------------------------------- state
 const S = {
@@ -99,13 +100,13 @@ function openProject(p, fresh) {
   const stage = S.stage = new Stage($("#stage"), p);
   S.orbit = new OrbitControls(stage.editCam, stage.renderer.domElement);
   S.orbit.enableDamping = true; S.orbit.dampingFactor = 0.12; S.orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
-  S.orbit.target.set(0, 0.8, 0); S.orbit.maxPolarAngle = Math.PI * 0.499; S.orbit.addEventListener("change", () => stage.invalidate());
+  S.orbit.target.set(0, 0.8, 0); S.orbit.maxPolarAngle = Math.PI * 0.499; S.orbit.addEventListener("change", () => { stage.invalidate(); if (stage.ptActive) stage.ptCameraMoved(); });
   const tc = S.tc = new TransformControls(stage.editCam, stage.renderer.domElement);
   tc.addEventListener("dragging-changed", e => { S.orbit.enabled = !e.value; if (!e.value) endDrag(); else S.dragStart = snapshotSel(); });
   tc.addEventListener("objectChange", () => { writeBack(); });
   stage.scene.add(tc); tc.setMode(S.tool);
   setSnap(S.snap); tc.setSpace(S.space);
-  buildChrome(); resize(); fitView();
+  buildChrome(); resize(); fitView(); applyQuality();
   if (p.kind === "movie") stage.applyPose(0);
   stage.sync();
   refreshAll();
@@ -226,8 +227,8 @@ function buildChrome() {
     h("a", { class: "brand", href: desktop ? "#" : "index.html", title: desktop ? "HumanLang Play" : "Back to the HumanLang website", onclick: desktop ? e => e.preventDefault() : null }, h("img", { class: "logo", src: new URL("./play-icon.png", import.meta.url).href, alt: "", width: 26, height: 26 }), h("span", { class: "bt" }, "Play")),
     h("span", { class: "kindbadge " + p.kind }, movie ? "Movie" : "Game"),
     menu("File", [{ label: "New project…", run: () => { if (confirmLeave()) showGate(); } }, { label: "Open project file…", run: openFileDialog }, { label: "Save to computer", key: "Ctrl+S", run: saveFile }, "-",
-      { head: "Export" }, { label: "HumanLang script (.hum)", run: exportHL }, ...(movie ? [{ label: "Render video (.webm)…", run: () => renderDialog("video") }, { label: "Render picture frames (.zip)…", run: () => renderDialog("frames") }, { label: "Save current picture (.png)", run: savePicture }]
-        : [{ label: "Game as a web page (.html)", run: exportGame }, { label: "Save current picture (.png)", run: savePicture }]), "-", { label: "Back to project list", run: () => { if (confirmLeave()) showGate(); } }]),
+      { head: "Export" }, { label: "HumanLang script (.hum)", run: exportHL }, ...(movie ? [{ label: "Render video (.webm)…", run: () => renderDialog("video") }, { label: "Render picture frames (.zip)…", run: () => renderDialog("frames") }, { label: "Save current picture (.png)", run: savePicture }, ...(CINE ? [{ label: "Cinematic still, path traced (.png)…", run: () => stillDialog() }] : [])]
+        : [{ label: "Game as a web page (.html)", run: exportGame }, { label: "Save current picture (.png)", run: savePicture }, ...(CINE ? [{ label: "Cinematic still, path traced (.png)…", run: () => stillDialog() }] : [])]), "-", { label: "Back to project list", run: () => { if (confirmLeave()) showGate(); } }]),
     menu("Edit", [{ label: "Undo", key: "Ctrl+Z", run: undo }, { label: "Redo", key: "Ctrl+Y", run: redo }, "-", { label: "Duplicate", key: "Shift+D", run: duplicateSel }, { label: "Delete", key: "X", run: deleteSel }, { label: "Frame selected", key: "F", run: focusSel }]),
     menu("Add", addItems),
     h("button", { id: "b-undo", class: "ib", title: "Undo (Ctrl+Z)", "aria-label": "Undo", onclick: undo }, "↶"), h("button", { id: "b-redo", class: "ib", title: "Redo (Ctrl+Y)", "aria-label": "Redo", onclick: redo }, "↷"),
@@ -246,6 +247,7 @@ function buildChrome() {
     h("button", { class: "tool", id: "b-snap", title: "Snap to a grid", html: ic('<path d="M4 4h16v16H4zM4 12h16M12 4v16"/>') + "<span>Snap</span>", onclick: () => setSnap(!S.snap) }),
     h("button", { class: "tool", id: "b-space", title: "Move along world or local axes", html: ic('<circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/>') + "<span>World</span>", onclick: e => { S.space = S.space === "world" ? "local" : "world"; S.tc.setSpace(S.space); e.currentTarget.querySelector("span").textContent = S.space === "world" ? "World" : "Local"; } }),
     h("hr"),
+    CINE ? h("button", { class: "tool", id: "b-pt", title: "Preview with the path tracer (real bouncing light)", html: ic('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>') + "<span>Trace</span>", onclick: togglePT }) : null,
     h("button", { class: "tool", title: "Frame everything (Home)", html: ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>') + "<span>Frame</span>", onclick: fitView }),
     h("button", { class: "tool", title: "Front view", html: ic('<rect x="5" y="5" width="14" height="14"/>') + "<span>Front</span>", onclick: () => viewFrom([0, 0.2, 1]) }),
     h("button", { class: "tool", title: "Right view", html: ic('<path d="M5 5h14v14H5zM5 5l5 5"/>') + "<span>Right</span>", onclick: () => viewFrom([1, 0.2, 0]) }),
@@ -254,6 +256,7 @@ function buildChrome() {
   setTool(S.tool); setSnap(S.snap);
   // right side
   buildSide(); buildBottom();
+  if (!$("#ptinfo")) $("#view").append(h("div", { id: "ptinfo", class: "ptinfo", hidden: true }));
   $("#hint").innerHTML = "Drag: look around &middot; Right-drag or Shift-drag: slide &middot; Wheel: zoom &middot; Click: select &middot; G / R / S: move, rotate, scale";
 }
 function confirmLeave() { return true; }
@@ -399,6 +402,7 @@ function panelWorld(ins) {
     s.background === "sky" && hasSun ? h("p", { class: "muted" }, "The sky follows the position of your Sun light.") : null));
   ins.append(sect("Camera film", rangeField("Exposure", () => s.exposure, v => { s.exposure = v; ch(); }, 0.2, 3, 0.05), rangeField("Light from the sky", () => s.environment, v => { s.environment = v; S.stage.sync(); commit("world"); }, 0, 2, 0.05),
     rangeField("Haze (fog)", () => s.fog, v => { s.fog = v; ch(); }, 0, 1, 0.01), rangeField("Glow (bloom)", () => s.bloom, v => { s.bloom = v; ch(); }, 0, 2, 0.01), checkField("Shadows", () => s.shadows, v => { s.shadows = v; S.stage.sync(); commit("world"); })));
+  ins.append(cinematicSection());
 }
 function panelProject(ins) {
   const s = S.project.settings, movie = S.project.kind === "movie";
@@ -451,6 +455,34 @@ function resize() {
 }
 new ResizeObserver(() => resize()).observe($("#view"));
 window.addEventListener("resize", () => resize());
+
+// ---------------------------------------------------------------- Ultra and Cinematic (desktop app)
+function applyQuality() {
+  const st = S.stage; if (!st) return;
+  try { st.setUltra(CINE && S.project.settings.quality === "ultra"); } catch (e) { toast("Ultra look is not available on this graphics card.", 5000); }
+}
+async function togglePT() {
+  const st = S.stage; if (!CINE) return;
+  if (st.ptActive) { st.ptStop(); $("#b-pt").classList.remove("on"); $("#ptinfo").hidden = true; S.tc.visible = true; st.setHelpers(!S.camView); resize(); return; }
+  if (S.playing) { toast("Stop the game first."); return; }
+  $("#ptinfo").hidden = false; $("#ptinfo").textContent = "Starting the path tracer…"; $("#b-pt").classList.add("on");
+  try { S.tc.visible = false; st.setHelpers(false); await st.ptStart(); }
+  catch (e) { st.ptStop(); $("#b-pt").classList.remove("on"); $("#ptinfo").hidden = true; S.tc.visible = true; st.setHelpers(true); toast("Path tracing did not start: " + (e && e.message || e) + ". It needs a graphics card with WebGL 2 and float textures.", 8000); return; }
+  const tick = () => { if (!st.ptActive) return; $("#ptinfo").textContent = "Path tracing: " + st.ptSamples + " / " + st.ptTarget + " samples" + (st.ptDone ? "  ·  done" : ""); setTimeout(tick, 250); }; tick();
+}
+function cinematicSection() {
+  const s = S.project.settings; s.cinematic = Object.assign({ samples: 256, bounces: 6, dof: false, fstop: 2.8, focus: 10 }, s.cinematic || {}); const c = s.cinematic;
+  const ch = () => { commit("cine"); if (S.stage.ptActive) { S.stage.ptBuild(); } };
+  if (!CINE) return sect("Quality", h("p", { class: "muted" }, "Ultra look and Cinematic path tracing (real bouncing light, true reflections, depth of field) are in the Play desktop app."), h("a", { class: "btn", href: "play.html#dl", onclick: e => { e.preventDefault(); showGate(); setTimeout(() => { const d = $("#dl"); d && d.scrollIntoView(); }, 50); } }, "Get the desktop app"));
+  return sect("Quality", selField("Real-time look", [["standard", "Standard"], ["ultra", "Ultra (ambient occlusion, film look)"]], () => s.quality || "standard", v => { s.quality = v; applyQuality(); commit("cine"); }),
+    h("p", { class: "muted" }, "Cinematic path tracing: press the Path trace button on the left to preview it, or choose it when you render."),
+    selField("Samples (more = cleaner)", [["64", "64 (quick)"], ["128", "128"], ["256", "256"], ["512", "512"], ["1024", "1024 (best)"], ["2048", "2048"]], () => String(c.samples), v => { c.samples = +v; if (S.stage.ptActive) S.stage.ptTarget = c.samples; commit("cine"); }),
+    rangeField("Light bounces", () => c.bounces, v => { c.bounces = v; ch(); }, 2, 12, 1),
+    checkField("Depth of field (blurry far and near)", () => c.dof, v => { c.dof = v; ch(); refreshInspector(); }),
+    c.dof ? rangeField("Lens opening (f-stop)", () => c.fstop, v => { c.fstop = v; ch(); }, 0.8, 16, 0.1) : null,
+    c.dof ? rangeField("Focus distance", () => c.focus, v => { c.focus = v; ch(); }, 0.5, 80, 0.5) : null,
+    checkField("Clean up noise", () => c.denoise !== false, v => { c.denoise = v; commit("cine"); if (S.stage.ptActive) S.stage.dirty = true; }));
+}
 
 // ---------------------------------------------------------------- game: play
 function updPlayBtn() { const b = $("#b-play"); if (b) { b.textContent = S.playing ? "■ Stop" : "▶ Play"; b.classList.toggle("stop", S.playing); } }
@@ -564,6 +596,20 @@ function toggleTl() {
   if (S.tlPlaying) { if (S.time >= S.project.settings.duration - 1e-3) S.time = 0; let last = performance.now(); const loop = now => { if (!S.tlPlaying) return; let t = S.time + (now - last) / 1000; last = now; const d = S.project.settings.duration; if (t >= d) { if (S.loop) t = t % d; else { t = d; S.tlPlaying = false; $("#tl-play").textContent = "▶"; } } S.time = t; applyTime(); updPlayhead(); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
 }
 
+
+function stillDialog() {
+  const spp = h("select", { "aria-label": "Samples" }, ["128", "256", "512", "1024", "2048"].map(v => h("option", { value: v }, v + " samples"))); spp.value = "512";
+  const bar = h("progress", { max: 100, value: 0, hidden: true }), msg = h("p", { class: "muted" }, "Takes the picture you see now, with real bouncing light. Bigger sample numbers are cleaner and slower.");
+  const res = h("select", { "aria-label": "Picture size" }, [["1920x1080", "Full HD 1080p"], ["2560x1440", "2K 1440p"], ["3840x2160", "4K 2160p"], ["7680x4320", "8K 4320p"]].map(o => h("option", { value: o[0] }, o[1])));
+  let running = false;
+  modal("Cinematic still", h("div", { class: "form" }, h("label", {}, "Picture size", res), h("label", {}, "Samples", spp), bar, msg), [{ label: "Close" }, { label: "Take the picture", primary: true, keep: true, run: async () => {
+    if (running) return; running = true; bar.hidden = false; const st = S.stage, [w, hh] = res.value.split("x").map(Number);
+    try { st.setHelpers(false); S.tc.visible = false; st.setSize(w, hh, 1); if (S.camView) applyTime(true);
+      const ok = await st.ptRenderFrame(+spp.value, (a, b) => { bar.value = a / b * 100; msg.textContent = "Light samples " + a + " of " + b; });
+      if (ok) { const blob = await new Promise(r => st.renderer.domElement.toBlob(r, "image/png")); download(safeName() + "-cinematic.png", blob); msg.textContent = "Done. Your download has started."; }
+    } catch (e) { msg.textContent = "Could not render: " + (e && e.message || e); }
+    st.ptStop(); st.setHelpers(!S.camView); S.tc.visible = !S.camView; resize(); running = false; } }]);
+}
 // ---------------------------------------------------------------- rendering a movie
 function renderDialog(kind) {
   const s = S.project.settings, st = S.stage;
@@ -573,20 +619,24 @@ function renderDialog(kind) {
   fmtSel.value = kind;
   const res = h("select", { "aria-label": "Picture size" }, [["1280x720", "HD 720p"], ["1920x1080", "Full HD 1080p"], ["2560x1440", "2K 1440p"], ["3840x2160", "4K 2160p"]].map(o => h("option", { value: o[0] }, o[1])));
   res.value = [s.width, s.height].join("x"); if (!res.value) res.value = "1920x1080";
+  const qual = h("select", { "aria-label": "Quality" }, h("option", { value: "rt" }, "Real-time (fast)"), CINE ? h("option", { value: "pt" }, "Cinematic: path traced (slow, film quality)") : null);
+  const spp = h("select", { "aria-label": "Samples" }, ["64", "128", "256", "512", "1024"].map(v => h("option", { value: v }, v + " samples")));
+  spp.value = String((s.cinematic && s.cinematic.samples) || 256); if (!spp.value) spp.value = "256";
   const info = h("p", { class: "muted" }); const upd = () => { info.textContent = frames + " pictures (" + s.duration + " s at " + s.fps + " a second). Everything is drawn with soft shadows, reflections and glow at the size you pick."; }; upd();
   const bar = h("progress", { max: 100, value: 0, hidden: true }), msg = h("p", { class: "muted" });
   let cancel = false, running = false;
-  const box = modal("Render movie", h("div", { class: "form" }, h("label", {}, "Format", fmtSel), h("label", {}, "Picture size", res), info, bar, msg), [
+  const box = modal("Render movie", h("div", { class: "form" }, h("label", {}, "Format", fmtSel), h("label", {}, "Picture size", res), CINE ? h("label", {}, "Quality", qual) : null, CINE ? h("label", {}, "Samples for path tracing", spp) : null, info, bar, msg), [
     { label: "Close", run: () => { cancel = true; } },
     { label: "Start render", primary: true, keep: true, run: async () => {
       if (running) return; running = true; cancel = false; bar.hidden = false;
       const [w, hh] = res.value.split("x").map(Number); s.width = w; s.height = hh; commit("proj");
-      try { await renderMovie(fmtSel.value, () => cancel, (f, n, text) => { bar.value = (f / n) * 100; msg.textContent = text || ("Picture " + f + " of " + n); }); if (!cancel) { msg.textContent = "Done. Your download has started."; } else msg.textContent = "Stopped."; }
+      try { await renderMovie(fmtSel.value, () => cancel, (f, n, text) => { bar.value = (f / n) * 100; msg.textContent = text || ("Picture " + f + " of " + n); }, { pt: qual.value === "pt" && CINE, samples: +spp.value }); if (!cancel) { msg.textContent = "Done. Your download has started."; } else msg.textContent = "Stopped."; }
       catch (e) { msg.textContent = "Could not render: " + (e && e.message || e); }
       running = false; resize();
     } }]);
 }
-async function renderMovie(fmt, cancelled, progress) {
+async function renderMovie(fmt, cancelled, progress, opt) {
+  opt = opt || {};
   const st = S.stage, s = S.project.settings, fps = s.fps, n = Math.max(1, Math.round(s.duration * fps)), w = s.width - (s.width % 2), hh = s.height - (s.height % 2);
   const prevTime = S.time, prevView = S.camView; S.tlPlaying = false;
   st.setHelpers(false); S.tc.visible = false; st.select(null); const prevSel = st.selectedId;
@@ -603,7 +653,8 @@ async function renderMovie(fmt, cancelled, progress) {
   }
   for (let f = 0; f < n; f++) {
     if (cancelled()) break; if (err) throw err;
-    const t = f / fps; st.applyPose(t); st.useMovieCamera(C.cameraAt(S.project, t), w / hh); st.render();
+    const t = f / fps; st.applyPose(t); st.useMovieCamera(C.cameraAt(S.project, t), w / hh);
+    if (opt.pt) { const ok = await st.ptRenderFrame(opt.samples, (a, b2) => progress(f, n, "Picture " + (f + 1) + " of " + n + ", light samples " + a + " of " + b2), cancelled); if (!ok) break; } else st.render();
     if (fmt === "video") {
       const vf = new VideoFrame(canvas, { timestamp: Math.round(f * 1e6 / fps), duration: Math.round(1e6 / fps) });
       enc.encode(vf, { keyFrame: f % Math.round(fps * 2) === 0 }); vf.close();
@@ -620,12 +671,13 @@ async function renderMovie(fmt, cancelled, progress) {
     download(out.name, out.data);
   } else if (enc) { try { enc.close(); } catch (e) { } }
   S.renderedLast = out && { name: out.name, size: out.data.size, frames: n, w, h: hh };
+  if (opt.pt) st.ptStop();
   S.time = prevTime; S.camView = prevView; if (!prevView) st.useEditCamera(); st.setHelpers(true); S.tc.visible = true; st.select(prevSel); resize(); applyTime(true);
 }
 
 // ---------------------------------------------------------------- exporting a game as one web page
 const THREE_FILES = ["three.module.min.js", "addons/postprocessing/EffectComposer.js", "addons/postprocessing/RenderPass.js", "addons/postprocessing/UnrealBloomPass.js", "addons/postprocessing/OutputPass.js", "addons/postprocessing/Pass.js", "addons/postprocessing/MaskPass.js", "addons/postprocessing/ShaderPass.js",
-  "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js"];
+  "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js", "addons/postprocessing/GTAOPass.js", "addons/shaders/GTAOShader.js", "addons/shaders/PoissonDenoiseShader.js", "addons/math/SimplexNoise.js"];
 function resolveRel(from, rel) { const parts = from.split("/").slice(0, -1); rel.split("/").forEach(p => { if (p === "..") parts.pop(); else if (p !== ".") parts.push(p); }); return parts.join("/"); }
 const specOf = f => f === "three.module.min.js" ? "three" : "three/" + f;
 async function buildGameHTML() {
@@ -644,7 +696,7 @@ async function buildGameHTML() {
   const boot = `(function(){var mods={};document.querySelectorAll('script[data-mod]').forEach(function(s){mods[s.getAttribute('data-mod')]=URL.createObjectURL(new Blob([s.textContent.replace(/<\\\\\\/script/gi,'</script')],{type:'text/javascript'}))});
 var im=document.createElement('script');im.type='importmap';im.textContent=JSON.stringify({imports:mods});document.head.appendChild(im);
 var p=JSON.parse(document.getElementById('hl-project').textContent);
-import('hl-stage').then(function(m){var host=document.getElementById('game');var st=new m.Stage(host,p);function fit(){st.setSize(host.clientWidth,host.clientHeight,Math.min(devicePixelRatio||1,2))}fit();addEventListener('resize',fit);
+import('hl-stage').then(function(m){var host=document.getElementById('game');var st=new m.Stage(host,p);function fit(){st.setSize(host.clientWidth,host.clientHeight,Math.min(devicePixelRatio||1,2))}fit();addEventListener('resize',fit);if(p.settings.quality==='ultra'){try{st.setUltra(true)}catch(e){}}
 st.startPlay({});document.getElementById('go').remove()}).catch(function(e){document.getElementById('go').textContent='This browser cannot run the game: '+e.message})})();`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#game{position:fixed;inset:0}#go{position:fixed;inset:0;display:grid;place-items:center;color:#fff;font:600 18px system-ui,sans-serif}</style></head>
@@ -713,4 +765,4 @@ function boot() {
   window.__studioReady = true;
 }
 boot();
-window.__studioApi = { openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo };
+window.__studioApi = { togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo };

@@ -90,7 +90,7 @@ class Page(unittest.TestCase):
     def test_page_and_files_exist(self):
         page = self.read("play.html")
         self.assertIn('type="importmap"', page)
-        for f in ("play/play.js", "play/stage.js", "play/play-core.js", "play/play.css", "play/play-logo.png", "vendor/three/three.module.min.js", "vendor/three/addons/controls/OrbitControls.js"):
+        for f in ("play/play.js", "play/stage.js", "play/play-core.js", "play/play.css", "play/play-logo.png", "vendor/three/three.module.min.js", "vendor/three/addons/controls/OrbitControls.js", "vendor/pathtracer/pathtracer.js", "vendor/three/addons/postprocessing/GTAOPass.js"):
             self.assertTrue(os.path.exists(os.path.join(self.dist, f)), f)
 
     def test_download_buttons_for_three_systems(self):
@@ -191,6 +191,30 @@ class Browser(unittest.TestCase):
         self.assertEqual(r["frames"], 10)
         self.assertGreater(r["size"], 1000)
         self.assertEqual(self.errors, [])
+        pg.close()
+
+    def test_cinematic_is_only_in_the_desktop_app(self):
+        pg = self.open("movie", "showcase")                       # a plain browser
+        self.assertFalse(pg.evaluate("__studioApi.CINE"))
+        self.assertIsNone(pg.query_selector("#b-pt"))
+        pg.close()
+
+    def test_cinematic_path_tracing_and_ultra(self):
+        pg = self.br.new_page(viewport={"width": 1100, "height": 700})
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto(f"http://127.0.0.1:{self.srv.server_port}/play.html?cinematic=1")
+        pg.wait_for_function("window.__studioReady")
+        pg.evaluate("()=>{const p=HLStudioCore.newProject('T','movie','showcase');p.id='c';p.settings.quality='ultra';__studioApi.openProject(p,true)}")
+        pg.wait_for_timeout(1500)
+        self.assertTrue(pg.evaluate("__studio.stage.ultra && __studio.stage.gtao.enabled"))
+        self.assertIsNotNone(pg.query_selector("#b-pt"))
+        r = pg.evaluate("""async()=>{const st=__studio.stage;st.setSize(240,135,1);await st.ptRenderFrame(8,()=>{},()=>false);
+          const t=document.createElement('canvas');t.width=60;t.height=34;const x=t.getContext('2d');x.drawImage(st.renderer.domElement,0,0,60,34);
+          const d=x.getImageData(0,0,60,34).data;const s=new Set();for(let i=0;i<d.length;i+=4)s.add((d[i]>>3)+','+(d[i+1]>>3)+','+(d[i+2]>>3));return {samples:st.ptSamples,colours:s.size}}""")
+        self.assertGreaterEqual(r["samples"], 8)
+        self.assertGreater(r["colours"], 25)
+        self.assertEqual(errs, [])
         pg.close()
 
     def test_exported_game_runs_on_its_own(self):

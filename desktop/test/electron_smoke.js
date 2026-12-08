@@ -9,8 +9,9 @@ const { _electron } = require("playwright");
   await win.evaluate(() => { const p = HLStudioCore.newProject("T", "game", "coins"); p.id = "e1"; __studioApi.openProject(p, true); });
   await win.waitForTimeout(2000);
   const n = await win.evaluate(() => __studio.stage.nodes.size);
+  const cine = await win.evaluate(async () => { if (!__studioApi.CINE) return 0; const st = __studio.stage; st.setSize(200, 120, 1); await st.ptRenderFrame(4, () => {}, () => false); return st.ptSamples; });
   if (process.argv[2]) await win.screenshot({ path: process.argv[2] });
   await app.close();
-  if (!desktop || n < 5 || errs.length) { console.error("FAIL", { desktop, n, errs }); process.exit(1); }
-  console.log("desktop app OK: objects", n);
+  if (!desktop || n < 5 || cine < 4 || errs.length) { console.error("FAIL", { desktop, n, cine, errs }); process.exit(1); }
+  console.log("desktop app OK: objects", n, "path-traced samples", cine);
 })();
