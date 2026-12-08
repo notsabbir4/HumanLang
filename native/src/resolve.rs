@@ -47,6 +47,7 @@ fn collect(stmts: &[Stmt], names: &mut Vec<Rc<str>>, seen: &mut HashMap<Rc<str>,
             Kind::While(_, b) | Kind::Times(_, b) => collect(b, names, seen, with_defines),
             Kind::Page(p) => collect(&p.body, names, seen, with_defines),
             Kind::Put(p) => collect(&p.body, names, seen, with_defines),
+            Kind::Window(w) => collect(&w.body, names, seen, with_defines),
             Kind::Try(a, b, vars) => {
                 for v in vars.iter() {
                     add_name(names, seen, &v.name);
@@ -200,6 +201,12 @@ impl Res {
                 }
                 self.props(&mut p.props, scope);
                 self.stmts(&mut p.body, scope);
+            }
+            Kind::Window(w) => {
+                if let Some(t) = &mut w.title {
+                    self.expr(t, scope);
+                }
+                self.stmts(&mut w.body, scope);
             }
             Kind::Scene(sc) => {
                 for (_, e) in sc.args.iter_mut() {

@@ -704,6 +704,18 @@ impl Parser {
         let is_make = w == "make" && article && self.word("scene", 2);
         let is_put = w == "put" && article && matches!(self.peek(2), Some(Tok::Word(t)) if SCENE_THINGS.contains(&t.as_str()));
         let is_save = w == "save" && self.word("as", 2) && self.word("picture", 3);
+        let is_clear = w == "clear" && self.word("the", 1) && self.word("scene", 2);
+        let is_open = w == "open" && article && self.word("window", 2);
+        if is_open {
+            return self.st_window().map(Some);
+        }
+        if is_clear {
+            self.example = Some(SCENE_EXAMPLE.to_string());
+            self.i = 3;
+            let name = self.scene_name()?;
+            self.end()?;
+            return Ok(Some(Kind::Scene(Box::new(SceneStmt { op: "clear", what: String::new(), name, args: Vec::new() }))));
+        }
         if !(is_make || is_put || is_save) {
             return Ok(None);
         }
@@ -844,5 +856,22 @@ impl Parser {
             }
         }
         self.arith()
+    }
+}
+
+impl Parser {
+    /// open a window for NAME [titled "..."]   then the lines to repeat for every picture
+    fn st_window(&mut self) -> R<Kind> {
+        let lvl = self.level;
+        self.example = Some("open a window for world titled \"My game\"\n    if key pressed \"left\"\n        change spin to spin - 2".to_string());
+        self.i = 3; // open a window
+        self.expect("for")?;
+        let name = self.scene_name()?;
+        let title = if self.accept("titled") { Some(self.arith()?) } else { None };
+        self.end()?;
+        self.in_loop += 1;
+        let body = self.body(lvl);
+        self.in_loop -= 1;
+        Ok(Kind::Window(Box::new(WindowStmt { name, title, body: body? })))
     }
 }

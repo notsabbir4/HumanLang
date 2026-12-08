@@ -1,7 +1,7 @@
 # Changelog
 
 ## Next (in progress): HL Native
-- A second engine written in Rust that runs HumanLang without Python (folder `native/`, command `hl`). It matches the Python engine's output on every core program (`python tools/native_diff.py`) and is about 40 to 48 times faster on loops and recursion. Designed pages and sprites pictures work and build the same HTML; live pages and games are not in it yet. **3D:** scenes with shapes, lights and a camera saved as PNG pictures, and movies frame by frame (`docs/3d.md`). Plan: `docs/native.md`.
+- A second engine written in Rust that runs HumanLang without Python (folder `native/`, command `hl`). It matches the Python engine's output on every core program (`python tools/native_diff.py`) and is about 40 to 48 times faster on loops and recursion. Designed pages and sprites pictures work and build the same HTML; live pages and games are not in it yet. **3D:** scenes with shapes, lights and a camera saved as PNG pictures, and movies frame by frame and a live window you steer with the keyboard (`docs/3d.md`). Plan: `docs/native.md`.
 
 ## 0.8.1 - "Sprite Editor"
 - The Playground's Run button no longer gets ignored while the page is loading or a preview is building: a click is remembered and runs as soon as it can.

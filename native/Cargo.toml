@@ -10,7 +10,8 @@ name = "hl"
 path = "src/main.rs"
 
 [dependencies]
-# none on purpose: the native engine uses only the Rust standard library
+minifb = "0.29.0"
+# the language itself uses only the Rust standard library; "minifb" only opens the window for live 3D (and loads its parts when it is used)
 
 [profile.release]
 opt-level = 3

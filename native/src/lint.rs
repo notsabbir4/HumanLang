@@ -17,6 +17,7 @@ fn blocks(s: &Stmt) -> Vec<&Vec<Stmt>> {
         Kind::While(_, b) | Kind::Times(_, b) | Kind::For(_, _, b) => vec![b],
         Kind::Try(a, b, _) => vec![a, b],
         Kind::Page(p) => vec![&p.body],
+        Kind::Window(w) => vec![&w.body],
         Kind::Put(p) => {
             if p.body.is_empty() {
                 vec![]
@@ -141,6 +142,11 @@ fn reads(s: &Stmt, f: &mut dyn FnMut(&str)) {
             spec_vars(&p.props, f);
         }
         Kind::Scene(sc) => sc.args.iter().for_each(|(_, e)| expr_vars(e, f)),
+        Kind::Window(w) => {
+            if let Some(t) = &w.title {
+                expr_vars(t, f);
+            }
+        }
         _ => {}
     }
 }

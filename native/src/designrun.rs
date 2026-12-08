@@ -267,6 +267,13 @@ impl Interp {
                 scene.fov = self.scene_num(sc, "view", "The view", 50.0)?.clamp(10.0, 120.0);
                 self.scenes.insert(name, scene);
             }
+            "clear" => match self.scenes.get_mut(&name) {
+                Some(s) => {
+                    s.objects.clear();
+                    s.lights.clear();
+                }
+                None => return Err(self.err(format!("I don't know a scene called \"{}\".", name), Some(&format!("Make it first: make a scene called {}", name)))),
+            },
             "object" => {
                 if !self.scenes.contains_key(&name) {
                     let known: Vec<String> = self.scenes.keys().cloned().collect();
@@ -356,5 +363,63 @@ impl Interp {
             }
         }
         Ok(Flow::Next)
+    }
+}
+
+impl Interp {
+    /// open a window for NAME: run the lines again and again, showing the scene after each time
+    pub fn x_window(&mut self, w: &WindowStmt) -> R<Flow> {
+        use crate::scene3d::render_rgb;
+        let (width, height) = match self.scenes.get(&w.name) {
+            Some(s) => (s.width, s.height),
+            None => {
+                let known: Vec<String> = self.scenes.keys().cloned().collect();
+                let hint = crate::errors::suggest(&w.name, &known).unwrap_or_else(|| format!("Make it first: make a scene called {}", w.name));
+                return Err(self.err(format!("I don't know a scene called \"{}\".", w.name), Some(&hint)));
+            }
+        };
+        let title = match &w.title {
+            Some(t) => {
+                let v = self.eval(t)?;
+                fmt(&v)
+            }
+            None => "HumanLang".to_string(),
+        };
+        self.flush();
+        let mut disp = match crate::window::open(&title, width, height) {
+            Ok(d) => d,
+            Err(why) => {
+                return Err(self.err(
+                    format!("I couldn't open a window: {}.", why),
+                    Some("A window needs a screen. On a server or in a test, use: HL_HEADLESS=100 (runs 100 pictures without a window)."),
+                ))
+            }
+        };
+        let mut result = Ok(Flow::Next);
+        while disp.alive() {
+            self.keys = disp.keys();
+            match self.exec_block(&w.body) {
+                Ok(Flow::Stop) => break,
+                Ok(Flow::Return) => {
+                    result = Ok(Flow::Return);
+                    break;
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    result = Err(e);
+                    break;
+                }
+            }
+            if let Some(s) = self.scenes.get_mut(&w.name) {
+                s.shadow_res = 512;
+                let rgb = render_rgb(s, 1);
+                let (sw, sh) = (s.width, s.height);
+                disp.show(&rgb, sw, sh);
+            }
+            self.flush();
+        }
+        disp.finish();
+        self.keys.clear();
+        result
     }
 }

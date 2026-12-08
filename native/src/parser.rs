@@ -26,7 +26,10 @@ fn reserved(w: &str) -> bool {
 
 const MODULES: [&str; 5] = ["math", "random", "text", "files", "dates"];
 
-const PREFIXES: [(&[&str], Builtin); 22] = [
+const PREFIXES: [(&[&str], Builtin); 25] = [
+    (&["sine", "of"], Builtin::Sine),
+    (&["cosine", "of"], Builtin::Cosine),
+    (&["key", "pressed"], Builtin::KeyPressed),
     (&["length", "of"], Builtin::Length),
     (&["uppercase", "of"], Builtin::Upper),
     (&["lowercase", "of"], Builtin::Lower),

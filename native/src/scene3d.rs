@@ -68,11 +68,13 @@ pub struct Scene {
     pub lights: Vec<V3>,
     pub objects: Vec<Object>,
     pub shadows: bool,
+    /// the sharpness of the shadows: bigger is nicer and slower
+    pub shadow_res: usize,
 }
 
 impl Scene {
     pub fn new(width: usize, height: usize, background: [u8; 3]) -> Scene {
-        Scene { width, height, background, eye: V3(0.0, 2.0, 6.0), target: V3(0.0, 0.0, 0.0), fov: 50.0, lights: Vec::new(), objects: Vec::new(), shadows: true }
+        Scene { width, height, background, eye: V3(0.0, 2.0, 6.0), target: V3(0.0, 0.0, 0.0), fov: 50.0, lights: Vec::new(), objects: Vec::new(), shadows: true, shadow_res: 1024 }
     }
 }
 
@@ -288,8 +290,9 @@ impl ShadowMap {
             widest = widest.max(ang + reach);
         }
         let fov = (widest.to_degrees() * 2.0 + 6.0).clamp(30.0, 150.0);
-        let cam = Cam::new(light, mid, fov, 1024, 1024);
-        let mut depth = vec![f64::INFINITY; 1024 * 1024];
+        let res = scene.shadow_res.clamp(128, 4096);
+        let cam = Cam::new(light, mid, fov, res, res);
+        let mut depth = vec![f64::INFINITY; res * res];
         for t in tris {
             for_clipped(t, &cam, |tri| {
                 cover(tri, &cam, |i, z, _| {

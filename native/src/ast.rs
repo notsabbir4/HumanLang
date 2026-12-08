@@ -81,6 +81,9 @@ pub enum Builtin {
     Last,
     Slice,
     Find,
+    KeyPressed,
+    Sine,
+    Cosine,
     Random,
     Pick,
     Split,
@@ -109,7 +112,7 @@ impl Builtin {
     pub fn module(self) -> u8 {
         use Builtin::*;
         match self {
-            Sqrt | Abs | Round | Floor | Ceiling | Sum | Largest | Smallest | RoundTo => MOD_MATH,
+            Sqrt | Abs | Round | Floor | Ceiling | Sum | Largest | Smallest | RoundTo | Sine | Cosine => MOD_MATH,
             ReadFile | FileExists | ReadCsv | ReadRows => MOD_FILES,
             Split | Join | Replace | Trim | First | Last | Slice | Find => MOD_TEXT,
             Today | Now => MOD_DATES,
@@ -196,6 +199,13 @@ pub struct SceneStmt {
     pub args: Vec<(String, Expr)>,
 }
 
+/// `open a window for NAME` and the lines that run again for every picture shown
+pub struct WindowStmt {
+    pub name: String,
+    pub title: Option<Expr>,
+    pub body: Vec<Stmt>,
+}
+
 pub struct PutStmt {
     pub kind: &'static str,
     pub content: Option<Expr>,
@@ -251,4 +261,5 @@ pub enum Kind {
     Page(Box<PageStmt>),
     Put(Box<PutStmt>),
     Scene(Box<SceneStmt>),
+    Window(Box<WindowStmt>),
 }

@@ -1,0 +1,22 @@
+note: a live 3D window. Left and right arrows turn the camera, up and down move it. Esc closes the window.
+use math
+make a scene called world with size 640 by 360, background "#8ecae6"
+set angle to 0
+set distance to 9
+open a window for world titled "Fly around the cube"
+    if key pressed "left"
+        change angle to angle - 3
+    if key pressed "right"
+        change angle to angle + 3
+    if key pressed "up"
+        change distance to distance - 0.2
+    if key pressed "down"
+        change distance to distance + 0.2
+    clear the scene world
+    put a plane in world at 0, -1, 0 with colour white, checkers "#264653", cell 1, size 30
+    put a cube in world at 0, 0, 0 with colour red, size 2, turned angle
+    put a sphere in world at 3, 0, 0 with colour "#3a86ff", size 2
+    put a light in world at -6, 9, 6
+    set x to distance * sine of angle
+    set z to distance * cosine of angle
+    put a camera in world at x, 3, z looking at 0, 0, 0

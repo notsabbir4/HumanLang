@@ -64,6 +64,10 @@ impl Interp {
                 Ok(Value::text(r))
             }
             First | Last | Slice | Find => self.text_phrase(b, &a),
+            KeyPressed => match &a[0] {
+                Value::Text(k) => Ok(Value::Bool(self.keys.contains(&k.to_lowercase()))),
+                v => Err(self.err(format!("A key name must be text, but got {}.", desc(v)), Some("For example: key pressed \"left\""))),
+            },
             Keys => match &a[0] {
                 Value::Record(r) => Ok(Value::list(r.iter().map(|(k, _)| Value::text(&**k)).collect())),
                 v => Err(self.err(format!("\"keys of\" needs a record, but got {}.", desc(v)), None)),
@@ -252,6 +256,14 @@ impl Interp {
                 Value::Text(p) => Ok(Value::Bool(std::path::Path::new(p.as_str()).is_file())),
                 v => Err(self.err(format!("A file name must be text, but got {}.", desc(v)), None)),
             },
+            Sine | Cosine => {
+                self.need_num(&a[0])?;
+                let r = num::to_f64(&a[0]).to_radians();
+                let x = if b == Sine { r.sin() } else { r.cos() };
+                // 0.5 and not 0.49999999999999994: round to 12 places like a calculator would
+                let x = (x * 1e12).round() / 1e12;
+                num::from_f64(x).map_err(|e| self.num_err(e))
+            }
             Sqrt | Abs | Round | RoundTo | Fixed | Floor | Ceiling => {
                 let v = &a[0];
                 self.need_num(v)?;

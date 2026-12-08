@@ -53,6 +53,30 @@ class NativeDraws3D(unittest.TestCase):
             raw = zlib.decompress(data[i + 4:i + 4 + int.from_bytes(data[i - 4:i], "big")])
             self.assertGreater(len(set(raw)), 60)
 
+    def test_live_window_follows_the_keys(self):
+        import tempfile
+        exe = os.path.join(ROOT, "native", "target", "release", "hl" + (".exe" if os.name == "nt" else ""))
+        src = os.path.join(ROOT, "native", "examples3d", "fly.hum")
+        with tempfile.TemporaryDirectory() as tmp:
+            pics = []
+            for keys in ("", "0:right"):
+                out = os.path.join(tmp, "k%d.png" % len(pics))
+                env = dict(os.environ, HL_HEADLESS="20", HL_KEYS=keys, HL_SAVE=out)
+                r = subprocess.run([exe, "run", src], env=env, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                pics.append(open(out, "rb").read())
+            self.assertNotEqual(pics[0], pics[1], "holding the right arrow must turn the camera")
+
+    def test_no_screen_gives_a_friendly_message(self):
+        exe = os.path.join(ROOT, "native", "target", "release", "hl" + (".exe" if os.name == "nt" else ""))
+        src = os.path.join(ROOT, "native", "examples3d", "fly.hum")
+        env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "HL_HEADLESS")}
+        if os.name != "posix" or sys.platform == "darwin":
+            self.skipTest("only checked on Linux")
+        r = subprocess.run([exe, "run", src], env=env, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("I couldn't open a window", r.stderr)
+
     def test_scene_mistakes_are_friendly(self):
         import tempfile
         exe = os.path.join(ROOT, "native", "target", "release", "hl" + (".exe" if os.name == "nt" else ""))
