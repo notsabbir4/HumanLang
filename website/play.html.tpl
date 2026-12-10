@@ -11,6 +11,18 @@
 <meta property="og:description" content="Make 3D games and movies with your mouse. Free.">
 <link rel="stylesheet" href="play/play.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/","three/examples/jsm/":"./vendor/three/addons/","rapier":"./vendor/rapier/rapier.js","meshopt-simplifier":"./vendor/meshopt/meshopt_simplifier.js"}}</script>
+<script>
+/* download buttons: only work when the newest release really has the app file; otherwise say so instead of a 404 */
+(function () {
+  var links = [].slice.call(document.querySelectorAll("#dl a[data-os]")); if (!links.length) return;
+  var m = /github\.com\/([^\/]+\/[^\/]+)\/releases/.exec(links[0].href); if (!m) return;
+  fetch("https://api.github.com/repos/" + m[1] + "/releases/latest").then(function (r) { return r.ok ? r.json() : null; }).then(function (rel) {
+    var names = rel && rel.assets ? rel.assets.map(function (a) { return a.name; }) : [], missing = 0;
+    links.forEach(function (a) { var f = a.href.split("/").pop(); if (names.indexOf(f) < 0) { missing++; a.classList.add("off"); a.setAttribute("aria-disabled", "true"); a.title = "Not published yet"; a.addEventListener("click", function (e) { e.preventDefault(); }); } });
+    if (missing) { var n = document.getElementById("dl-note"); n.hidden = false; n.textContent = "The desktop app is not in a published release yet" + (rel && rel.tag_name ? " (the newest release is " + rel.tag_name + ")" : "") + ". It will appear here with the next release. Until then you can use Play in your browser."; }
+  }).catch(function () {});
+})();
+</script>
 <script src="play/play-core.js"></script>
 <script type="module" src="play/play.js"></script>
 </head>
@@ -39,9 +51,10 @@
     <a class="btn" data-os="mac" href="%%LATEST%%HumanLang-Play-mac.dmg">Mac</a>
     <a class="btn" data-os="linux" href="%%LATEST%%HumanLang-Play-linux.AppImage">Linux</a>
    </div>
+   <p class="muted small" id="dl-note" hidden></p>
    <p class="muted small">The apps are free but not signed yet, so Windows and Mac may show a warning the first time. <a href="%%REPO%%/releases">All downloads</a></p>
   </section>
-  <p class="muted small">Not Unreal Engine: Play is great for games and short films, and the desktop app renders film-quality pictures, but it has no huge photo-scanned worlds or real-time ray tracing.</p>
+  <p class="muted small">Not Unreal Engine: Play is great for games and short films, and the desktop app renders film-quality pictures, but it has no streamed photo-scanned worlds like Nanite, and its bounce light is soft light, not Lumen.</p>
  </div>
 </div>
 

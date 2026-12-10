@@ -85,3 +85,5 @@ progress{width:100%;height:10px;accent-color:var(--ac)}
 .dl a:not(.btn),.gate-in a{color:#8ab4ff}
 .desktop .back{display:none}
 .ptinfo{position:absolute;right:10px;top:8px;background:#000a;color:#fff;font-size:12px;padding:4px 10px;border-radius:99px}
+
+.dl a.btn.off{opacity:.45;cursor:not-allowed;pointer-events:auto}
