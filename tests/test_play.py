@@ -194,6 +194,55 @@ class Browser(unittest.TestCase):
         self.assertTrue(pg.is_visible(".kind.game") and pg.is_visible(".kind.movie"))
         pg.close()
 
+    def test_new_project_browser_and_editor_chrome(self):
+        pg = self.br.new_page(viewport={"width": 1366, "height": 800})
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto(f"http://127.0.0.1:{self.srv.server_port}/play.html")
+        pg.wait_for_function("window.__studioReady")
+        pg.click("#b-new")
+        self.assertEqual(pg.locator(".tile").count(), 4)
+        pg.click(".kind.movie")
+        self.assertEqual(pg.locator(".tile").count(), 4)
+        self.assertEqual(pg.input_value("#np-name"), "My first movie")
+        pg.click(".tile:nth-child(2)")
+        self.assertIn("Animated showcase", pg.inner_text("#np-prev"))
+        pg.click("#np-create")
+        pg.wait_for_function("document.body.dataset.screen==='editor'")
+        pg.wait_for_timeout(1500)
+        self.assertEqual(pg.evaluate("__studio.project.template"), "showcase")
+        for sel in ["#top .menubar", "#top .toolbar", "#vo", "#status", "#b-render", "#outliner"]:
+            self.assertTrue(pg.is_visible(sel), sel)
+        # outliner search
+        pg.fill(".osearch input", "ball")
+        self.assertEqual(pg.locator(".orow").count(), 1)
+        pg.fill(".osearch input", "")
+        # a Details section folds and unfolds
+        pg.evaluate("__studioApi.select(__studio.project.objects.find(o=>o.type==='cube').id)")
+        pg.wait_for_timeout(300)
+        pg.click(".sect > h3 >> nth=0")
+        self.assertTrue(pg.evaluate("document.querySelector('.sect').classList.contains('closed')"))
+        pg.click(".sect > h3 >> nth=0")
+        # the bottom panel hides, the tour opens
+        pg.click("#st-panel")
+        self.assertTrue(pg.is_hidden("#bottom"))
+        pg.click("#st-panel")
+        pg.click("button[title='Take the quick tour']")
+        self.assertTrue(pg.is_visible("#tour .card"))
+        pg.click("#tour .card .btn.sm >> text=Skip")
+        self.assertEqual(errs, [])
+        pg.close()
+
+    def test_desktop_app_pane_on_the_start_screen(self):
+        pg = self.br.new_page(viewport={"width": 1200, "height": 800})
+        pg.goto(f"http://127.0.0.1:{self.srv.server_port}/play.html")
+        pg.wait_for_function("window.__studioReady")
+        self.assertTrue(pg.is_hidden("#dl"))
+        pg.click("#g-app-nav")
+        self.assertTrue(pg.is_visible("#dl"))
+        self.assertEqual(pg.locator("#dl a[data-os]").count(), 3)
+        pg.close()
+
     def test_game_workspace_and_play(self):
         pg = self.open("game", "coins")
         self.assertEqual(pg.evaluate("document.body.dataset.kind"), "game")

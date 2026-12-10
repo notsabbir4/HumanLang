@@ -54,28 +54,67 @@ function autosave() { clearTimeout(saveT); saveT = setTimeout(async () => { cons
 function showGate() {
   stopEverything();
   document.body.dataset.screen = "gate"; $("#app").hidden = true; $("#gate").hidden = false;
-  renderRecent();
+  gatePane("recent"); renderRecent();
+}
+function gatePane(name) {
+  const ids = { recent: "#pane-recent", new: "#pane-new", app: "#dl" };
+  Object.keys(ids).forEach(k => { const el = $(ids[k]); if (el) el.hidden = k !== name; });
+  $$(".g-nav[data-pane]").forEach(b => b.classList.toggle("on", b.dataset.pane === name));
+  $("#b-new").classList.toggle("on", name === "new");
+  if (name === "new") buildNewPane();
+}
+/** a small picture for a template or project, drawn as SVG (no image files needed) */
+function thumb(kind, tpl) {
+  const sky = kind === "movie" ? ["#2b2250", "#7a5cc4"] : ["#2f6fb5", "#9fd0f2"], gnd = kind === "movie" ? "#3a3550" : "#4c8a45";
+  let g = "";
+  const tree = (x, y, k) => '<path d="M' + x + ' ' + y + 'l' + (-9 * k) + ' ' + (22 * k) + 'h' + (18 * k) + 'z" fill="#1f6b3a"/><path d="M' + x + ' ' + (y + 10 * k) + 'l' + (-12 * k) + ' ' + (24 * k) + 'h' + (24 * k) + 'z" fill="#2a8a4b"/><rect x="' + (x - 2 * k) + '" y="' + (y + 33 * k) + '" width="' + (4 * k) + '" height="' + (6 * k) + '" fill="#5a3b22"/>';
+  if (tpl === "world") g = '<path d="M0 78 Q50 52 90 68 T180 60 V100 H0z" fill="#3e7d3a"/><path d="M0 88 Q60 70 120 84 T200 78 V100 H0z" fill="' + gnd + '"/>' + tree(34, 48, 1) + tree(60, 54, .8) + tree(140, 44, 1.1) + tree(166, 56, .8) + '<ellipse cx="102" cy="82" rx="5" ry="3" fill="#00000040"/><rect x="99" y="66" width="6" height="14" rx="3" fill="#e8ecf5"/><circle cx="102" cy="63" r="4" fill="#e8ecf5"/>';
+  else if (tpl === "physics") g = '<rect x="0" y="80" width="200" height="20" fill="' + gnd + '"/>' + [0, 1, 2, 3].map(i => '<rect x="' + (60 + i * 16) + '" y="64" width="16" height="16" fill="#b5833c" stroke="#7a5524"/>').join("") + [0, 1, 2].map(i => '<rect x="' + (68 + i * 16) + '" y="48" width="16" height="16" fill="#c8923f" stroke="#7a5524"/>').join("") + '<rect x="76" y="32" width="16" height="16" fill="#d9a24a" stroke="#7a5524"/><circle cx="140" cy="72" r="8" fill="#e5484d"/><circle cx="160" cy="40" r="7" fill="#e5484d"/><path d="M150 46 l4 8" stroke="#fff6" stroke-dasharray="2 3"/>';
+  else if (tpl === "coins") g = '<rect x="0" y="86" width="200" height="14" fill="' + gnd + '"/><rect x="40" y="66" width="44" height="8" rx="2" fill="#8b6b4a"/><rect x="110" y="48" width="44" height="8" rx="2" fill="#8b6b4a"/>' + [[56, 58], [72, 58], [126, 40], [142, 40], [96, 78]].map(p => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="5" fill="#ffd34d" stroke="#c9961a"/>').join("") + '<rect x="18" y="70" width="14" height="16" rx="2" fill="#e5484d"/><path d="M166 86 l8 -14 8 14z" fill="#7a7f8c"/>';
+  else if (tpl === "showcase") g = '<rect x="0" y="82" width="200" height="18" fill="' + gnd + '"/><rect x="40" y="58" width="26" height="26" fill="#e5484d" stroke="#8a2528"/><circle cx="104" cy="66" r="14" fill="#4fa3ff"/><ellipse cx="156" cy="72" rx="20" ry="7" fill="none" stroke="#ffd34d" stroke-width="5"/><path d="M0 0 L200 0" stroke="none"/>';
+  else g = '<rect x="0" y="80" width="200" height="20" fill="' + gnd + '"/><rect x="82" y="58" width="26" height="26" fill="#e5484d" stroke="#8a2528"/><circle cx="170" cy="22" r="9" fill="#fff4c2"/>';
+  const cam = kind === "movie" && tpl !== "world" ? '<g transform="translate(20 20)" fill="#ffffffd0"><rect width="18" height="12" rx="2"/><path d="M18 3l8-4v14l-8-4z"/></g>' : "";
+  const id = "sk" + kind + tpl;
+  return '<svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="' + id + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + sky[0] + '"/><stop offset="1" stop-color="' + sky[1] + '"/></linearGradient></defs><rect width="200" height="100" fill="url(#' + id + ')"/>' + g + cam + '</svg>';
+}
+const TEMPLATES = {
+  game: [
+    ["empty", "Blank level", "A ground, a sun and a player cube. The simplest place to start.", ["A flat ground", "A sun light", "A player you can walk and jump with"]],
+    ["coins", "Coin run", "Jump across platforms, collect every coin and avoid the spinning hazard.", ["Platforms and coins to collect", "A spinning hazard", "A goal to reach"]],
+    ["world", "Open world", "A hilly landscape with a forest, rocks, grass and a rigged character you can walk around with.", ["Terrain with levels of detail", "Forest and grass (thousands of trees)", "A character with walk, run and jump animations"]],
+    ["physics", "Physics toys", "A playground of crates, balls and ramps that tumble and bounce. Push things around.", ["Real rigid-body physics", "A pyramid of crates", "Balls and ramps"]]],
+  movie: [
+    ["empty", "Empty set", "A floor, a sun and a camera. Add things, animate them, render a video.", ["A floor and a sun", "A movie camera", "An empty timeline"]],
+    ["showcase", "Animated showcase", "A cube, a ball and a ring already animated, with camera cuts. Great for learning the timeline.", ["Keyframed objects", "Two camera cuts", "Ready to render"]],
+    ["world", "Open world", "A landscape with a forest and a character, filmed by a moving camera.", ["Terrain and forest", "A walking character", "A camera path"]],
+    ["physics", "Physics shot", "Objects fall and tumble. Bake the physics into keyframes, then film it.", ["Falling crates and balls", "Bake physics into keys", "A camera"]]],
+};
+const NP = { kind: "game", tpl: "empty" };
+function buildNewPane() {
+  const tiles = $("#np-tiles"), prev = $("#np-prev"), name = $("#np-name");
+  $$(".np-cats .kind").forEach(b => b.classList.toggle("on", b.classList.contains(NP.kind)));
+  if (!TEMPLATES[NP.kind].some(t => t[0] === NP.tpl)) NP.tpl = "empty";
+  tiles.innerHTML = "";
+  TEMPLATES[NP.kind].forEach(t => tiles.append(h("button", { class: "tile" + (t[0] === NP.tpl ? " on" : ""), type: "button", role: "option", "aria-selected": String(t[0] === NP.tpl), ondblclick: createFromGate, onclick: () => { NP.tpl = t[0]; buildNewPane(); } },
+    h("span", { class: "th", html: thumb(NP.kind, t[0]) }), h("span", { class: "t" }, t[1]))));
+  const t = TEMPLATES[NP.kind].find(x => x[0] === NP.tpl);
+  prev.innerHTML = ""; prev.append(h("div", { class: "big", html: thumb(NP.kind, t[0]) }), h("h2", {}, t[1]), h("p", {}, t[2]), h("h4", {}, "What you get"), h("ul", {}, ...t[3].map(x => h("li", {}, x))), h("h4", {}, "Type"), h("p", {}, NP.kind === "movie" ? "Movie: a camera, a timeline, and a video file at the end." : "Game: press Play and walk around. Export it as a web page."));
+  if (/^My first (game|movie)$/.test(name.value) || !name.value) name.value = NP.kind === "movie" ? "My first movie" : "My first game";
+}
+function createFromGate() {
+  const name = $("#np-name").value.trim() || "Untitled";
+  const p = C.newProject(name, NP.kind, NP.tpl); p.id = C.uid(); openProject(p, true);
 }
 async function renderRecent() {
   const box = $("#recent"); box.innerHTML = "";
   const list = await DB.all();
-  if (!list.length) { box.append(h("p", { class: "muted" }, "No projects yet. Make your first one with the button above.")); return; }
-  list.slice(0, 8).forEach(r => box.append(h("div", { class: "rec" },
-    h("button", { class: "rec-open", onclick: () => openProject(C.validate(r.data)) }, h("span", { class: "tagk " + r.kind }, r.kind === "movie" ? "Movie" : "Game"), h("b", {}, r.name), h("small", {}, new Date(r.modified).toLocaleString())),
+  if (!list.length) { box.append(h("div", { class: "empty-rec" }, "No projects yet. Press ", h("b", {}, "New project"), " to make your first one.")); return; }
+  list.slice(0, 12).forEach(r => box.append(h("div", { class: "rec" },
+    h("button", { class: "rec-open", onclick: () => openProject(C.validate(r.data)) }, h("span", { class: "th", html: thumb(r.kind, (r.data && r.data.template) || "empty") }), h("span", { class: "meta" }, h("b", {}, r.name), h("small", {}, new Date(r.modified).toLocaleString()))),
+    h("span", { class: "tagk " + r.kind }, r.kind === "movie" ? "Movie" : "Game"),
     h("button", { class: "rec-del", title: "Remove from this list", "aria-label": "Remove " + r.name, onclick: async () => { if (confirm("Remove \"" + r.name + "\" from this browser? A saved .hlstudio file is not touched.")) { await DB.del(r.id); renderRecent(); } } }, "×"))));
 }
-function newProjectDialog() {
-  let kind = "game";
-  const name = h("input", { type: "text", value: "My first game", maxlength: 60, "aria-label": "Project name" });
-  const tpl = h("select", { "aria-label": "Starting point" });
-  const fillTpl = () => { tpl.innerHTML = ""; (kind === "movie" ? [["empty", "Empty set (floor, sun, camera)"], ["showcase", "Animated showcase (cube, ball, ring)"], ["world", "Open world (terrain, forest, walking character)"], ["physics", "Physics (falling crates and balls, baked to video)"]] : [["empty", "Empty level (ground, sun, player)"], ["coins", "Coin run (platforms, coins, a spinning hazard)"], ["world", "Open world (terrain, forest, character)"], ["physics", "Physics toys (crates, balls, ramps)"]]).forEach(o => tpl.append(h("option", { value: o[0] }, o[1]))); };
-  const cards = h("div", { class: "kinds" });
-  const mk = (k, title, text) => { const b = h("button", { class: "kind " + k + (kind === k ? " on" : ""), type: "button", onclick: () => { kind = k; $$(".kind", cards).forEach(x => x.classList.toggle("on", x.classList.contains(k))); fillTpl(); if (/^My first (game|movie)$/.test(name.value)) name.value = "My first " + k; } }, h("b", {}, title), h("span", {}, text)); return b; };
-  cards.append(mk("game", "Game", "Walk around, jump, collect things, avoid hazards. Play it right here and export it."), mk("movie", "Movie", "Place a camera, animate objects on a timeline and render a video."));
-  fillTpl();
-  modal("New project", h("div", { class: "form" }, h("label", {}, "Project name", name), h("p", { class: "lb" }, "What do you want to make?"), cards, h("label", {}, "Start from", tpl)), [
-    { label: "Cancel" }, { label: "Create project", primary: true, run: () => { const p = C.newProject(name.value.trim() || "Untitled", kind, tpl.value); p.id = C.uid(); openProject(p, true); } }]);
-}
+function newProjectDialog() { if (document.body.dataset.screen !== "gate") showGate(); gatePane("new"); }
 function openFileDialog() {
   const f = h("input", { type: "file", accept: ".hlstudio,.json,application/json", hidden: true });
   f.onchange = async () => {
@@ -207,13 +246,92 @@ function viewFrom(dir) {
 }
 
 // ---------------------------------------------------------------- the chrome (menus, panels)
-function menu(label, items) {
-  const wrap = h("div", { class: "menu" }), btn = h("button", { class: "mbtn", type: "button", "aria-haspopup": "true" }, label), list = h("div", { class: "mlist", role: "menu" });
-  items.forEach(it => { if (it === "-") list.append(h("hr")); else if (it.head) list.append(h("div", { class: "mhead" }, it.head)); else list.append(h("button", { role: "menuitem", type: "button", onclick: () => { wrap.classList.remove("open"); it.run(); }, disabled: it.disabled && it.disabled() }, it.label, it.key ? h("kbd", {}, it.key) : null)); });
-  btn.onclick = e => { e.stopPropagation(); const o = wrap.classList.contains("open"); $$(".menu.open").forEach(m => m.classList.remove("open")); if (!o) wrap.classList.add("open"); };
+function menu(label, items, o) {
+  o = o || {};
+  const wrap = h("div", { class: "menu " + (o.cls || "") }), btn = h("button", { class: "mbtn", type: "button", "aria-haspopup": "true", title: o.title || null }, label), list = h("div", { class: "mlist", role: "menu" });
+  if (o.html) btn.innerHTML = o.html;
+  const fill = () => {
+    list.innerHTML = "";
+    items.forEach(it => {
+      if (it === "-") list.append(h("hr")); else if (it.head) list.append(h("div", { class: "mhead" }, it.head));
+      else { const on = typeof it.check === "function" ? it.check() : it.check; list.append(h("button", { role: it.check !== undefined ? "menuitemcheckbox" : "menuitem", "aria-checked": it.check !== undefined ? String(!!on) : null, type: "button", disabled: it.disabled || null, onclick: () => { wrap.classList.remove("open"); it.run && it.run(); } },
+        h("span", {}, it.check !== undefined ? h("span", { class: "ck" }, on ? "✓" : "") : null, it.label), it.key ? h("kbd", {}, it.key) : null)); }
+    });
+  };
+  fill();
+  btn.onclick = e => { e.stopPropagation(); const op = wrap.classList.contains("open"); $$(".menu.open").forEach(m => m.classList.remove("open")); if (!op) { fill(); wrap.classList.add("open"); } };
   wrap.append(btn, list); return wrap;
 }
+const ICO = {
+  save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>', plus: '<path d="M12 5v14M5 12h14"/>', help: '<circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.400-1 .900-1 1.700M12 17h.01"/>',
+  cam: '<rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3z"/>', search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.500-4.500"/>', panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15h18"/>',
+  eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', cube: '<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9z"/><path d="M12 12l8-4.500M12 12v9M12 12L4 7.500"/>',
+};
+const icon = (d, n) => '<svg viewBox="0 0 24 24" width="' + (n || 18) + '" height="' + (n || 18) + '" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>";
 document.addEventListener("click", () => $$(".menu.open").forEach(m => m.classList.remove("open")));
+
+
+// ---- viewport pills (like Unreal's Perspective / Lit / Show), status bar, bottom panel
+function setShow(what, on) {
+  if (what === "grid") { S.showGrid = on; if (S.stage && S.stage.grid) { S.stage.grid.visible = on; S.stage.dirty = true; } }
+  if (what === "hint") { S.showHint = on; $("#hint").hidden = !on; }
+}
+function toggleBottom() { document.body.classList.toggle("nobottom"); const b = $("#st-panel"); if (b) b.classList.toggle("on", !document.body.classList.contains("nobottom")); resize(); }
+function buildOverlay() {
+  const view = $("#view"), old = $("#vo"); if (old) old.remove();
+  const movie = S.project.kind === "movie", q = () => (S.project.settings.quality === "ultra" && CINE) ? "Ultra" : "Lit";
+  const litItems = [{ head: "How the picture is drawn" }, { label: "Standard (fast, good for editing)", check: () => !(CINE && S.project.settings.quality === "ultra"), run: () => { S.project.settings.quality = "standard"; applyQuality(); commit("cine"); litBtn(); } },
+    CINE ? { label: "Ultra (ambient occlusion, bounce light, film look)", check: () => S.project.settings.quality === "ultra", run: () => { S.project.settings.quality = "ultra"; applyQuality(); commit("cine"); litBtn(); } }
+      : { label: "Ultra (desktop app only)", disabled: true, run: null }];
+  const persp = menu("", [{ head: "Camera view" }, { label: "Perspective (free look)", run: () => { S.viewName = "Perspective"; vname(); } }, { label: "Front", run: () => viewFrom([0, 0.2, 1]) }, { label: "Right", run: () => viewFrom([1, 0.2, 0]) }, { label: "Top", run: () => viewFrom([0.001, 1, 0.001]) }, "-", { label: "Frame everything", key: "Home", run: fitView },
+    ...(movie ? [{ label: "Look through the movie camera", run: toggleCamView }] : [])], { cls: "pillmenu", html: '<span id="vname">Perspective</span> <i class="caret">▼</i>' });
+  const lit = menu("", litItems, { cls: "pillmenu", html: '<span id="litname">' + q() + '</span> <i class="caret">▼</i>' });
+  const show = menu("", [{ head: "Show in the 3D view" }, { label: "Grid", check: () => S.showGrid !== false, run: () => setShow("grid", S.showGrid === false) }, { label: "Hint bar", check: () => S.showHint !== false, run: () => setShow("hint", S.showHint === false) }, { label: "Gizmos and helpers", check: () => S.stage.helpers !== false, run: () => S.stage.setHelpers(S.stage.helpers === false) }], { cls: "pillmenu", html: 'Show <i class="caret">▼</i>' });
+  const hamb = menu("", viewItemsForPill(), { cls: "pillmenu", html: icon('<path d="M4 7h16M4 12h16M4 17h16"/>', 15), title: "View options" });
+  function litBtn() { const e = $("#litname"); if (e) e.textContent = q(); const sb = $("#st-q"); if (sb) sb.textContent = q() === "Ultra" ? "Ultra quality" : "Standard quality"; }
+  function vname() { const e = $("#vname"); if (e) e.textContent = S.viewName || "Perspective"; }
+  S.vname = vname;
+  view.append(h("div", { id: "vo" }, hamb, persp, lit, show));
+  if (!S._vpHook) { S._vpHook = true; $("#stage").addEventListener("pointerdown", () => { if (S.viewName && S.viewName !== "Perspective") { S.viewName = "Perspective"; S.vname && S.vname(); } }); }
+}
+function viewItemsForPill() { return [{ label: "Show the bottom panel", check: () => !document.body.classList.contains("nobottom"), run: toggleBottom }, { label: "Quick tour", run: () => startTour(true) }, { label: "Keyboard shortcuts", run: shortcutsDialog }]; }
+function buildStatus() {
+  const st = $("#status"); st.innerHTML = "";
+  st.append(h("button", { id: "st-panel", class: "on", title: "Show or hide the bottom panel", onclick: toggleBottom, html: icon(ICO.panel, 13) + (S.project.kind === "movie" ? "Timeline" : "Code") }),
+    h("span", { id: "st-count" }, ""), h("span", { class: "grow" }), h("span", { id: "st-q" }, (S.project.settings.quality === "ultra" && CINE) ? "Ultra quality" : "Standard quality"),
+    h("span", { id: "st-save" }, h("span", { class: "dot" }), "Autosaved"));
+  updCount();
+}
+function updCount() { const e = $("#st-count"); if (!e || !S.project) return; const n = S.project.objects.length; e.textContent = n + (n === 1 ? " object" : " objects") + (S.sel ? " (1 selected)" : ""); }
+// ---- help: shortcuts and the quick tour
+function shortcutsDialog() {
+  const rows = [["G", "Move"], ["R", "Rotate"], ["S", "Scale"], ["F", "Frame what is selected"], ["Home", "Frame everything"], ["Shift+D", "Duplicate"], ["X or Delete", "Delete"], ["Ctrl+Z / Ctrl+Y", "Undo / redo"], ["Ctrl+S", "Save to your computer"], ["Drag", "Look around"], ["Right-drag", "Slide the view"], ["Wheel", "Zoom"], ["W A S D", "Walk (when playing)"], ["Space", "Jump (game) / play (movie)"], ["Esc", "Stop playing"]];
+  modal("Keyboard shortcuts", h("dl", { class: "keys" }, ...rows.flatMap(r => [h("dt", {}, r[0]), h("dd", {}, r[1])])), [{ label: "Close", primary: true }]);
+}
+function startTour(force) {
+  try { if (!force && (localStorage.getItem("hl-play-tour") || navigator.webdriver)) return; localStorage.setItem("hl-play-tour", "1"); } catch (e) { if (!force && navigator.webdriver) return; }
+  const movie = S.project.kind === "movie";
+  const steps = [
+    ["#view", "This is your world", "Drag to look around, scroll to zoom, right-drag to slide. Click a thing to select it, then drag its coloured arrows."],
+    ["#side .pane:first-child", "The Outliner lists everything", "Every shape, light and character in your project. Click a name to select it. The eye hides it."],
+    ["#side .pane.grow", "Details: change anything", "Position, colour, physics, sound. Click a section title to fold it. " + (movie ? "" : "Use the Behaviour tab to make a Player, coins and hazards.")],
+    ["#top .tmenu", "Add things", "Shapes, lights, cameras, terrain, forests, a walking character, your own 3D models and sounds."],
+    [movie ? "#b-render" : "#b-play", movie ? "Render your movie" : "Press Play", movie ? "Turns your timeline into a video file you can share." : "Try your game right here. Walk with W A S D and jump with Space. Press Esc to stop."],
+    ["#bottom", movie ? "The timeline" : "Your game as code", movie ? "Drag along the ruler to move in time. Move something and press Insert key to animate it." : "Play writes HumanLang code for you. Download it to run with the HumanLang engine."]];
+  let i = 0; const root = h("div", { id: "tour" }); document.body.append(root);
+  const end = () => root.remove();
+  const show = () => {
+    const [sel, title, text] = steps[i], el = $(sel); if (!el || el.offsetParent === null && sel !== "#bottom") { if (++i < steps.length) show(); else end(); return; }
+    const r = el.getBoundingClientRect(), pad = 4; root.innerHTML = "";
+    const spot = h("div", { class: "spot", style: "left:" + (r.left - pad) + "px;top:" + (r.top - pad) + "px;width:" + (r.width + pad * 2) + "px;height:" + (r.height + pad * 2) + "px" });
+    const card = h("div", { class: "card", role: "dialog", "aria-label": title }, h("h3", {}, title), h("p", {}, text),
+      h("div", { class: "row" }, h("span", { class: "n" }, (i + 1) + " of " + steps.length), h("button", { class: "btn sm", onclick: end }, "Skip"), h("button", { class: "btn sm primary", onclick: () => { if (++i < steps.length) show(); else end(); } }, i === steps.length - 1 ? "Done" : "Next")));
+    root.append(spot, card);
+    const W = innerWidth, H = innerHeight; let x = r.right + 14, y = r.top; if (x + 310 > W) x = Math.max(10, r.left - 314); if (x < 10 || x + 310 > W) { x = Math.min(W - 310, Math.max(10, r.left)); y = r.bottom + 12; }
+    if (y + 190 > H) y = Math.max(10, H - 200); card.style.left = x + "px"; card.style.top = y + "px";
+  };
+  show();
+}
 
 function buildChrome() {
   const p = S.project, movie = p.kind === "movie";
@@ -227,17 +345,31 @@ function buildChrome() {
     { label: "Forest, rocks, grass (scatter)", run: () => { const o = addObject("scatter", { position: [0, 0, 0] }); S.tab = "scatter"; refreshInspector(); } },
     { label: "Character (rigged, with animations)", run: () => { const o = addObject("model", { name: "Character", asset: "builtin:mannequin", position: [S.orbit.target.x, 0, S.orbit.target.z] }); o.anim.clip = "Idle"; S.stage.sync(); changed("anim"); } },
     "-", { label: "Import 3D model (.glb, .obj)…", run: importModel }, { label: "Import sound (.wav, .mp3, .ogg)…", run: () => importSound() }];
-  top.append(
+  const mb = h("div", { class: "menubar" }), tbr = h("div", { class: "toolbar" });
+  const viewItems = [{ label: "Frame everything", key: "Home", run: fitView }, { label: "Front view", run: () => viewFrom([0, 0.2, 1]) }, { label: "Right view", run: () => viewFrom([1, 0.2, 0]) }, { label: "Top view", run: () => viewFrom([0.001, 1, 0.001]) }, "-",
+    { label: "Show the grid", check: () => S.showGrid !== false, run: () => setShow("grid", S.showGrid === false) }, { label: "Show the hint bar", check: () => S.showHint !== false, run: () => setShow("hint", S.showHint === false) }, { label: "Show the bottom panel", check: () => !document.body.classList.contains("nobottom"), run: toggleBottom }];
+  const helpItems = [{ label: "Quick tour of Play", run: () => startTour(true) }, { label: "Keyboard shortcuts", run: shortcutsDialog }, "-", { label: "Play guide on the website", run: () => window.open("https://github.com/notsabbir4/HumanLang/blob/main/docs/play.md", "_blank", "noopener") }];
+  mb.append(
     h("a", { class: "brand", href: desktop ? "#" : "index.html", title: desktop ? "HumanLang Play" : "Back to the HumanLang website", onclick: desktop ? e => e.preventDefault() : null }, h("img", { class: "logo", src: new URL("./play-icon.png", import.meta.url).href, alt: "", width: 26, height: 26 }), h("span", { class: "bt" }, "Play")),
-    h("span", { class: "kindbadge " + p.kind }, movie ? "Movie" : "Game"),
     menu("File", [{ label: "New project…", run: () => { if (confirmLeave()) showGate(); } }, { label: "Open project file…", run: openFileDialog }, { label: "Save to computer", key: "Ctrl+S", run: saveFile }, "-",
       { head: "Export" }, { label: "HumanLang script (.hum)", run: exportHL }, ...(movie ? [{ label: "Render video (.webm)…", run: () => renderDialog("video") }, { label: "Render picture frames (.zip)…", run: () => renderDialog("frames") }, { label: "Save current picture (.png)", run: savePicture }, ...(CINE ? [{ label: "Cinematic still, path traced (.png)…", run: () => stillDialog() }] : [])]
         : [{ label: "Game as a web page (.html)", run: exportGame }, { label: "Save current picture (.png)", run: savePicture }, ...(CINE ? [{ label: "Cinematic still, path traced (.png)…", run: () => stillDialog() }] : [])]), "-", { label: "Back to project list", run: () => { if (confirmLeave()) showGate(); } }]),
     menu("Edit", [{ label: "Undo", key: "Ctrl+Z", run: undo }, { label: "Redo", key: "Ctrl+Y", run: redo }, "-", { label: "Duplicate", key: "Shift+D", run: duplicateSel }, { label: "Delete", key: "X", run: deleteSel }, { label: "Frame selected", key: "F", run: focusSel }]),
-    menu("Add", addItems),
-    h("button", { id: "b-undo", class: "ib", title: "Undo (Ctrl+Z)", "aria-label": "Undo", onclick: undo }, "↶"), h("button", { id: "b-redo", class: "ib", title: "Redo (Ctrl+Y)", "aria-label": "Redo", onclick: redo }, "↷"),
-    h("span", { class: "grow" }), nameIn, h("span", { id: "savestate", class: "muted" }, ""),
-    movie ? h("button", { class: "btn primary", id: "b-render", onclick: () => renderDialog("video") }, "Render movie") : h("button", { class: "btn primary", id: "b-play", onclick: togglePlay }, "▶ Play"));
+    menu("Add", addItems), menu("View", viewItems), menu("Help", helpItems),
+    h("span", { class: "grow" }), nameIn, h("span", { id: "savestate", class: "muted" }, ""));
+  const tsep = () => h("span", { class: "tsep" });
+  tbr.append(
+    h("button", { class: "tbtn", id: "b-save", title: "Save to your computer (Ctrl+S)", html: icon(ICO.save, 19) + "<span>Save</span>", onclick: saveFile }), tsep(),
+    h("button", { id: "b-undo", class: "tbtn", title: "Undo (Ctrl+Z)", "aria-label": "Undo", html: icon('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>', 19) + "<span>Undo</span>", onclick: undo }),
+    h("button", { id: "b-redo", class: "tbtn", title: "Redo (Ctrl+Y)", "aria-label": "Redo", html: icon('<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>', 19) + "<span>Redo</span>", onclick: redo }), tsep(),
+    menu("", addItems, { cls: "tmenu", title: "Add shapes, lights, characters, terrain and more", html: icon(ICO.plus, 19) + "<span>Add <i class=\"caret\">▼</i></span>" }),
+    h("span", { class: "kindbadge " + p.kind }, movie ? "Movie" : "Game"),
+    h("span", { class: "grow" }),
+    movie ? h("button", { class: "playbtn render", id: "b-render", title: "Render your movie to a video file", onclick: () => renderDialog("video"), html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg>Render movie' })
+      : h("button", { class: "playbtn", id: "b-play", title: "Try your game", onclick: togglePlay, html: '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>Play' }),
+    h("span", { class: "grow" }),
+    h("button", { class: "tbtn", title: "Take the quick tour", html: icon(ICO.help, 19) + "<span>Tour</span>", onclick: () => startTour(true) }));
+  top.append(mb, tbr);
   updUndoBtns();
   // left tools
   const tools = $("#tools"); tools.innerHTML = "";
@@ -261,6 +393,7 @@ function buildChrome() {
   // right side
   buildSide(); buildBottom();
   if (!$("#ptinfo")) $("#view").append(h("div", { id: "ptinfo", class: "ptinfo", hidden: true }));
+  buildOverlay(); buildStatus();
   $("#hint").innerHTML = "Drag: look around &middot; Right-drag or Shift-drag: slide &middot; Wheel: zoom &middot; Click: select &middot; G / R / S: move, rotate, scale";
 }
 function confirmLeave() { return true; }
@@ -268,21 +401,25 @@ function confirmLeave() { return true; }
 // ---- right side: outliner + inspector
 function buildSide() {
   const side = $("#side"); side.innerHTML = "";
-  side.append(h("div", { class: "pane" }, h("div", { class: "ph" }, "Scene"), h("div", { id: "outliner", class: "outliner", role: "listbox", "aria-label": "Objects in the scene" })),
+  const search = h("div", { class: "osearch", html: icon(ICO.search, 14) }, h("input", { type: "text", placeholder: "Search objects…", "aria-label": "Search objects", oninput: e => { S.filter = e.target.value.trim().toLowerCase(); refreshLists(); } }));
+  side.append(h("div", { class: "pane" }, h("div", { class: "ph" }, "Outliner", h("span", { class: "cnt", id: "o-count" }, "")), search, h("div", { class: "ohead" }, h("span", {}, "Label"), h("span", {}, "Type")), h("div", { id: "outliner", class: "outliner", role: "listbox", "aria-label": "Objects in the scene" })),
     h("div", { class: "pane grow" }, h("div", { class: "tabs", id: "tabs", role: "tablist" }), h("div", { id: "inspector", class: "inspector" })));
   refreshLists(); refreshInspector();
 }
 const ICON = { cube: "■", sphere: "●", plane: "▬", cylinder: "▮", cone: "▲", torus: "◎", light: "☀", camera: "▣", model: "◆" };
 function refreshLists() {
   const ol = $("#outliner"); if (!ol) return; ol.innerHTML = "";
+  const flt = S.filter || "", TYPE = { cube: "Cube", sphere: "Sphere", plane: "Plane", cylinder: "Cylinder", cone: "Cone", torus: "Torus", light: "Light", camera: "Camera", model: "Model", terrain: "Terrain", scatter: "Scatter" };
   S.project.objects.forEach(o => {
+    if (flt && o.name.toLowerCase().indexOf(flt) < 0 && (TYPE[o.type] || "").toLowerCase().indexOf(flt) < 0) return;
     const row = h("div", { class: "orow" + (o.id === S.sel ? " on" : ""), role: "option", "aria-selected": String(o.id === S.sel), tabindex: 0, onclick: () => select(o.id), onkeydown: e => { if (e.key === "Enter") select(o.id); }, ondblclick: () => rename(o) },
-      h("span", { class: "oi" }, ICON[o.type] || "■"), h("span", { class: "on" }, o.name),
-      S.project.kind === "game" && o.behaviour && o.behaviour.kind !== "none" ? h("span", { class: "bh" }, o.behaviour.kind) : null,
+      h("span", { class: "oi" }, ICON[o.type] || "■"), h("span", { class: "on" }, o.name), S.project.kind === "game" && o.behaviour && o.behaviour.kind !== "none" ? h("span", { class: "bh" }, o.behaviour.kind) : null,
+      h("span", { class: "otype" }, TYPE[o.type] || o.type),
       h("button", { class: "eye", title: o.visible ? "Hide" : "Show", "aria-label": (o.visible ? "Hide " : "Show ") + o.name, onclick: e => { e.stopPropagation(); o.visible = !o.visible; changed("vis"); } }, o.visible ? "👁" : "·"));
     ol.append(row);
   });
-  if (!S.project.objects.length) ol.append(h("p", { class: "muted pad" }, "Empty. Use Add in the top bar."));
+  if (!S.project.objects.length) ol.append(h("p", { class: "muted pad" }, "Empty. Press Add in the toolbar."));
+  const oc = $("#o-count"); if (oc) oc.textContent = S.project.objects.length; updCount();
 }
 function rename(o) {
   const inp = h("input", { type: "text", value: o.name, maxlength: 40, "aria-label": "Object name" });
@@ -311,7 +448,8 @@ function refreshValues() { S.updaters.forEach(f => f()); }
 function refreshAll() { refreshLists(); refreshInspector(); refreshTimeline(); updPlayBtn(); S.stage && S.stage.invalidate(); }
 
 // small form controls; every control registers an updater so values follow the scene
-function sect(title, ...kids) { return h("section", { class: "sect" }, h("h3", {}, title), ...kids); }
+const CLOSED = new Set();
+function sect(title, ...kids) { return h("section", { class: "sect" + (CLOSED.has(title) ? " closed" : "") }, h("h3", { role: "button", tabindex: 0, title: "Click to fold or unfold", onclick: e => { const sc = e.currentTarget.parentNode; sc.classList.toggle("closed"); if (sc.classList.contains("closed")) CLOSED.add(title); else CLOSED.delete(title); }, onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } } }, title), ...kids); }
 function numField(label, get, set, o) {
   o = o || {}; const inp = h("input", { type: "number", step: o.step || 0.1, min: o.min, max: o.max, "aria-label": label });
   const sync = () => { if (document.activeElement !== inp) inp.value = r3(get()); }; sync(); S.updaters.push(sync);
@@ -353,7 +491,7 @@ function panelObject(ins) {
 }
 function panelObjectBase(ins) {
   const o = obj();
-  if (!o) { ins.append(h("p", { class: "muted pad" }, "Click an object in the scene or in the list to edit it.")); return; }
+  if (!o) { ins.append(h("div", { class: "empty-ins", html: icon(ICO.cube, 46) }, h("b", {}, "Nothing selected"), h("span", {}, "Click something in the 3D view or in the Outliner to change its position, colour and more. Or press Add to make something new."))); return; }
   ins.append(sect("Object", h("label", { class: "f" }, h("span", {}, "Name"), h("input", { type: "text", value: o.name, maxlength: 40, onchange: e => { o.name = e.target.value.trim() || o.name; commit("name"); refreshLists(); } })), checkField("Visible", () => o.visible, v => { o.visible = v; changed("vis"); })));
   ins.append(sect("Transform", vec3("Position", "position", o, 0.1), vec3("Rotation", "rotation", o, 5), o.type === "light" || o.type === "camera" ? null : vec3("Scale", "scale", o, 0.1)));
   if (o.type === "light") {
@@ -602,7 +740,7 @@ function cinematicSection() {
 }
 
 // ---------------------------------------------------------------- game: play
-function updPlayBtn() { const b = $("#b-play"); if (b) { b.textContent = S.playing ? "■ Stop" : "▶ Play"; b.classList.toggle("stop", S.playing); } }
+function updPlayBtn() { const b = $("#b-play"); if (b) { b.innerHTML = S.playing ? '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>Stop' : '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>Play'; b.classList.toggle("stop", S.playing); } }
 function togglePlay() {
   if (S.project.kind !== "game") return;
   const st = S.stage;
@@ -911,14 +1049,18 @@ function loop() {
   requestAnimationFrame(loop);
 }
 function boot() {
-  $("#b-new").onclick = newProjectDialog; $("#b-open").onclick = openFileDialog;
+  $("#b-new").onclick = () => gatePane("new"); $("#b-new2").onclick = () => gatePane("new"); $("#b-open").onclick = openFileDialog;
+  $$(".g-nav[data-pane]").forEach(b => b.onclick = () => gatePane(b.dataset.pane));
+  $$(".np-cats .kind").forEach(b => b.onclick = () => { NP.kind = b.classList.contains("movie") ? "movie" : "game"; $("#np-name").value = ""; buildNewPane(); });
+  $("#np-create").onclick = createFromGate; $("#np-cancel").onclick = () => gatePane("recent");
+  $("#np-name").onkeydown = e => { if (e.key === "Enter") createFromGate(); };
   setupViewportInput(); requestAnimationFrame(loop);
   DB.open().then(() => { renderRecent(); });
   // the desktop download buttons
   const ua = (navigator.userAgent || "") + " " + (navigator.platform || "");
   const os = /Win/i.test(ua) ? "windows" : /Mac/i.test(ua) && !/iPhone|iPad/i.test(ua) ? "mac" : /Linux|X11/i.test(ua) && !/Android/i.test(ua) ? "linux" : "";
   $$(".dl [data-os]").forEach(a => { if (a.dataset.os === os) a.classList.add("you"); });
-  if (desktop) { document.body.classList.add("desktop"); $$(".dl").forEach(x => x.remove()); }
+  if (desktop) { document.body.classList.add("desktop"); $$(".dl").forEach(x => x.remove()); $("#g-app-nav").remove(); const gb = $("#g-brand"); gb.href = "#"; gb.onclick = e => e.preventDefault(); }
   const q = new URLSearchParams(location.search); if (q.get("new")) { /* used by tests */ }
   window.__studioReady = true;
 }

@@ -7,6 +7,12 @@ It is a Blender-style editor with two workspaces. You always start the same way:
 2. **Choose Game or Movie.** The two workspaces are different.
 3. Build, then play, render or export.
 
+## The interface (web and desktop)
+Laid out like Unreal Engine 5 and Blender, made for beginners:
+- **Start screen (project browser):** Home with recent projects (with pictures), *New project* with Game / Movie, template tiles, a preview and a "what you get" list, *Open a project file*, and *Get the desktop app*.
+- **Editor:** menu bar (File, Edit, Add, View, Help) and a toolbar (Save, Undo, Redo, Add, and a big green **Play** or blue **Render movie** button in the middle). A slim labelled tool column (Move, Rotate, Scale, Snap, World/Local, view buttons). Viewport pills **Perspective / Lit / Show** (camera views, Standard or Ultra look, grid and helpers). **Outliner** with search and a Type column; **Details** with foldable sections. The bottom panel is the timeline (movie) or the code (game). A status bar shows the object count and quality.
+- **Quick tour:** Help > Quick tour (or the Tour button) walks through the screen in six steps; it also shows once the first time.
+
 ## Common to both
 - Shapes (cube, sphere, plane, cylinder, cone, torus), lights (sun, point, spot), cameras, and imported models (`.glb`, `.obj`).
 - Move / Rotate / Scale gizmos (G, R, S), snapping, undo and redo, duplicate (Shift+D), delete (X), frame (F), front / right / top views.

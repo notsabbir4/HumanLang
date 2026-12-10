@@ -53,7 +53,7 @@
   function newProject(name, kind, template) {
     var p = {
       format: "hl-studio", version: VERSION, name: name || "Untitled", kind: kind === "movie" ? "movie" : "game",
-      created: new Date().toISOString(), settings: defaultSettings(kind), objects: [], assets: {}, anim: emptyAnim()
+      created: new Date().toISOString(), template: template || "empty", settings: defaultSettings(kind), objects: [], assets: {}, anim: emptyAnim()
     };
     var tpl = TEMPLATES[(kind === "movie" ? "movie:" : "game:") + (template || "empty")];
     if (tpl) tpl(p);
