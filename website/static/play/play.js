@@ -68,7 +68,7 @@ function newProjectDialog() {
   let kind = "game";
   const name = h("input", { type: "text", value: "My first game", maxlength: 60, "aria-label": "Project name" });
   const tpl = h("select", { "aria-label": "Starting point" });
-  const fillTpl = () => { tpl.innerHTML = ""; (kind === "movie" ? [["empty", "Empty set (floor, sun, camera)"], ["showcase", "Animated showcase (cube, ball, ring)"]] : [["empty", "Empty level (ground, sun, player)"], ["coins", "Coin run (platforms, coins, a spinning hazard)"]]).forEach(o => tpl.append(h("option", { value: o[0] }, o[1]))); };
+  const fillTpl = () => { tpl.innerHTML = ""; (kind === "movie" ? [["empty", "Empty set (floor, sun, camera)"], ["showcase", "Animated showcase (cube, ball, ring)"], ["world", "Open world (terrain, forest, walking character)"], ["physics", "Physics (falling crates and balls, baked to video)"]] : [["empty", "Empty level (ground, sun, player)"], ["coins", "Coin run (platforms, coins, a spinning hazard)"], ["world", "Open world (terrain, forest, character)"], ["physics", "Physics toys (crates, balls, ramps)"]]).forEach(o => tpl.append(h("option", { value: o[0] }, o[1]))); };
   const cards = h("div", { class: "kinds" });
   const mk = (k, title, text) => { const b = h("button", { class: "kind " + k + (kind === k ? " on" : ""), type: "button", onclick: () => { kind = k; $$(".kind", cards).forEach(x => x.classList.toggle("on", x.classList.contains(k))); fillTpl(); if (/^My first (game|movie)$/.test(name.value)) name.value = "My first " + k; } }, h("b", {}, title), h("span", {}, text)); return b; };
   cards.append(mk("game", "Game", "Walk around, jump, collect things, avoid hazards. Play it right here and export it."), mk("movie", "Movie", "Place a camera, animate objects on a timeline and render a video."));
@@ -97,7 +97,7 @@ function openProject(p, fresh) {
   document.body.dataset.screen = "editor"; document.body.dataset.kind = p.kind;
   $("#gate").hidden = true; $("#app").hidden = false;
   $("#app").dataset.kind = p.kind;
-  const stage = S.stage = new Stage($("#stage"), p);
+  const stage = S.stage = new Stage($("#stage"), p); stage.canLive = CINE;
   S.orbit = new OrbitControls(stage.editCam, stage.renderer.domElement);
   S.orbit.enableDamping = true; S.orbit.dampingFactor = 0.12; S.orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
   S.orbit.target.set(0, 0.8, 0); S.orbit.maxPolarAngle = Math.PI * 0.499; S.orbit.addEventListener("change", () => { stage.invalidate(); if (stage.ptActive) stage.ptCameraMoved(); });
@@ -222,7 +222,11 @@ function buildChrome() {
   const addItems = [{ head: "Shapes" }, ...["cube", "sphere", "plane", "cylinder", "cone", "torus"].map(t => ({ label: t[0].toUpperCase() + t.slice(1), run: () => addObject(t) })), "-", { head: "Lights and cameras" },
     { label: "Sun light", run: () => addObject("light", { name: "Sun", light: { kind: "sun", color: "#fff4e0", intensity: 3, distance: 0, angle: 45 }, position: [8, 14, 6] }) },
     { label: "Point light", run: () => addObject("light") }, { label: "Spot light", run: () => addObject("light", { name: "Spot", light: { kind: "spot", color: "#ffffff", intensity: 120, distance: 0, angle: 35 }, position: [0, 8, 0] }) },
-    { label: "Camera", run: () => addObject("camera") }, "-", { label: "Import 3D model (.glb, .obj)…", run: importModel }];
+    { label: "Camera", run: () => addObject("camera") }, "-", { head: "Worlds and characters" },
+    { label: "Terrain (hills, any size)", run: () => { const o = addObject("terrain", { position: [0, 0, 0] }); S.tab = "terrain"; refreshInspector(); } },
+    { label: "Forest, rocks, grass (scatter)", run: () => { const o = addObject("scatter", { position: [0, 0, 0] }); S.tab = "scatter"; refreshInspector(); } },
+    { label: "Character (rigged, with animations)", run: () => { const o = addObject("model", { name: "Character", asset: "builtin:mannequin", position: [S.orbit.target.x, 0, S.orbit.target.z] }); o.anim.clip = "Idle"; S.stage.sync(); changed("anim"); } },
+    "-", { label: "Import 3D model (.glb, .obj)…", run: importModel }, { label: "Import sound (.wav, .mp3, .ogg)…", run: () => importSound() }];
   top.append(
     h("a", { class: "brand", href: desktop ? "#" : "index.html", title: desktop ? "HumanLang Play" : "Back to the HumanLang website", onclick: desktop ? e => e.preventDefault() : null }, h("img", { class: "logo", src: new URL("./play-icon.png", import.meta.url).href, alt: "", width: 26, height: 26 }), h("span", { class: "bt" }, "Play")),
     h("span", { class: "kindbadge " + p.kind }, movie ? "Movie" : "Game"),
@@ -289,6 +293,9 @@ function tabsFor() {
   const o = obj(), movie = S.project.kind === "movie", t = [["object", "Object"]];
   if (o && o.material) t.push(["material", "Material"]);
   if (!movie && o && o.type !== "light" && o.type !== "camera") t.push(["game", "Behaviour"]);
+  if (o && o.type === "model") t.push(["rig", "Rig"]);
+  if (o && o.type === "terrain") t.push(["terrain", "Terrain"]);
+  if (o && o.type === "scatter") t.push(["scatter", "Scatter"]);
   if (movie && o) t.push(["keys", "Keys"]);
   t.push(["world", "World"], ["project", movie ? "Movie" : "Game"]);
   return t;
@@ -298,7 +305,7 @@ function refreshInspector() {
   const list = tabsFor(); if (!list.some(x => x[0] === S.tab)) S.tab = list[0][0];
   tabs.innerHTML = ""; list.forEach(([k, l]) => tabs.append(h("button", { role: "tab", class: k === S.tab ? "on" : "", "aria-selected": String(k === S.tab), onclick: () => { S.tab = k; refreshInspector(); } }, l)));
   ins.innerHTML = ""; S.updaters = [];
-  ({ object: panelObject, material: panelMaterial, game: panelBehaviour, keys: panelKeys, world: panelWorld, project: panelProject }[S.tab])(ins);
+  ({ object: panelObject, material: panelMaterial, game: panelBehaviour, keys: panelKeys, world: panelWorld, project: panelProject, rig: panelRig, terrain: panelTerrain, scatter: panelScatter }[S.tab])(ins);
 }
 function refreshValues() { S.updaters.forEach(f => f()); }
 function refreshAll() { refreshLists(); refreshInspector(); refreshTimeline(); updPlayBtn(); S.stage && S.stage.invalidate(); }
@@ -339,6 +346,12 @@ function vec3(label, prop, o, step) {
 function setField(prop, vals) { const f = fieldInputs[prop]; if (!f) return; f.forEach((inp, i) => { if (inp && inp.isConnected) inp.value = r3(vals[i]); }); }
 
 function panelObject(ins) {
+  panelObjectBase(ins); const o = obj(); if (!o) return;
+  if (o.type !== "light" && o.type !== "camera") ins.append(physicsSection(o));
+  if (o.type !== "camera") ins.append(soundSection(o));
+  if (o.type !== "light" && o.type !== "camera" && o.type !== "terrain" && o.type !== "scatter" && S.stage.groundAt(0, 0) != null) ins.append(sect("Ground", h("button", { class: "btn", onclick: () => { const g = S.stage.groundAt(o.position[0], o.position[2]); if (g == null) { toast("There is no ground under this object."); return; } const bb = new THREE.Box3().setFromObject(S.stage.nodes.get(o.id)); const low = o.position[1] - bb.min.y; o.position[1] = r3(g + low); changed("ground"); } }, "Put on the ground")));
+}
+function panelObjectBase(ins) {
   const o = obj();
   if (!o) { ins.append(h("p", { class: "muted pad" }, "Click an object in the scene or in the list to edit it.")); return; }
   ins.append(sect("Object", h("label", { class: "f" }, h("span", {}, "Name"), h("input", { type: "text", value: o.name, maxlength: 40, onchange: e => { o.name = e.target.value.trim() || o.name; commit("name"); refreshLists(); } })), checkField("Visible", () => o.visible, v => { o.visible = v; changed("vis"); })));
@@ -380,6 +393,98 @@ function panelBehaviour(ins) {
     b.kind === "bounce" ? numField("Speed", () => b.speed, v => { b.speed = v; commit("beh"); }, { step: 10 }) : null,
     h("p", { class: "muted" }, { player: "Move with W A S D or the arrow keys, jump with Space. Only one object can be the player.", solid: "The player stands on it and cannot walk through it. Use it for ground, walls and platforms.", pickup: "Disappears when touched and adds to the score. Collect them all to win (if there is no Goal).", goal: "Touching it wins the game.", hazard: "Touching it sends the player back to the start.", spinner: "Turns around all the time. Touching it sends the player back to the start.", spin: "Turns around. Does no harm.", bounce: "Floats up and down. Does no harm.", none: "A decoration. Nothing happens when you touch it." }[b.kind])));
 }
+
+// ---- physics, sound, rig, terrain and scatter panels --------------------------------------------------------------------------------------
+function physicsSection(o) {
+  const ph = o.physics, ch = () => commit("phys");
+  return sect("Physics", selField("Body", [["none", "None (not part of the physics)"], ["fixed", "Fixed (floor, wall)"], ["dynamic", "Dynamic (falls, rolls, can be pushed)"], ["kinematic", "Moves only by animation"]], () => ph.body, v => { ph.body = v; ch(); refreshInspector(); }),
+    ph.body !== "none" ? selField("Shape", [["auto", "Fits the object"], ["box", "Box"], ["sphere", "Ball"], ["cylinder", "Cylinder"], ["capsule", "Capsule"], ["cone", "Cone"], ["hull", "Wrap the mesh (convex)"]], () => ph.shape, v => { ph.shape = v; ch(); }) : null,
+    ph.body === "dynamic" ? numField("Mass (0 = by size)", () => ph.mass, v => { ph.mass = Math.max(0, v); ch(); }, { step: 0.5, min: 0 }) : null,
+    ph.body !== "none" ? rangeField("Friction", () => ph.friction, v => { ph.friction = v; ch(); }, 0, 2, 0.05) : null,
+    ph.body !== "none" ? rangeField("Bounciness", () => ph.bounce, v => { ph.bounce = v; ch(); }, 0, 1, 0.05) : null,
+    S.project.kind === "movie" && ph.body === "dynamic" ? h("p", { class: "muted" }, "In a movie, press Physics on the timeline to turn the simulation into keyframes.") : null,
+    S.project.kind === "game" && ph.body === "none" && o.behaviour.kind === "solid" ? h("p", { class: "muted" }, "Solids are fixed automatically.") : null);
+}
+function soundSection(o) {
+  const sd = o.sound, ch = () => commit("snd");
+  return sect("Sound from this object", selField("Sound", soundOptions(true), () => sd.clip, v => { sd.clip = v; ch(); refreshInspector(); }),
+    sd.clip ? checkField("Repeat", () => sd.loop, v => { sd.loop = v; ch(); }) : null, sd.clip ? rangeField("Volume", () => sd.volume, v => { sd.volume = v; ch(); }, 0, 2, 0.05) : null,
+    sd.clip ? rangeField("Hearing distance", () => sd.range, v => { sd.range = v; ch(); }, 3, 100, 1) : null,
+    sd.clip ? h("button", { class: "btn", onclick: () => previewSound(sd.clip, sd.volume) }, "▶ Listen") : null,
+    sd.clip ? h("p", { class: "muted" }, "It comes from where the object is: louder when you are close, from the left or right.") : null);
+}
+function soundOptions(none) {
+  const o = []; if (none) o.push(["", "None"]); else o.push(["", "None"]);
+  Object.keys(C.SOUNDS).forEach(k => o.push(["builtin:" + k, C.SOUNDS[k]]));
+  Object.keys(S.project.assets).forEach(k => { if (S.project.assets[k].kind === "audio") o.push([k, "File: " + S.project.assets[k].name]); });
+  return o;
+}
+async function previewSound(key, vol) { try { const { Sound } = await import("./audio.js"); if (S.pv) S.pv.stop(); S.pv = new Sound(S.project); await S.pv.play(key, { volume: vol == null ? 1 : vol }); } catch (e) { toast("Could not play the sound."); } }
+function importSound(after) {
+  pickFile(".wav,.mp3,.ogg,.m4a,.flac,audio/*", async f => {
+    if (f.size > 25 * 1024 * 1024) { toast("That sound file is over 25 MB.", 5000); return; }
+    const key = "snd" + C.uid(); S.project.assets[key] = { name: f.name, kind: "audio", data: await readDataURL(f) };
+    commit("snd"); toast("Sound added: " + f.name + ". Choose it from any Sound list.", 4000); refreshInspector(); if (after) after(key);
+  });
+}
+function panelRig(ins) {
+  const o = obj(); if (!o || o.type !== "model") return; const st = S.stage, clips = st.clipNames(o.id), a = o.anim, bones = st.bonesOf(o.id), movie = S.project.kind === "movie";
+  if (!st.nodes.get(o.id) || !st.nodes.get(o.id).userData.rig) { ins.append(h("p", { class: "muted pad" }, "Loading the model…")); st.onRig = id => { if (id === o.id) refreshInspector(); }; return; }
+  const clipOpts = [["", "None"]].concat(clips.map(c => [c, c]));
+  ins.append(sect("Animation clips (" + clips.length + ")", clips.length ? null : h("p", { class: "muted" }, "This model has no animation clips. You can still pose its bones below."),
+    clips.length ? selField(movie ? "Plays from the start" : "Plays all the time", clipOpts, () => a.clip, v => { a.clip = v; S.stage.sync(); if (movie) applyTime(true); commit("anim"); }) : null,
+    clips.length ? rangeField("Speed", () => a.speed, v => { a.speed = v; S.stage.sync(); commit("anim"); }, 0.1, 3, 0.05) : null,
+    clips.length ? checkField("Repeat", () => a.loop, v => { a.loop = v; S.stage.sync(); commit("anim"); }) : null,
+    clips.length ? checkField("Preview in the editor", () => S.stage.previewAnim !== false, v => { S.stage.previewAnim = v; S.stage.sync(); }) : null));
+  if (!movie && clips.length) ins.append(sect("When this is the Player", h("p", { class: "muted" }, "Pick the clip for each thing the player does. They blend smoothly."),
+    ...[["idle", "Standing"], ["walk", "Walking"], ["run", "Running (hold Shift)"], ["jump", "Jumping up"], ["fall", "Falling"]].map(([k, l]) => selField(l, clipOpts, () => a[k], v => { a[k] = v; commit("anim"); }))));
+  if (movie && clips.length) {
+    const mine = S.project.anim.clips.filter(c => c.id === o.id).sort((x, y) => x.t - y.t);
+    ins.append(sect("Clips on the timeline", h("p", { class: "muted" }, "At each time a new clip starts. Move the playhead, pick a clip, press Add."),
+      (() => { const sel = selField("Clip", clipOpts.slice(1), () => S.addClip || clips[0], v => { S.addClip = v; }); return sel; })(),
+      h("button", { class: "btn primary", onclick: () => { const c = S.addClip || clips[0]; S.project.anim.clips = S.project.anim.clips.filter(x => !(x.id === o.id && Math.abs(x.t - S.time) < 1e-3)); S.project.anim.clips.push({ id: o.id, t: r3(S.time), clip: c, speed: 1, loop: !/wave|jump/i.test(c) }); commit("clip"); applyTime(true); refreshInspector(); refreshTimeline(); } }, "Add at " + S.time.toFixed(2) + " s"),
+      ...mine.map(c => h("div", { class: "krow" }, h("button", { class: "link", onclick: () => setTime(c.t) }, c.t.toFixed(2) + " s"), h("span", {}, c.clip + (c.loop ? " (repeats)" : "")), h("button", { class: "ib", "aria-label": "Remove clip", onclick: () => { S.project.anim.clips = S.project.anim.clips.filter(x => x !== c); commit("clip"); applyTime(true); refreshInspector(); } }, "×")))));
+  }
+  // bones
+  const sk = S.skelHelpers = S.skelHelpers || {};
+  ins.append(sect("Skeleton (" + bones.length + " bones)", checkField("Show the bones", () => !!sk[o.id], v => { const g = st.nodes.get(o.id); if (v) { const hlp = new THREE.SkeletonHelper(g.userData.holder); hlp.userData.helper = true; hlp.material.linewidth = 2; sk[o.id] = hlp; st.scene.add(hlp); } else if (sk[o.id]) { st.scene.remove(sk[o.id]); sk[o.id] = null; } st.invalidate(); }),
+    bones.length ? selField("Bone to pose", [["", "Choose a bone…"]].concat(bones.map(b => [b.name, b.name])), () => S.bone || "", v => { S.bone = v; refreshInspector(); attachBone(o); }) : h("p", { class: "muted" }, "This model has no skeleton.")));
+  if (S.bone && bones.some(b => b.name === S.bone)) {
+    const pose = o.pose = o.pose || {}, cur = () => pose[S.bone] || [0, 0, 0], tr = S.project.anim.tracks[o.id] || {}, keyed = movie && tr["bone:" + S.bone];
+    const setP = (i, v) => { const n = cur().slice(); n[i] = v; applyBone(o, S.bone, n); };
+    ins.append(sect("Pose: " + S.bone, ...["x", "y", "z"].map((ax, i) => rangeField("Turn " + ax.toUpperCase(), () => cur()[i], v => setP(i, v), -180, 180, 1)),
+      h("div", { class: "row" }, h("button", { class: "btn", onclick: () => { delete pose[S.bone]; S.stage.sync(); commit("pose"); refreshInspector(); } }, "Reset bone"),
+        movie ? h("button", { class: "btn primary", onclick: () => { const A = S.project.anim; if (!A.tracks[o.id] || !A.tracks[o.id]["bone:" + S.bone]) C.setKey(A, o.id, "bone:" + S.bone, 0, [0, 0, 0]); C.setKey(A, o.id, "bone:" + S.bone, S.time, cur().map(r3)); commit("key"); refreshTimeline(); toast("Bone key saved", 1200); } }, "◆ Key this bone") : null),
+      movie ? h("p", { class: "muted" }, keyed ? "This bone is keyframed. Move the playhead, turn it, press Key." : "Turn the bone, then press Key to animate it over time.") : h("p", { class: "muted" }, "The pose is added on top of the clip. Rotation is in degrees.")));
+  }
+}
+function applyBone(o, name, v) {
+  if (S.project.kind === "movie" && S.project.anim.tracks[o.id] && S.project.anim.tracks[o.id]["bone:" + name]) { if (S.autokey) C.setKey(S.project.anim, o.id, "bone:" + name, S.time, v.map(r3)); }
+  else (o.pose = o.pose || {})[name] = v.map(r3);
+  if (S.project.kind === "movie") S.stage.applyPose(S.time); else S.stage.sync(); commit("pose");
+}
+function attachBone(o) { /* the sliders pose bones; the gizmo stays on the object */ }
+function panelTerrain(ins) {
+  const o = obj(); if (!o || o.type !== "terrain") return; const t = o.terrain, ch = () => { S.stage.sync(); commit("terrain"); };
+  ins.append(sect("Land", h("div", { class: "chips" }, [["Rolling hills", { height: 16, scale: 0.012, octaves: 5 }], ["Mountains", { height: 60, scale: 0.007, octaves: 6 }], ["Gentle plains", { height: 5, scale: 0.01, octaves: 4 }], ["Rugged", { height: 28, scale: 0.02, octaves: 7 }]].map(([n, v]) => h("button", { class: "chip", onclick: () => { Object.assign(t, v); ch(); refreshValues(); } }, n))),
+    numField("Size (metres across)", () => t.size, v => { t.size = clamp(v, 40, 4000); ch(); }, { step: 20, min: 40, max: 4000 }),
+    rangeField("Height", () => t.height, v => { t.height = v; ch(); }, 1, 120, 1), rangeField("Hill size (small = big hills)", () => t.scale * 1000, v => { t.scale = v / 1000; ch(); }, 2, 40, 0.5),
+    rangeField("Detail", () => t.octaves, v => { t.octaves = v; ch(); }, 1, 8, 1), numField("Seed (a different land)", () => t.seed, v => { t.seed = Math.round(v); ch(); }, { step: 1 }),
+    rangeField("Flat area in the middle", () => t.flat, v => { t.flat = v; ch(); }, 0, 80, 1),
+    h("p", { class: "muted" }, "Big lands are cut into pieces that become simpler with distance, so even 4 km stays smooth. Colours follow height and slope; the Material tab tints them. Heavy lands need a strong graphics card.")));
+}
+function panelScatter(ins) {
+  const o = obj(); if (!o || o.type !== "scatter") return; const t = o.scatter, ch = () => { S.stage.sync(); commit("scatter"); };
+  const terr = S.project.objects.filter(x => x.type === "terrain").map(x => [x.id, x.name]);
+  ins.append(sect("What to plant", selField("Kind", [["pine", "Pine trees"], ["rock", "Rocks"], ["bush", "Bushes"], ["grass", "Grass tufts"], ["cube", "Cubes"], ["sphere", "Spheres"]], () => t.shape, v => { t.shape = v; ch(); }),
+    numField("How many", () => t.count, v => { t.count = clamp(Math.round(v), 1, 200000); ch(); }, { step: 100, min: 1, max: 200000 }), numField("Spread (radius in metres)", () => t.radius, v => { t.radius = Math.max(1, v); ch(); }, { step: 10, min: 1 }),
+    rangeField("Smallest size", () => t.scaleMin, v => { t.scaleMin = v; ch(); }, 0.1, 4, 0.05), rangeField("Biggest size", () => t.scaleMax, v => { t.scaleMax = v; ch(); }, 0.1, 6, 0.05),
+    colorField("Tint", () => t.tint, v => { t.tint = v; ch(); }), numField("Seed (a different pattern)", () => t.seed, v => { t.seed = Math.round(v); ch(); }, { step: 1 })));
+  ins.append(sect("Where", terr.length ? selField("Grow on", [["", "The first terrain"]].concat(terr), () => t.terrain, v => { t.terrain = v; ch(); }) : h("p", { class: "muted" }, "No terrain yet: these grow on flat ground at the object's height."),
+    rangeField("Steepest slope", () => t.maxSlope, v => { t.maxSlope = v; ch(); }, 0.05, 2, 0.05), numField("Keep clear around the centre", () => t.avoid, v => { t.avoid = Math.max(0, v); ch(); }, { step: 2, min: 0 }),
+    rangeField("Draw distance", () => t.distance, v => { t.distance = v; commit("scatter"); S.stage.invalidate(); }, 20, 1000, 10),
+    h("p", { class: "muted" }, "Thousands of copies are drawn together in a few steps, and groups that are far away or out of view are skipped. Their shadows are real.")));
+}
 function panelKeys(ins) {
   const o = obj(); if (!o) { ins.append(h("p", { class: "muted pad" }, "Select an object to see its keyframes.")); return; }
   const tr = S.project.anim.tracks[o.id] || {};
@@ -405,6 +510,16 @@ function panelWorld(ins) {
   ins.append(cinematicSection());
 }
 function panelProject(ins) {
+  panelProjectBase(ins); ins.append(projectSoundSection());
+}
+function projectSoundSection() {
+  const a = S.project.settings.audio, movie = S.project.kind === "movie", ev = a.events, ch = () => commit("audio");
+  const rows = movie ? [] : [["jump", "When jumping"], ["pickup", "When collecting"], ["hurt", "When hurt"], ["win", "When winning"]].map(([k, l]) => selField(l, soundOptions(true), () => ev[k] || "", v => { ev[k] = v; ch(); }));
+  return sect("Sound", selField("Background music", soundOptions(true), () => a.music, v => { a.music = v; ch(); }), rangeField("Music volume", () => a.musicVolume, v => { a.musicVolume = v; ch(); }, 0, 1, 0.05), rangeField("Master volume", () => a.master, v => { a.master = v; ch(); }, 0, 1, 0.05), ...rows,
+    h("div", { class: "row" }, h("button", { class: "btn", onclick: () => { if (a.music) previewSound(a.music, a.musicVolume); else toast("Choose some music first."); } }, "▶ Listen to the music"), h("button", { class: "btn", onclick: () => importSound() }, "Add a sound file…")),
+    h("p", { class: "muted" }, movie ? "Music and sounds are mixed into the video's soundtrack. Add sounds at the playhead with the Sound button on the timeline." : "Sounds play from the world in 3D. The built-in ones are made by the computer, no files needed."));
+}
+function panelProjectBase(ins) {
   const s = S.project.settings, movie = S.project.kind === "movie";
   if (!movie) ins.append(sect("Game", h("label", { class: "f" }, h("span", {}, "Title"), h("input", { type: "text", maxlength: 40, value: s.title, onchange: e => { s.title = e.target.value; commit("proj"); } })),
     selField("Camera", [["third", "Behind the player"], ["first", "Through the player's eyes"]], () => s.cameraMode, v => { s.cameraMode = v; commit("proj"); }),
@@ -459,7 +574,7 @@ window.addEventListener("resize", () => resize());
 // ---------------------------------------------------------------- Ultra and Cinematic (desktop app)
 function applyQuality() {
   const st = S.stage; if (!st) return;
-  try { st.setUltra(CINE && S.project.settings.quality === "ultra"); } catch (e) { toast("Ultra look is not available on this graphics card.", 5000); }
+  try { const u = CINE && S.project.settings.quality === "ultra"; st.setUltra(u); st.setGI(u && S.project.settings.gi !== false, S.project.settings.giGain || 1); } catch (e) { toast("Ultra look is not available on this graphics card.", 5000); }
 }
 async function togglePT() {
   const st = S.stage; if (!CINE) return;
@@ -475,6 +590,8 @@ function cinematicSection() {
   const ch = () => { commit("cine"); if (S.stage.ptActive) { S.stage.ptBuild(); } };
   if (!CINE) return sect("Quality", h("p", { class: "muted" }, "Ultra look and Cinematic path tracing (real bouncing light, true reflections, depth of field) are in the Play desktop app."), h("a", { class: "btn", href: "play.html#dl", onclick: e => { e.preventDefault(); showGate(); setTimeout(() => { const d = $("#dl"); d && d.scrollIntoView(); }, 50); } }, "Get the desktop app"));
   return sect("Quality", selField("Real-time look", [["standard", "Standard"], ["ultra", "Ultra (ambient occlusion, film look)"]], () => s.quality || "standard", v => { s.quality = v; applyQuality(); commit("cine"); }),
+    checkField("Live bounce light (global illumination)", () => S.project.settings.gi !== false, v => { S.project.settings.gi = v; applyQuality(); commit("cine"); }),
+    rangeField("Bounce light strength", () => S.project.settings.giGain || 1, v => { S.project.settings.giGain = v; if (S.stage.gi) S.stage.gi.gain = v; S.stage.dirty = true; commit("cine"); }, 0, 3, 0.1),
     h("p", { class: "muted" }, "Cinematic path tracing: press the Path trace button on the left to preview it, or choose it when you render."),
     selField("Samples (more = cleaner)", [["64", "64 (quick)"], ["128", "128"], ["256", "256"], ["512", "512"], ["1024", "1024 (best)"], ["2048", "2048"]], () => String(c.samples), v => { c.samples = +v; if (S.stage.ptActive) S.stage.ptTarget = c.samples; commit("cine"); }),
     rangeField("Light bounces", () => c.bounces, v => { c.bounces = v; ch(); }, 2, 12, 1),
@@ -531,6 +648,8 @@ function buildBottom() {
       h("button", { class: "btn sm", onclick: () => insertKey() }, "◆ Insert key (I)"),
       h("label", { class: "f c" }, h("input", { type: "checkbox", id: "tl-auto", checked: S.autokey, onchange: e => { S.autokey = e.target.checked; } }), h("span", {}, "Auto-key")),
       h("label", { class: "f c" }, h("input", { type: "checkbox", checked: S.loop, onchange: e => { S.loop = e.target.checked; } }), h("span", {}, "Loop")),
+      h("button", { class: "btn sm", onclick: addSoundDialog }, "♪ Sound"),
+      h("button", { class: "btn sm", title: "Simulate the objects whose Physics is Dynamic and turn the result into keyframes", onclick: bakePhysics }, "⚙ Physics"),
       h("button", { class: "btn sm", onclick: () => { const c = S.project.objects.find(o => o.type === "camera" && o.id === S.sel) || S.project.objects.find(o => o.type === "camera"); if (!c) toast("Add a camera first."); else addCut(c.id); } }, "🎬 Cut to selected camera"),
       h("span", { class: "grow" }), h("span", { class: "muted" }, "Drag along the ruler to move through time")),
       h("div", { class: "tl" }, h("div", { class: "tl-names", id: "tl-names" }), h("div", { class: "tl-area", id: "tl-area" }, h("div", { class: "tl-inner", id: "tl-inner" }))));
@@ -561,9 +680,11 @@ function refreshTimeline() {
     times.forEach((props, t) => row.append(h("span", { class: "key" + (S.selKey && S.selKey.id === o.id && Math.abs(S.selKey.t - t) < 1e-3 ? " on" : ""), style: "left:" + px(t) + "px", title: props.join(", ") + " at " + t.toFixed(2) + " s", "data-id": o.id, "data-t": t })));
     inner.append(row);
   });
-  names.append(h("div", { class: "nm cuts" }, "Camera cuts"));
+  names.append(h("div", { class: "nm cuts" }, "Camera cuts"), h("div", { class: "nm cuts" }, "Sound"));
   const cr = h("div", { class: "trow cuts" }); A.cuts.slice().sort((a, b) => a.t - b.t).forEach(c => { const co = S.project.objects.find(o => o.id === c.id); cr.append(h("span", { class: "cut", style: "left:" + px(c.t) + "px", "data-cut": c.t, title: "Cut at " + c.t.toFixed(2) + " s (click to delete)" }, co ? co.name : "?")); });
   inner.append(cr);
+  const sr = h("div", { class: "trow cuts" }); (A.audio || []).forEach((ev, k) => { sr.append(h("span", { class: "cut snd", style: "left:" + px(ev.t) + "px", "data-snd": k, title: "Sound at " + ev.t.toFixed(2) + " s (click to delete)" }, "♪ " + (ev.clip.startsWith("builtin:") ? (C.SOUNDS[ev.clip.slice(8)] || "sound") : ((S.project.assets[ev.clip] || {}).name || "sound")))); });
+  inner.append(sr);
   inner.append(h("div", { class: "playhead", id: "playhead" }));
   inner.style.minWidth = "100%"; updPlayhead();
 }
@@ -574,7 +695,8 @@ function updPlayhead() {
 function tlDown(e) {
   const area = $("#tl-area"), dur = S.project.settings.duration;
   const tAt = ev => { const r = area.getBoundingClientRect(), W = area.clientWidth - 20; return clamp(((ev.clientX - r.left + area.scrollLeft - 10) / W) * dur, 0, dur); };
-  const key = e.target.closest(".key"), cut = e.target.closest(".cut");
+  const key = e.target.closest(".key"), cut = e.target.closest(".cut:not(.snd)"), snd = e.target.closest(".snd");
+  if (snd) { S.project.anim.audio.splice(+snd.dataset.snd, 1); commit("snd"); refreshTimeline(); return; }
   if (cut) { const t = parseFloat(cut.dataset.cut); S.project.anim.cuts = S.project.anim.cuts.filter(c => Math.abs(c.t - t) > 1e-3); commit("cut"); applyTime(true); refreshTimeline(); return; }
   if (key) {
     const id = key.dataset.id, t0 = parseFloat(key.dataset.t); select(id); S.selKey = { id, t: t0, prop: null }; setTime(t0);
@@ -609,6 +731,22 @@ function stillDialog() {
       if (ok) { const blob = await new Promise(r => st.renderer.domElement.toBlob(r, "image/png")); download(safeName() + "-cinematic.png", blob); msg.textContent = "Done. Your download has started."; }
     } catch (e) { msg.textContent = "Could not render: " + (e && e.message || e); }
     st.ptStop(); st.setHelpers(!S.camView); S.tc.visible = !S.camView; resize(); running = false; } }]);
+}
+
+function addSoundDialog() {
+  const sel = h("select", { "aria-label": "Sound" }, soundOptions(false).slice(1).map(o => h("option", { value: o[0] }, o[1]))), vol = h("input", { type: "range", min: 0, max: 2, step: 0.05, value: 1, "aria-label": "Volume" }), rep = h("input", { type: "checkbox" });
+  modal("Add a sound at " + S.time.toFixed(2) + " s", h("div", { class: "form" }, h("label", {}, "Sound", sel), h("label", {}, "Volume", vol), h("label", { class: "f c" }, rep, h("span", {}, "Repeat until the end")),
+    h("button", { class: "btn", type: "button", onclick: () => previewSound(sel.value, +vol.value) }, "▶ Listen"), h("button", { class: "btn", type: "button", onclick: () => importSound(k => { closeModal(); addSoundDialog(); }) }, "Add a sound file…")), [{ label: "Cancel" }, { label: "Add", primary: true, run: () => { S.project.anim.audio.push({ t: r3(S.time), clip: sel.value, volume: +vol.value, loop: rep.checked }); commit("snd"); refreshTimeline(); } }]);
+}
+async function bakePhysics() {
+  const st = S.stage, s = S.project.settings; const dyn = S.project.objects.filter(o => o.physics && o.physics.body === "dynamic");
+  if (!dyn.length) { toast("No object has Physics set to Dynamic. Select one and set its Body in the Object tab.", 5000); return; }
+  toast("Simulating…", 4000);
+  try {
+    st.sync(); const m = await import("./physics.js"); const res = await m.bakeMovie(S.project, st.nodes, s.fps, s.duration), A = S.project.anim;
+    Object.keys(res).forEach(id => { const tr = A.tracks[id] = A.tracks[id] || {}; ["position", "rotation"].forEach(prop => { tr[prop] = res[id][prop].map(([t, v]) => ({ t: r3(t), v: v.map(r3), e: "linear" })); }); });
+    commit("bake"); applyTime(true); refreshTimeline(); toast("Done: " + Object.keys(res).length + " objects now have keyframes from the simulation.", 4500);
+  } catch (e) { toast("Physics could not run here: " + (e && e.message || e), 6000); }
 }
 // ---------------------------------------------------------------- rendering a movie
 function renderDialog(kind) {
@@ -666,8 +804,21 @@ async function renderMovie(fmt, cancelled, progress, opt) {
   }
   let out = null;
   if (!cancelled()) {
-    if (fmt === "video") { progress(n, n, "Finishing the video…"); await enc.flush(); enc.close(); const bytes = C.muxWebM(chunks, { width: w, height: hh, codec, durationMs: Math.round(n * 1000 / fps) }); out = { name: safeName() + ".webm", data: new Blob([bytes], { type: "video/webm" }) }; }
-    else { files.push({ name: "README.txt", bytes: new TextEncoder().encode("Join these pictures into a video:\nffmpeg -framerate " + fps + " -i frame%05d.png -c:v libx264 -pix_fmt yuv420p -crf 14 movie.mp4\n") }); out = { name: safeName() + "-frames.zip", data: new Blob([C.makeZip(files)], { type: "application/zip" }) }; }
+    let mix = null; try { const { mixMovieAudio } = await import("./audio.js"); progress(n, n, "Mixing the sound…"); mix = await mixMovieAudio(S.project, n / fps, 48000); } catch (e) { mix = null; }
+    if (fmt === "video") {
+      progress(n, n, "Finishing the video…"); await enc.flush(); enc.close();
+      let audio = null;
+      if (mix && typeof AudioEncoder !== "undefined" && typeof AudioData !== "undefined") {
+        try {
+          const ach = [], total = mix[0].length; let aerr = null;
+          const ae = new AudioEncoder({ output: ch => { const d = new Uint8Array(ch.byteLength); ch.copyTo(d); ach.push({ ms: Math.round(ch.timestamp / 1000), data: d }); }, error: e => { aerr = e; } });
+          ae.configure({ codec: "opus", sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 });
+          for (let i = 0; i < total; i += 960) { const m = Math.min(960, total - i), buf = new Float32Array(m * 2); buf.set(mix[0].subarray(i, i + m), 0); buf.set(mix[1].subarray(i, i + m), m); ae.encode(new AudioData({ format: "f32-planar", sampleRate: 48000, numberOfFrames: m, numberOfChannels: 2, timestamp: Math.round(i / 48000 * 1e6), data: buf })); if (ae.encodeQueueSize > 50) await new Promise(r => setTimeout(r, 2)); }
+          await ae.flush(); ae.close(); if (!aerr && ach.length) audio = { sampleRate: 48000, channels: 2, description: C.opusHead(2, 48000), chunks: ach };
+        } catch (e) { audio = null; }
+      }
+      const bytes = C.muxWebM(chunks, { width: w, height: hh, codec, durationMs: Math.round(n * 1000 / fps), audio }); out = { name: safeName() + ".webm", data: new Blob([bytes], { type: "video/webm" }) }; }
+    else { if (mix) files.push({ name: "soundtrack.wav", bytes: C.makeWav(mix[0], mix[1], 48000) }); files.push({ name: "README.txt", bytes: new TextEncoder().encode("Join these pictures " + (mix ? "and the soundtrack " : "") + "into a video:\nffmpeg -framerate " + fps + " -i frame%05d.png " + (mix ? "-i soundtrack.wav " : "") + "-c:v libx264 -pix_fmt yuv420p -crf 14 " + (mix ? "-c:a aac -b:a 192k -shortest " : "") + "movie.mp4\n") }); out = { name: safeName() + "-frames.zip", data: new Blob([C.makeZip(files)], { type: "application/zip" }) }; }
     download(out.name, out.data);
   } else if (enc) { try { enc.close(); } catch (e) { } }
   S.renderedLast = out && { name: out.name, size: out.data.size, frames: n, w, h: hh };
@@ -677,7 +828,8 @@ async function renderMovie(fmt, cancelled, progress, opt) {
 
 // ---------------------------------------------------------------- exporting a game as one web page
 const THREE_FILES = ["three.module.min.js", "addons/postprocessing/EffectComposer.js", "addons/postprocessing/RenderPass.js", "addons/postprocessing/UnrealBloomPass.js", "addons/postprocessing/OutputPass.js", "addons/postprocessing/Pass.js", "addons/postprocessing/MaskPass.js", "addons/postprocessing/ShaderPass.js",
-  "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js", "addons/postprocessing/GTAOPass.js", "addons/shaders/GTAOShader.js", "addons/shaders/PoissonDenoiseShader.js", "addons/math/SimplexNoise.js"];
+  "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js", "addons/postprocessing/GTAOPass.js", "addons/shaders/GTAOShader.js", "addons/shaders/PoissonDenoiseShader.js", "addons/math/SimplexNoise.js", "addons/utils/SkeletonUtils.js", "addons/libs/meshopt_decoder.module.js"];
+const PLAY_FILES = ["stage.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js"];
 function resolveRel(from, rel) { const parts = from.split("/").slice(0, -1); rel.split("/").forEach(p => { if (p === "..") parts.pop(); else if (p !== ".") parts.push(p); }); return parts.join("/"); }
 const specOf = f => f === "three.module.min.js" ? "three" : "three/" + f;
 async function buildGameHTML() {
@@ -688,7 +840,13 @@ async function buildGameHTML() {
     src = src.replace(/(\bfrom\s*|\bimport\s*\(?\s*)(['"])(\.{1,2}\/[^'"]+)\2/g, (m, a, q, rel) => a + q + specOf(resolveRel(f, rel)) + q);
     mods[specOf(f)] = src;
   }
-  mods["hl-stage"] = await (await fetch(new URL("./stage.js", import.meta.url).href)).text();
+  for (const f of PLAY_FILES) {
+    let src = await (await fetch(new URL("./" + f, import.meta.url).href)).text();
+    src = src.replace(/(\bfrom\s*|\bimport\s*\(?\s*)(['"])\.\/([^'"]+)\2/g, (m, a, q, rel) => a + q + "hl/" + rel + q);
+    mods["hl/" + f] = src;
+  }
+  mods["rapier"] = await (await fetch(new URL("../vendor/rapier/rapier.js", import.meta.url).href)).text();
+  mods["meshopt-simplifier"] = await (await fetch(new URL("../vendor/meshopt/meshopt_simplifier.js", import.meta.url).href)).text();
   const core = await (await fetch(new URL("./play-core.js", import.meta.url).href)).text();
   const esc = s => s.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--");
   const proj = JSON.stringify(S.project).replace(/</g, "\\u003c");
@@ -696,7 +854,7 @@ async function buildGameHTML() {
   const boot = `(function(){var mods={};document.querySelectorAll('script[data-mod]').forEach(function(s){mods[s.getAttribute('data-mod')]=URL.createObjectURL(new Blob([s.textContent.replace(/<\\\\\\/script/gi,'</script')],{type:'text/javascript'}))});
 var im=document.createElement('script');im.type='importmap';im.textContent=JSON.stringify({imports:mods});document.head.appendChild(im);
 var p=JSON.parse(document.getElementById('hl-project').textContent);
-import('hl-stage').then(function(m){var host=document.getElementById('game');var st=new m.Stage(host,p);function fit(){st.setSize(host.clientWidth,host.clientHeight,Math.min(devicePixelRatio||1,2))}fit();addEventListener('resize',fit);if(p.settings.quality==='ultra'){try{st.setUltra(true)}catch(e){}}
+import('hl/stage.js').then(function(m){var host=document.getElementById('game');var st=new m.Stage(host,p);function fit(){st.setSize(host.clientWidth,host.clientHeight,Math.min(devicePixelRatio||1,2))}fit();addEventListener('resize',fit);if(p.settings.quality==='ultra'){try{st.setUltra(true)}catch(e){}}
 st.startPlay({});document.getElementById('go').remove()}).catch(function(e){document.getElementById('go').textContent='This browser cannot run the game: '+e.message})})();`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#game{position:fixed;inset:0}#go{position:fixed;inset:0;display:grid;place-items:center;color:#fff;font:600 18px system-ui,sans-serif}</style></head>

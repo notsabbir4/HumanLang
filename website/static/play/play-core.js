@@ -17,7 +17,8 @@
       id: uid(), name: cap(type), type: type, visible: true,
       position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1],
       material: material(), castShadow: true, receiveShadow: true,
-      behaviour: { kind: "none", speed: 90, distance: 3, axis: "x", value: 1 }
+      behaviour: { kind: "none", speed: 90, distance: 3, axis: "x", value: 1 },
+      physics: { body: "none", shape: "auto", mass: 0, friction: 0.7, bounce: 0.2 }, sound: { clip: "", loop: true, volume: 1, range: 20 }, anim: { clip: "", speed: 1, loop: true, idle: "", walk: "", jump: "", fall: "" }
     };
     if (type === "light") {
       o.name = "Light"; o.light = { kind: "point", color: "#ffffff", intensity: 40, distance: 0, angle: 45 };
@@ -25,6 +26,8 @@
     }
     if (type === "camera") { o.name = "Camera"; o.camera = { fov: 45 }; o.position = [8, 5, 10]; o.material = null; o.castShadow = false; }
     if (type === "model") { o.name = "Model"; o.asset = null; }
+    if (type === "terrain") { o.name = "Terrain"; o.terrain = { size: 240, height: 16, scale: 0.012, octaves: 5, seed: 1, flat: 14 }; o.material = material({ color: "#ffffff", roughness: 0.95, metalness: 0 }); o.castShadow = true; }
+    if (type === "scatter") { o.name = "Forest"; o.scatter = { shape: "pine", count: 2500, radius: 90, seed: 3, scaleMin: 0.8, scaleMax: 1.6, terrain: "", maxSlope: 0.6, cell: 24, distance: 160, avoid: 6, tint: "#ffffff" }; o.material = null; o.castShadow = false; }
     if (over) Object.keys(over).forEach(function (k) {
       if (k === "material") o.material = material(over.material);
       else o[k] = over[k];
@@ -38,13 +41,14 @@
       background: "sky", skyColor: "#9fc5e8", sunElevation: 38, sunAzimuth: 135, exposure: 1.0, environment: 0.6,
       fog: 0.0, bloom: 0.25, shadows: true, ground: true,
       // game
+      audio: { music: "", musicVolume: 0.5, master: 1, events: { jump: "builtin:jump", pickup: "builtin:coin", hurt: "builtin:hurt", win: "builtin:win" } },
       gravity: 24, jump: 9, speed: 6, cameraMode: "third", title: "My game",
       // movie
       fps: 30, duration: 8, width: 1280, height: 720
     };
   }
 
-  function emptyAnim(settings) { return { tracks: {}, cuts: [] }; }
+  function emptyAnim(settings) { return { tracks: {}, cuts: [], audio: [], clips: [] }; }
 
   function newProject(name, kind, template) {
     var p = {
@@ -62,6 +66,24 @@
       p.objects.push(makeObject("light", { name: "Sun", light: { kind: "sun", color: "#fff4e0", intensity: 3, distance: 0, angle: 45 }, position: [8, 14, 6] }));
       p.objects.push(makeObject("cube", { name: "Player", position: [0, 0.5, 0], material: { color: "#e63946", roughness: 0.4 }, behaviour: { kind: "player" } }));
     },
+    "game:world": function (p) {
+      p.settings.title = "Open world"; p.settings.audio.music = "builtin:music_calm"; p.settings.audio.musicVolume = 0.35; p.settings.fog = 0.12; p.settings.bloom = 0.2; p.settings.sunElevation = 35;
+      p.objects.push(makeObject("terrain", { name: "Land", terrain: { size: 480, height: 26, scale: 0.008, octaves: 6, seed: 4, flat: 16 } }));
+      p.objects.push(makeObject("light", { name: "Sun", light: { kind: "sun", color: "#fff1d6", intensity: 3.2, distance: 0, angle: 45 }, position: [60, 80, 40] }));
+      p.objects.push(makeObject("model", { name: "Hero", asset: "builtin:mannequin", position: [0, 0, 6], behaviour: { kind: "player" }, anim: { clip: "", speed: 1, loop: true, idle: "Idle", walk: "Walk", run: "Run", jump: "Jump", fall: "Fall" } }));
+      p.objects.push(makeObject("scatter", { name: "Pine forest", position: [0, 0, 0], scatter: { shape: "pine", count: 5000, radius: 220, seed: 5, scaleMin: 0.9, scaleMax: 1.9, terrain: "", maxSlope: 0.55, cell: 30, distance: 210, avoid: 18, tint: "#ffffff" } }));
+      p.objects.push(makeObject("scatter", { name: "Rocks", position: [0, 0, 0], scatter: { shape: "rock", count: 900, radius: 220, seed: 9, scaleMin: 0.6, scaleMax: 2.4, terrain: "", maxSlope: 0.9, cell: 30, distance: 160, avoid: 10, tint: "#ffffff" } }));
+      p.objects.push(makeObject("scatter", { name: "Grass", position: [0, 0, 0], scatter: { shape: "grass", count: 4000, radius: 70, seed: 2, scaleMin: 0.8, scaleMax: 1.4, terrain: "", maxSlope: 0.4, cell: 20, distance: 70, avoid: 0, tint: "#ffffff" } }));
+      for (var i = 0; i < 6; i++) { var a = i / 6 * Math.PI * 2; p.objects.push(makeObject("sphere", { name: "Coin " + (i + 1), position: [Math.cos(a) * 11, 1.1, Math.sin(a) * 11], scale: [0.7, 0.7, 0.7], material: { color: "#ffd60a", metalness: 0.9, roughness: 0.25, emissive: "#6b5300", emissiveIntensity: 0.6 }, behaviour: { kind: "pickup" } })); }
+      [[4, 0.5, -3], [4.6, 1.5, -3], [4.3, 0.5, -4.1], [5.1, 0.5, -4.4]].forEach(function (q, k) { p.objects.push(makeObject("cube", { name: "Crate " + (k + 1), position: q, material: { color: "#b5833c", roughness: 0.8, metalness: 0 }, physics: { body: "dynamic", shape: "auto", mass: 4, friction: 0.8, bounce: 0.1 } })); });
+    },
+    "game:physics": function (p) {
+      TEMPLATES["game:empty"](p); p.settings.title = "Physics toys";
+      p.objects[2].type = "model"; p.objects[2].asset = "builtin:mannequin"; p.objects[2].name = "Hero"; p.objects[2].position = [0, 0, 8]; p.objects[2].material = null; p.objects[2].anim = { clip: "", speed: 1, loop: true, idle: "Idle", walk: "Walk", run: "Run", jump: "Jump", fall: "Fall" };
+      for (var r = 0; r < 4; r++) for (var c = 0; c < 4 - r; c++) p.objects.push(makeObject("cube", { name: "Crate", position: [-3 + c * 1.05 + r * 0.52, 0.5 + r * 1.0, -2], material: { color: ["#e76f51", "#f4a261", "#e9c46a", "#2a9d8f"][r], roughness: 0.6 }, physics: { body: "dynamic", mass: 2, friction: 0.7, bounce: 0.1 } }));
+      for (var b = 0; b < 4; b++) p.objects.push(makeObject("sphere", { name: "Ball", position: [3 + b * 0.3, 1 + b * 1.2, -1 - b * 0.2], material: { color: "#e63946", metalness: 0.2, roughness: 0.25 }, physics: { body: "dynamic", mass: 1, friction: 0.5, bounce: 0.75 } }));
+      p.objects.push(makeObject("cube", { name: "Ramp", position: [5, 0.7, 3], rotation: [0, 0, -22], scale: [6, 0.4, 3], material: { color: "#264653" }, behaviour: { kind: "solid" } }));
+    },
     "game:coins": function (p) {
       TEMPLATES["game:empty"](p);
       var plat = [[5, 1, -4, 4, 1], [-6, 2, -8, 4, 1], [3, 3.2, -13, 5, 1], [-3, 4.4, -18, 4, 1]];
@@ -72,6 +94,31 @@
       p.objects.push(makeObject("cube", { name: "Spinner", position: [-5, 0.6, 3], scale: [4, 0.6, 0.6], material: { color: "#e76f51" }, behaviour: { kind: "spinner", speed: 120, distance: 3, axis: "y", value: 1 } }));
       p.objects.push(makeObject("sphere", { name: "Coin 5", position: [-5, 1.2, 8], scale: [0.7, 0.7, 0.7], material: { color: "#ffd60a", metalness: 0.9, roughness: 0.25, emissive: "#6b5300", emissiveIntensity: 0.6 }, behaviour: { kind: "pickup" } }));
       p.settings.title = "Coin run";
+    },
+    "movie:world": function (p) {
+      p.settings.background = "sky"; p.settings.fog = 0.2; p.settings.bloom = 0.35; p.settings.duration = 10; p.settings.sunElevation = 14; p.settings.audio.music = "builtin:music_calm"; p.settings.audio.musicVolume = 0.4;
+      p.objects.push(makeObject("terrain", { name: "Land", terrain: { size: 480, height: 30, scale: 0.008, octaves: 6, seed: 11, flat: 20 } }));
+      p.objects.push(makeObject("light", { name: "Sun", light: { kind: "sun", color: "#ffd9a8", intensity: 3.4, distance: 0, angle: 45 }, position: [80, 36, -50] }));
+      p.objects.push(makeObject("scatter", { name: "Pine forest", position: [0, 0, 0], scatter: { shape: "pine", count: 6000, radius: 230, seed: 6, scaleMin: 1, scaleMax: 2.2, terrain: "", maxSlope: 0.55, cell: 30, distance: 260, avoid: 22, tint: "#ffffff" } }));
+      p.objects.push(makeObject("scatter", { name: "Rocks", position: [0, 0, 0], scatter: { shape: "rock", count: 800, radius: 230, seed: 8, scaleMin: 0.7, scaleMax: 2.8, terrain: "", maxSlope: 0.9, cell: 30, distance: 200, avoid: 12, tint: "#ffffff" } }));
+      var hero = makeObject("model", { name: "Hero", asset: "builtin:mannequin", position: [0, 0, 0], rotation: [0, 180, 0], anim: { clip: "Idle", speed: 1, loop: true, idle: "", walk: "", jump: "", fall: "" } });
+      var cam = makeObject("camera", { name: "Camera", position: [3, 1.4, 6], rotation: [-4, 20, 0] }); cam.camera.fov = 38;
+      p.objects.push(hero, cam);
+      p.anim.clips.push({ id: hero.id, t: 0, clip: "Wave", speed: 1, loop: false }, { id: hero.id, t: 2, clip: "Idle", speed: 1, loop: true }, { id: hero.id, t: 4, clip: "Walk", speed: 1, loop: true });
+      setKey(p.anim, hero.id, "position", 4, [0, 0, 0]); setKey(p.anim, hero.id, "position", 10, [0, 0, -9]);
+      setKey(p.anim, hero.id, "rotation", 0, [0, 180, 0]); setKey(p.anim, hero.id, "rotation", 3.5, [0, 180, 0]); setKey(p.anim, hero.id, "rotation", 4, [0, 0, 0]);
+      setKey(p.anim, cam.id, "position", 0, [3, 1.4, 6]); setKey(p.anim, cam.id, "position", 10, [-7, 2.2, -4]);
+      setKey(p.anim, cam.id, "rotation", 0, [-4, 20, 0]); setKey(p.anim, cam.id, "rotation", 10, [-6, -125, 0]);
+      p.anim.cuts.push({ t: 0, id: cam.id });
+      p.anim.audio.push({ t: 0.2, clip: "builtin:wind", volume: 0.5, loop: true }, { t: 0.1, clip: "builtin:coin", volume: 0.6 });
+    },
+    "movie:physics": function (p) {
+      TEMPLATES["movie:empty"](p); p.settings.duration = 6; p.settings.bloom = 0.3;
+      for (var r = 0; r < 5; r++) for (var c = 0; c < 5 - r; c++) p.objects.push(makeObject("cube", { name: "Block", position: [-2 + c * 1.02 + r * 0.51, 0.5 + r, -1], material: { color: ["#e63946", "#f4a261", "#e9c46a", "#2a9d8f", "#457b9d"][r], roughness: 0.35 }, physics: { body: "dynamic", mass: 2, friction: 0.7, bounce: 0.1 } }));
+      var ball = makeObject("sphere", { name: "Wrecking ball", position: [9, 2.2, -1], scale: [1.6, 1.6, 1.6], material: { color: "#222831", metalness: 0.9, roughness: 0.2 }, physics: { body: "dynamic", mass: 40, friction: 0.5, bounce: 0.2 } });
+      p.objects.push(ball);
+      var floor = p.objects[0]; floor.physics = { body: "fixed", shape: "auto", mass: 0, friction: 0.8, bounce: 0.1 };
+      p.settings.note = "Press the Physics button on the timeline: the bricks and the ball are simulated and turned into keyframes.";
     },
     "movie:empty": function (p) {
       p.objects.push(makeObject("plane", { name: "Floor", scale: [40, 1, 40], material: { color: "#d9d9de", roughness: 0.35, metalness: 0.05 } }));
@@ -314,6 +361,68 @@
   }
 
 
+
+  // ---- sound: built-in sounds made from maths (so they need no files), and a mixer for movie soundtracks ------------------------
+  var SOUNDS = { jump: "Jump", coin: "Coin", hurt: "Ouch", win: "Win jingle", click: "Click", boom: "Explosion", laser: "Laser", step: "Footstep", wind: "Wind (loops)", music_calm: "Music: calm (loops)", music_action: "Music: action (loops)" };
+  function rng(seed) { var a = seed >>> 0; return function () { a = (a + 0x6D2B79F5) >>> 0; var t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  function env(i, n, a, r) { var t = i / n; return Math.min(1, t / a) * Math.pow(Math.max(0, 1 - t), r); }
+  function synthSound(name, sr) {
+    sr = sr || 48000; var r = rng(7), out, n, i, ph, f, v;
+    function mk(sec) { n = Math.floor(sr * sec); out = new Float32Array(n); return out; }
+    if (name === "jump") { mk(0.2); ph = 0; for (i = 0; i < n; i++) { f = 260 + 520 * (i / n); ph += 2 * Math.PI * f / sr; out[i] = Math.sin(ph) * 0.45 * env(i, n, 0.02, 1.4); } }
+    else if (name === "coin") { mk(0.32); for (i = 0; i < n; i++) { var t = i / sr, fq = t < 0.08 ? 988 : 1319; out[i] = (Math.sin(2 * Math.PI * fq * t) * 0.35 + Math.sin(4 * Math.PI * fq * t) * 0.1) * env(i, n, 0.01, 2.2); } }
+    else if (name === "hurt") { mk(0.38); ph = 0; for (i = 0; i < n; i++) { f = 220 - 150 * (i / n); ph += 2 * Math.PI * f / sr; var saw = ((ph / (2 * Math.PI)) % 1) * 2 - 1; out[i] = (saw * 0.35 + (r() - 0.5) * 0.25) * env(i, n, 0.01, 1.2); } }
+    else if (name === "win") { mk(1.1); [523, 659, 784, 1047].forEach(function (fq, k) { var st = Math.floor(sr * 0.12 * k); for (var j = st; j < n; j++) { var tt = (j - st) / sr; out[j] += (Math.sin(2 * Math.PI * fq * tt) * 0.25 + Math.sin(4 * Math.PI * fq * tt) * 0.06) * Math.exp(-tt * 3.2); } }); }
+    else if (name === "click") { mk(0.05); for (i = 0; i < n; i++) out[i] = Math.sin(2 * Math.PI * 1800 * i / sr) * 0.3 * env(i, n, 0.02, 3); }
+    else if (name === "boom") { mk(0.9); var lp = 0; for (i = 0; i < n; i++) { lp += (( r() * 2 - 1) - lp) * (0.02 + 0.2 * (1 - i / n)); out[i] = lp * 1.2 * env(i, n, 0.005, 2.2) + Math.sin(2 * Math.PI * (55 - 30 * i / n) * i / sr) * 0.3 * env(i, n, 0.01, 2); } }
+    else if (name === "laser") { mk(0.25); ph = 0; for (i = 0; i < n; i++) { f = 1800 - 1500 * (i / n); ph += 2 * Math.PI * f / sr; out[i] = Math.sign(Math.sin(ph)) * 0.18 * env(i, n, 0.01, 1.5); } }
+    else if (name === "step") { mk(0.09); var l2 = 0; for (i = 0; i < n; i++) { l2 += ((r() * 2 - 1) - l2) * 0.25; out[i] = l2 * 0.6 * env(i, n, 0.03, 2.5); } }
+    else if (name === "wind") { mk(4); var a1 = 0, a2 = 0; for (i = 0; i < n; i++) { a1 += ((r() * 2 - 1) - a1) * 0.01; a2 += (a1 - a2) * 0.05; var sw = 0.6 + 0.4 * Math.sin(2 * Math.PI * i / n * 2); out[i] = a2 * 6 * sw * Math.min(1, Math.min(i, n - i) / (sr * 0.2)); } }
+    else if (name === "music_calm" || name === "music_action") {
+      var act = name === "music_action", bpm = act ? 138 : 84, beat = 60 / bpm, bars = 8, secs = bars * 4 * beat; mk(secs);
+      var chords = act ? [[57, 60, 64], [53, 57, 60], [55, 59, 62], [52, 55, 59]] : [[48, 55, 60, 64], [45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59]];
+      var midi = function (m) { return 440 * Math.pow(2, (m - 69) / 12); };
+      for (var bar = 0; bar < bars; bar++) {
+        var ch = chords[bar % 4];
+        for (var q = 0; q < 4; q++) {
+          var t0 = (bar * 4 + q) * beat;
+          // arpeggio notes, two a beat
+          for (var e = 0; e < 2; e++) {
+            var note = ch[(q * 2 + e) % ch.length] + (act ? 12 : 12 * ((q + e) % 2)), st2 = Math.floor((t0 + e * beat / 2) * sr), ln = Math.floor(sr * beat * (act ? 0.45 : 0.9));
+            for (var j = 0; j < ln && st2 + j < n; j++) { var tt2 = j / sr; out[st2 + j] += (Math.sin(2 * Math.PI * midi(note) * tt2) * 0.5 + Math.sin(4 * Math.PI * midi(note) * tt2) * 0.1) * Math.exp(-tt2 * (act ? 7 : 3.5)) * 0.13; }
+          }
+          if (q === 0 || (act && q === 2)) { var bs = Math.floor(t0 * sr), bl = Math.floor(sr * beat * 1.8); for (var k = 0; k < bl && bs + k < n; k++) out[bs + k] += Math.sin(2 * Math.PI * midi(ch[0] - 12) * k / sr) * 0.22 * Math.exp(-k / sr * 2.2); }
+          if (act) { var ks = Math.floor(t0 * sr); for (var kk = 0; kk < sr * 0.12 && ks + kk < n; kk++) out[ks + kk] += Math.sin(2 * Math.PI * (120 - 90 * kk / (sr * 0.12)) * kk / sr) * 0.3 * Math.exp(-kk / sr * 25); }
+        }
+      }
+      var fade = Math.floor(sr * 0.02); for (i = 0; i < fade; i++) { out[i] *= i / fade; out[n - 1 - i] *= i / fade; }
+    }
+    else { mk(0.1); }
+    return out;
+  }
+  /** Mix sounds into a stereo soundtrack. items: [{data: Float32Array mono, t (seconds), volume, loop, pan -1..1, until}] */
+  function mixTracks(items, sr, seconds) {
+    var n = Math.ceil(seconds * sr), L = new Float32Array(n), R = new Float32Array(n);
+    items.forEach(function (it) {
+      var d = it.data, start = Math.floor(it.t * sr), end = it.until != null ? Math.min(n, Math.floor(it.until * sr)) : n, vol = it.volume == null ? 1 : it.volume, pan = it.pan || 0;
+      var gl = vol * Math.cos((pan + 1) * Math.PI / 4), gr = vol * Math.sin((pan + 1) * Math.PI / 4);
+      for (var i = start, j = 0; i < end && i < n; i++, j++) { if (j >= d.length) { if (!it.loop) break; j = 0; } if (i < 0) continue; L[i] += d[j] * gl * 1.414; R[i] += d[j] * gr * 1.414; }
+    });
+    for (var i = 0; i < n; i++) { L[i] = Math.tanh(L[i]); R[i] = Math.tanh(R[i]); }   // soft limiter, so a busy mix never clips
+    return [L, R];
+  }
+
+  /** a .wav file (16 bit, stereo) from two arrays of samples */
+  function makeWav(L, R, sr) {
+    var n = L.length, b = new Uint8Array(44 + n * 4), v = new DataView(b.buffer);
+    function str(o, t) { for (var i = 0; i < t.length; i++) b[o + i] = t.charCodeAt(i); }
+    str(0, "RIFF"); v.setUint32(4, 36 + n * 4, true); str(8, "WAVE"); str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, n * 4, true);
+    for (var i = 0, o = 44; i < n; i++, o += 4) { v.setInt16(o, Math.max(-1, Math.min(1, L[i])) * 32767, true); v.setInt16(o + 2, Math.max(-1, Math.min(1, R[i])) * 32767, true); }
+    return b;
+  }
+  /** the header Opus needs inside a WebM file */
+  function opusHead(channels, sr) { var b = new Uint8Array(19), v = new DataView(b.buffer); "OpusHead".split("").forEach(function (c, i) { b[i] = c.charCodeAt(0); }); b[8] = 1; b[9] = channels; v.setUint16(10, 312, true); v.setUint32(12, sr, true); v.setInt16(16, 0, true); b[18] = 0; return b; }
+
   // ---- a small WebM writer (video from the browser's VP8/VP9 encoder, exact frame times) -------------------------
   function ebmlSize(n) {
     var len = 1; while (n >= Math.pow(2, 7 * len) - 1 && len < 8) len++;
@@ -331,16 +440,23 @@
   function muxWebM(chunks, o) {
     var header = el(0x1A45DFA3, cat([uintEl(0x4286, 1), uintEl(0x42F7, 1), uintEl(0x42F2, 4), uintEl(0x42F3, 8), strEl(0x4282, "webm"), uintEl(0x4287, 2), uintEl(0x4285, 2)]));
     var info = el(0x1549A966, cat([uintEl(0x2AD7B1, 1000000), strEl(0x4D80, "HumanLang Play"), strEl(0x5741, "HumanLang Play"), f64El(0x4489, o.durationMs)]));
-    var tracks = el(0x1654AE6B, el(0xAE, cat([uintEl(0xD7, 1), uintEl(0x73C5, 1), uintEl(0x83, 1), strEl(0x86, o.codec === "vp8" ? "V_VP8" : "V_VP9"),
-      el(0xE0, cat([uintEl(0xB0, o.width), uintEl(0xBA, o.height)]))])));
+    var tl = [el(0xAE, cat([uintEl(0xD7, 1), uintEl(0x73C5, 1), uintEl(0x83, 1), strEl(0x86, o.codec === "vp8" ? "V_VP8" : "V_VP9"),
+      el(0xE0, cat([uintEl(0xB0, o.width), uintEl(0xBA, o.height)]))]))];
+    var a = o.audio;
+    if (a) tl.push(el(0xAE, cat([uintEl(0xD7, 2), uintEl(0x73C5, 2), uintEl(0x83, 2), strEl(0x86, "A_OPUS"), el(0x63A2, a.description), uintEl(0x56AA, 6500000), uintEl(0x56BB, 80000000),
+      el(0xE1, cat([f64El(0xB5, a.sampleRate), uintEl(0x9F, a.channels)]))])));
+    var tracks = el(0x1654AE6B, cat(tl));
+    var all = chunks.map(function (c) { return { ms: c.ms, key: c.key, data: c.data, track: 1 }; });
+    if (a) a.chunks.forEach(function (c) { all.push({ ms: c.ms, key: true, data: c.data, track: 2 }); });
+    all.sort(function (x, y) { return x.ms - y.ms || x.track - y.track; });
     var clusters = [], cues = [], cur = null, curStart = 0, pos = 0;
     var head = cat([info, tracks]);
     pos = head.length;
     function flush() { if (!cur) return; var c = el(0x1F43B675, cat(cur)); cues.push({ ms: curStart, pos: pos }); clusters.push(c); pos += c.length; cur = null; }
-    chunks.forEach(function (ch) {
-      if (!cur || ch.ms - curStart > 5000 || (ch.key && ch.ms - curStart > 1500)) { flush(); curStart = ch.ms; cur = [uintEl(0xE7, ch.ms)]; }
+    all.forEach(function (ch) {
+      if (!cur || ch.ms - curStart > 5000 || (ch.track === 1 && ch.key && ch.ms - curStart > 1500)) { flush(); curStart = ch.ms; cur = [uintEl(0xE7, ch.ms)]; }
       var rel = ch.ms - curStart;
-      var blk = cat([new Uint8Array([0x81, (rel >> 8) & 255, rel & 255, ch.key ? 0x80 : 0]), ch.data]);
+      var blk = cat([new Uint8Array([0x80 | ch.track, (rel >> 8) & 255, rel & 255, ch.key ? 0x80 : 0]), ch.data]);
       cur.push(el(0xA3, blk));
     });
     flush();
@@ -361,20 +477,22 @@
       var m = Object.assign({}, base, o);
       m.material = o.material === null ? null : material(o.material);
       m.behaviour = Object.assign(base.behaviour, o.behaviour || {});
+      m.physics = Object.assign(base.physics, o.physics || {}); m.sound = Object.assign(base.sound, o.sound || {}); m.anim = Object.assign(base.anim, o.anim || {});
       if (o.light) m.light = Object.assign({ kind: "point", color: "#ffffff", intensity: 40, distance: 0, angle: 45 }, o.light);
       if (o.camera) m.camera = Object.assign({ fov: 45 }, o.camera);
       return m;
     });
     p.assets = p.assets || {};
     p.anim = Object.assign(emptyAnim(), p.anim || {});
-    p.anim.tracks = p.anim.tracks || {}; p.anim.cuts = p.anim.cuts || [];
+    p.anim.tracks = p.anim.tracks || {}; p.anim.cuts = p.anim.cuts || []; p.anim.audio = p.anim.audio || []; p.anim.clips = p.anim.clips || [];
+    p.settings.audio = Object.assign(defaultSettings().audio, p.settings.audio || {}); p.settings.audio.events = Object.assign(defaultSettings().audio.events, p.settings.audio.events || {});
     return p;
   }
 
   var api = {
     VERSION: VERSION, SHAPES: SHAPES, uid: uid, clone: clone, material: material, makeObject: makeObject, newProject: newProject,
     defaultSettings: defaultSettings, sampleTrack: sampleTrack, setKey: setKey, removeKey: removeKey, poseAt: poseAt, cameraAt: cameraAt,
-    rotateXYZ: rotateXYZ, exportHL: exportHL, makeZip: makeZip, muxWebM: muxWebM, crc32: crc32, validate: validate, TEMPLATES: Object.keys(TEMPLATES)
+    rotateXYZ: rotateXYZ, exportHL: exportHL, makeZip: makeZip, muxWebM: muxWebM, SOUNDS: SOUNDS, synthSound: synthSound, mixTracks: mixTracks, makeWav: makeWav, opusHead: opusHead, crc32: crc32, validate: validate, TEMPLATES: Object.keys(TEMPLATES)
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.HLStudioCore = api;
 })(typeof self !== "undefined" ? self : this);

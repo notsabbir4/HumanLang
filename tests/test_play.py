@@ -72,6 +72,33 @@ class Core(unittest.TestCase):
             self.assertIn("codec_name=vp9", out)
             self.assertIn("width=64", out)
 
+    def test_sounds_and_wav(self):
+        out = json.loads(node('const r={};Object.keys(C.SOUNDS).forEach(n=>{const a=C.synthSound(n,22050);let pk=0;for(const v of a){if(Math.abs(v)>pk)pk=Math.abs(v)}r[n]=[a.length,pk]});console.log(JSON.stringify(r))'))
+        self.assertGreaterEqual(len(out), 10)
+        for n, (ln, pk) in out.items():
+            self.assertGreater(ln, 1000, n)
+            self.assertTrue(0.01 < pk <= 1.5, n)
+        wav = node('const a=C.synthSound("coin",22050);process.stdout.write(Buffer.from(C.makeWav(a,a,22050)).toString("base64"))')
+        import base64
+        raw = base64.b64decode(wav)
+        self.assertEqual(raw[:4], b"RIFF")
+        self.assertEqual(raw[8:12], b"WAVE")
+
+    def test_new_templates_build(self):
+        for kind, tpl in [("game", "world"), ("game", "physics"), ("movie", "world"), ("movie", "physics")]:
+            out = json.loads(node(f'const p=C.newProject("T","{kind}","{tpl}");const e=C.exportHL(p);console.log(JSON.stringify([p.objects.length,typeof e,p.objects.some(o=>o.physics&&o.physics.body!=="none"||o.type==="terrain")]))'))
+            self.assertGreater(out[0], 4, tpl)
+            self.assertTrue(out[2], tpl)
+
+    @unittest.skipUnless(shutil.which("ffprobe"), "ffprobe is needed")
+    def test_webm_with_sound_track(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "x.webm")
+            node(f'require("fs").writeFileSync({json.dumps(f)},C.muxWebM([{{ms:0,key:true,data:new Uint8Array([1,2,3])}},{{ms:42,key:false,data:new Uint8Array([4])}}],{{width:64,height:48,codec:"vp9",durationMs:84,audio:{{sampleRate:48000,channels:2,description:C.opusHead(2,48000),chunks:[{{ms:0,data:new Uint8Array([1,2,3])}},{{ms:20,data:new Uint8Array([1,2])}}]}}}}))')
+            out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,codec_type", "-of", "default=nw=1", f], capture_output=True, text=True).stdout
+            self.assertIn("codec_name=vp9", out)
+            self.assertIn("codec_name=opus", out)
+
 
 class Page(unittest.TestCase):
     @classmethod
@@ -230,6 +257,77 @@ class Browser(unittest.TestCase):
             p2.goto("file://" + f)
             p2.wait_for_timeout(3500)
             self.assertIn("Coins: 0 / 5", p2.inner_text("body"))
+            self.assertEqual(errs, [])
+            p2.close()
+
+    def test_physics_in_play(self):
+        pg = self.open("game", "physics")
+        pg.evaluate("__studioApi.togglePlay()")
+        pg.wait_for_timeout(1500)
+        z0 = pg.evaluate("__studio.stage.play.pos.z")
+        pg.keyboard.down("KeyW"); pg.wait_for_function(f"__studio.stage.play.pos.z < {z0 - 1}", timeout=40000); pg.keyboard.up("KeyW")
+        r = pg.evaluate("()=>{const s=__studio.stage.play;return {w:!!s.W,z:s.pos.z,y:s.pos.y,ground:s.ground,ys:s.W.items.filter(i=>i.body==='dynamic').map(i=>i.g.position.y)}}")
+        self.assertTrue(r["w"])
+        self.assertTrue(-0.5 < r["y"] < 3)                              # standing on the ground, not falling through
+        self.assertLess(r["z"], z0)
+        self.assertGreater(sum(1 for y in r["ys"] if 0.3 < y < 6), 6)   # crates stacked and settled on the ground
+        pg.evaluate("__studioApi.togglePlay()")
+        self.assertEqual(self.errors, [])
+        pg.close()
+
+    def test_open_world_character_terrain_and_scatter(self):
+        pg = self.open("game", "world")
+        r = pg.evaluate("""()=>{const st=__studio.stage,p=__studio.project;const hero=p.objects.find(o=>o.name==='Hero');
+          return {rig:!!st.nodes.get(hero.id).userData.rig,clips:st.clipNames(hero.id),types:p.objects.map(o=>o.type)}}""")
+        self.assertTrue(r["rig"])
+        for c in ["Walk", "Run", "Idle", "Jump"]:
+            self.assertIn(c, r["clips"])
+        self.assertIn("terrain", r["types"])
+        self.assertIn("scatter", r["types"])
+        self.assertEqual(self.errors, [])
+        pg.close()
+
+    def test_sound_is_mixed_for_a_movie(self):
+        pg = self.open("movie", "physics")
+        r = pg.evaluate("""async()=>{const p=__studio.project;p.anim.audio=[{clip:'builtin:boom',t:0.1,volume:1}];
+          const m=await import('./play/audio.js');const a=await m.mixMovieAudio(p,1,22050);let pk=0;for(const v of a[0])if(Math.abs(v)>pk)pk=Math.abs(v);return {n:a[0].length,pk}}""")
+        self.assertGreater(r["n"], 20000)
+        self.assertGreater(r["pk"], 0.01)
+        pg.close()
+
+    def test_live_bounce_light_and_live_trace(self):
+        pg = self.br.new_page(viewport={"width": 640, "height": 400})
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto(f"http://127.0.0.1:{self.srv.server_port}/play.html?cinematic=1")
+        pg.wait_for_function("window.__studioReady")
+        pg.evaluate("()=>{const p=HLStudioCore.newProject('T','game','physics');p.id='g';p.settings.quality='ultra';__studioApi.openProject(p,true)}")
+        pg.wait_for_timeout(6000)
+        r = pg.evaluate("()=>{const g=__studio.stage.gi;let nz=0;if(g)for(let i=0;i<g.data[0].length;i+=4)if(g.data[0][i]!==0)nz++;return {on:!!(g&&g.enabled),probes:nz}}")
+        self.assertTrue(r["on"])
+        self.assertGreater(r["probes"], 3)
+        pg.evaluate("__studioApi.togglePlay()")
+        pg.wait_for_timeout(1500)
+        pg.keyboard.press("KeyT"); pg.wait_for_timeout(8000)
+        self.assertTrue(pg.evaluate("__studio.stage.ptLive && __studio.stage.ptActive"))
+        pg.keyboard.press("KeyT"); pg.wait_for_timeout(1500)
+        self.assertFalse(pg.evaluate("__studio.stage.ptActive"))
+        self.assertEqual(errs, [])
+        pg.close()
+
+    def test_exported_open_world_runs(self):
+        pg = self.open("game", "world")
+        html = pg.evaluate("__studioApi.buildGameHTML()")
+        pg.close()
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, "game.html")
+            open(f, "w", encoding="utf-8").write(html)
+            p2 = self.br.new_page(viewport={"width": 800, "height": 500})
+            errs = []
+            p2.on("pageerror", lambda e: errs.append(str(e)))
+            p2.goto("file://" + f)
+            p2.wait_for_timeout(6000)
+            self.assertIn("Coins: 0 /", p2.inner_text("body"))
             self.assertEqual(errs, [])
             p2.close()
 

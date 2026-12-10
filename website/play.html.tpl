@@ -10,7 +10,7 @@
 <meta property="og:title" content="HumanLang Play">
 <meta property="og:description" content="Make 3D games and movies with your mouse. Free.">
 <link rel="stylesheet" href="play/play.css">
-<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/","three/examples/jsm/":"./vendor/three/addons/"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/","three/examples/jsm/":"./vendor/three/addons/","rapier":"./vendor/rapier/rapier.js","meshopt-simplifier":"./vendor/meshopt/meshopt_simplifier.js"}}</script>
 <script src="play/play-core.js"></script>
 <script type="module" src="play/play.js"></script>
 </head>
@@ -33,7 +33,7 @@
   </div>
   <section class="dl" id="dl" aria-label="Download the desktop app">
    <h2>Get Play for your computer</h2>
-   <p class="muted">The same Play as an app, with the top quality: <b>Ultra</b> real-time look and <b>Cinematic</b> path tracing (real bouncing light, true reflections, depth of field, pictures up to 8K). Works without internet.</p>
+   <p class="muted">The same Play as an app, with the top quality: <b>Ultra</b> real-time look with live bounce light and <b>Cinematic</b> path tracing (real bouncing light, true reflections, depth of field, pictures up to 8K), and live path tracing while you play. Works without internet.</p>
    <div class="row center">
     <a class="btn" data-os="windows" href="%%LATEST%%HumanLang-Play-windows.exe">Windows</a>
     <a class="btn" data-os="mac" href="%%LATEST%%HumanLang-Play-mac.dmg">Mac</a>

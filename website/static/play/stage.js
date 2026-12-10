@@ -1,6 +1,7 @@
 /* HumanLang Play: the stage. Builds the 3D scene from a project and draws it (PBR, shadows, sky, bloom, anti-aliasing).
    The editor, the movie renderer and the exported games all use this same file, so they look the same. */
 import * as THREE from "three";
+import { ProbeGI } from "./gi.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
@@ -9,9 +10,14 @@ import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { Sky } from "three/addons/objects/Sky.js";
+import { Sound } from "./audio.js";
+import { makeMannequin, Rig } from "./anim.js";
+import { makeTerrain, makeScatter, updateTerrainLOD, updateScatterLOD, autoLOD } from "./world.js";
+import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 const C = self.HLStudioCore;
 const GRADE_SHADER = {   // the last touch of a film look, after tone mapping: gentle contrast, vignette, a little grain
@@ -89,6 +95,7 @@ export class Stage {
     this.composer.addPass(this.renderPass); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GRADE_SHADER); this.grade.enabled = false; this.composer.addPass(this.grade);
     this.ultra = false; this.ptActive = false;
+    this.physP = import("./physics.js").then(m => { this.physMod = m; return m.loadPhysics(); }).then(R => { this.R = R; }).catch(() => { this.R = null; });
     this.sync();
   }
 
@@ -116,6 +123,7 @@ export class Stage {
       this.updateNode(n, o);
     });
     Array.from(this.nodes.keys()).forEach(id => { if (!seen.has(id)) this.removeNode(id); });
+    if (this.invalidateScatter) { this.invalidateScatter = false; p.objects.forEach(o => { if (o.type === "scatter") { const n = this.nodes.get(o.id); if (n) this.updateNode(n, o); } }); }
     this.applyWorld();
     this.setHelpers(this.helpers && !this.playing);
     this.select(this.selectedId);
@@ -149,6 +157,8 @@ export class Stage {
       body.userData.helper = true; g.add(body); g.userData.gizmo = body;
       g.add(helper);
       helper.matrixAutoUpdate = true;
+    } else if (o.type === "terrain" || o.type === "scatter") {
+      const holder = new THREE.Group(); g.add(holder); g.userData.holder = holder;
     } else if (o.type === "model") {
       const holder = new THREE.Group(); g.add(holder); g.userData.holder = holder;
     } else {
@@ -186,16 +196,33 @@ export class Stage {
       g.scale.set(1, 1, 1);
       return;
     }
+    if (o.type === "terrain") {
+      const key = JSON.stringify(o.terrain || {});
+      if (g.userData.tkey !== key) {
+        g.userData.tkey = key; const h = g.userData.holder; h.clear(); const t = makeTerrain(o); h.add(t); g.userData.heights = t.userData.heights; g.userData.heightAt = t.userData.heightAt; g.userData.terrainGroup = t; this.invalidateScatter = true;
+      }
+      const m = (g.userData.terrainGroup.userData.terrain || {}).mat, d = o.material || C.material(); if (m) { m.color.set(d.color === "#cfd3dc" ? "#ffffff" : d.color); m.roughness = Math.max(0.5, d.roughness); m.envMapIntensity = s.environment; }
+      g.userData.terrainGroup.children.forEach(c => { c.castShadow = !!(o.castShadow && s.shadows); c.receiveShadow = !!(o.receiveShadow && s.shadows); });
+      return;
+    }
+    if (o.type === "scatter") {
+      const terr = this.groundFor(o), key = JSON.stringify([o.scatter, o.position, terr ? terr.key : ""]);
+      if (g.userData.skey !== key) { g.userData.skey = key; const h = g.userData.holder; h.clear(); const grp = makeScatter(o, terr ? terr.fn : null); h.add(grp); g.userData.scatterGroup = grp; g.userData.noShadowToggle = 1; }
+      g.position.set(o.position[0], o.position[1], o.position[2]); g.scale.set(1, 1, 1); g.rotation.set(0, 0, 0);
+      const gp = g.userData.scatterGroup; if (gp) gp.traverse(c => { if (c.isInstancedMesh) { c.material.envMapIntensity = s.environment; c.receiveShadow = !!s.shadows; } });
+      return;
+    }
     if (o.type === "model") {
       const holder = g.userData.holder, key = o.asset;
       if (g.userData.assetKey !== key) {
-        g.userData.assetKey = key; holder.clear();
-        if (key && this.project.assets[key]) this.loadModel(key).then(tpl => {
+        g.userData.assetKey = key; holder.clear(); g.userData.rig = null;
+        if (key && (key.startsWith("builtin:") || this.project.assets[key])) this.loadModel(key).then(m => {
           if (g.userData.assetKey !== key) return;
-          holder.clear(); holder.add(tpl.clone(true)); this.styleModel(holder, o); this.dirty = true;
+          holder.clear(); const inst = key === "builtin:mannequin" ? makeMannequin() : { scene: SkeletonUtils.clone(m.scene), clips: m.clips };
+          holder.add(inst.scene); g.userData.rig = new Rig(inst.scene, inst.clips); autoLOD(inst.scene).then(r => { if (r && r.length) { this.styleModel(holder, o); this.dirty = true; } }); this.styleModel(holder, o); this.refreshRig(g, o); this.dirty = true; this.ptInvalidate(); if (this.onRig) this.onRig(o.id);
         }).catch(() => {});
       }
-      this.styleModel(holder, o);
+      this.styleModel(holder, o); this.refreshRig(g, o);
       return;
     }
     const m = g.userData.mesh, mt = m.material, d = o.material || C.material();
@@ -209,6 +236,20 @@ export class Stage {
       else this.loadTexture(tk).then(t => { if (m.userData.tex === tk) { mt.map = t; mt.needsUpdate = true; this.dirty = true; } });
     }
     m.castShadow = !!(o.castShadow && s.shadows && d.opacity >= 1); m.receiveShadow = !!(o.receiveShadow && s.shadows);
+  }
+
+  /** the terrain (if any) a scatter sits on: its height function in world space */
+  groundFor(o) {
+    const want = (o.scatter && o.scatter.terrain) || "", t = this.project.objects.filter(x => x.type === "terrain" && x.visible !== false && (want ? x.id === want : true))[0];
+    if (!t) return null; const g = this.nodes.get(t.id); if (!g || !g.userData.heightAt) { this.invalidateScatter = true; return null; }
+    const px = t.position[0], py = t.position[1], pz = t.position[2], half = (t.terrain && t.terrain.size || 200) / 2;
+    return { key: t.id + JSON.stringify(t.terrain || {}) + t.position.join(","), fn: (x, z) => (Math.abs(x - px) > half || Math.abs(z - pz) > half) ? null : g.userData.heightAt(x - px, z - pz) + py };
+  }
+  /** height of the ground at x, z (null if there is none), for placing things */
+  groundAt(x, z) { const t = this.groundFor({ scatter: {} }); return t ? t.fn(x, z) : null; }
+  updateLODs() {
+    const cp = this.camera.getWorldPosition(new THREE.Vector3());
+    this.nodes.forEach(g => { if (g.userData.type === "terrain" && g.userData.terrainGroup) updateTerrainLOD(g.userData.terrainGroup, cp); else if (g.userData.type === "scatter" && g.userData.scatterGroup) updateScatterLOD(g.userData.scatterGroup, cp); });
   }
 
   styleModel(holder, o) {
@@ -233,20 +274,21 @@ export class Stage {
 
   loadModel(key) {
     if (this.models.has(key)) return this.models.get(key);
+    if (key === "builtin:mannequin") { const pr = Promise.resolve(makeMannequin()); this.models.set(key, pr); return pr; }
     const a = this.project.assets[key];
     const pr = fetch(a.data).then(r => r.arrayBuffer()).then(buf => new Promise((res, rej) => {
       if (a.kind === "obj") {
         const root = new OBJLoader().parse(new TextDecoder().decode(buf));
         root.traverse(c => { if (c.isMesh) { c.material = new THREE.MeshStandardMaterial({ color: 0xcfd3dc, roughness: 0.6, metalness: 0.1 }); if (!c.geometry.attributes.normal) c.geometry.computeVertexNormals(); } });
-        res(root);
-      } else new GLTFLoader().parse(buf, "", g => res(g.scene), rej);
+        res({ scene: root, clips: [] });
+      } else new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parse(buf, "", g => res({ scene: g.scene, clips: g.animations || [] }), rej);
     }));
     this.models.set(key, pr); return pr;
   }
 
   /** the size of an imported model, to scale it to a sensible size when it is added */
   async measureModel(key) {
-    const tpl = await this.loadModel(key), b = new THREE.Box3().setFromObject(tpl), v = new THREE.Vector3(); b.getSize(v);
+    const tpl = (await this.loadModel(key)).scene, b = new THREE.Box3().setFromObject(tpl), v = new THREE.Vector3(); b.getSize(v);
     return { size: [v.x, v.y, v.z], min: [b.min.x, b.min.y, b.min.z] };
   }
 
@@ -280,6 +322,22 @@ export class Stage {
     sc.fog = s.fog > 0 ? new THREE.FogExp2(s.background === "sky" ? 0xb4c8dc : new THREE.Color(s.skyColor), s.fog * 0.03) : null;
     this.bloom.strength = s.bloom; this.bloom.enabled = s.bloom > 0.001;
     this.nodes.forEach((g, id) => { if (g.userData.type !== "light" && g.userData.type !== "camera") { /* env intensity handled in updateNode */ } });
+  }
+
+  /** names of the clips a model has (for the editor) */
+  clipNames(id) { const g = this.nodes.get(id), r = g && g.userData.rig; return r ? r.names() : []; }
+  bonesOf(id) { const g = this.nodes.get(id), r = g && g.userData.rig; return r ? r.bones : []; }
+  /** hand pose and (in the editor) a looping preview of the chosen clip */
+  refreshRig(g, o) {
+    const r = g.userData.rig; if (!r) return;
+    r.pose = Object.assign({}, o.pose || {});
+    if (!this.playing && !this.ptActive) { if (o.anim && o.anim.clip && this.previewAnim !== false) r.play(o.anim.clip, { speed: o.anim.speed, loop: o.anim.loop, fade: 0 }); else { r.stop(); r.pose = Object.assign({}, o.pose || {}); r.applyPose(); } }
+    this.dirty = true;
+  }
+  tickAnim(dt) {
+    let any = false;
+    this.project.objects.forEach(o => { const g = this.nodes.get(o.id), r = g && g.userData.rig; if (r && o.anim && o.anim.clip && g.visible && this.previewAnim !== false) { r.update(dt); any = true; } });
+    if (any) this.dirty = true; return any;
   }
 
   // ---- animation (movies) -------------------------------------------------------------------------------------
@@ -330,16 +388,19 @@ export class Stage {
 
   render() {
     if (this.ptActive && this.pt) {
+      if (this.ptLive) this.liveWatch();
       if (this.ptNeedsBuild) this.ptBuild();
       if (this.pt.samples < this.ptTarget) this.pt.renderSample(); else if (!this.ptDone) { this.pt.renderSample(); this.ptDone = true; }
-      this.dirty = !this.ptDone; return;
+      this.dirty = !this.ptDone || !!this.ptLive; return;
     }
+    this.updateLODs();
     if (this.grade.enabled) this.grade.uniforms.time.value = (performance.now() % 1000) / 1000;
     if (this.gtao) this.gtao.camera = this.camera;
+    if (this.gi && this.gi.enabled) this.giTick();
     if (this.box) this.box.update();
     this.renderPass.camera = this.camera;
     this.composer.render();
-    this.dirty = this.grade.enabled && this.playing;
+    this.dirty = (this.grade.enabled && this.playing) || !!(this.gi && this.gi.enabled && (this.playing || this.giFrame < 400));
   }
 
   dispose() { this.stopPlay(); this.renderer.dispose(); if (this.renderer.domElement.parentNode) this.renderer.domElement.parentNode.removeChild(this.renderer.domElement); }
@@ -359,6 +420,27 @@ export class Stage {
     if (this.gtao) this.gtao.enabled = !!on;
     this.grade.enabled = !!on;
     this.dirty = true;
+  }
+
+  /** live global illumination from a grid of light probes (see gi.js) */
+  setGI(on, gain) {
+    if (on && !this.gi) { try { this.gi = new ProbeGI(this.renderer); } catch (e) { this.gi = null; throw e; } }
+    if (!this.gi) return;
+    this.gi.enabled = !!on; this.gi.gain = gain == null ? 1 : gain; this.giFrame = 0;
+    if (on) { this.gi.fit(this.scene, o => o === this.sky || o === this.grid); this.gi.patchScene(this.scene); }
+    this.gi.uniforms.giGain.value = on ? this.gi.gain : 0;
+    this.dirty = true;
+  }
+  giTick() {
+    const gi = this.gi, sc = this.scene; this.giFrame = (this.giFrame || 0) + 1;
+    if (this.giFrame % 45 === 1) { gi.patchScene(sc); }
+    if (this.giFrame % 150 === 0 && !this.playing) { gi.fit(sc, o => o === this.sky || o === this.grid); }
+    const hide = [];
+    gi.update(sc, this.camera, () => {
+      this._giSaved = { bg: sc.background, env: sc.environment, fog: sc.fog, sky: this.sky.visible, grid: this.grid.visible };
+      sc.background = null; sc.environment = null; sc.fog = null; this.sky.visible = false; this.grid.visible = false;
+      sc.traverse(o => { if ((o.userData.helper || o.isTransformControls || o.isBoxHelper) && o.visible) { o.visible = false; hide.push(o); } });
+    }, () => { const v = this._giSaved; sc.background = v.bg; sc.environment = v.env; sc.fog = v.fog; this.sky.visible = v.sky; this.grid.visible = v.grid; hide.forEach(o => { o.visible = true; }); }, this.playing ? 3 : 2);
   }
 
   async loadPT() {
@@ -406,13 +488,32 @@ export class Stage {
       sc.background = new THREE.Color(s.skyColor); sc.environment = g; sc.environmentIntensity = Math.max(0.05, s.environment); sc.backgroundIntensity = 1;
     }
     sc.fog = null;
-    pt.bounces = cin.bounces; pt.filterGlossyFactor = 0.4; pt.multipleImportanceSampling = true; pt.transmissiveBounces = 6;
+    pt.bounces = this.ptLive ? Math.min(cin.bounces, 3) : cin.bounces; pt.renderScale = this.ptLive ? (cin.liveScale || 0.5) : 1; pt.filterGlossyFactor = 0.4; pt.multipleImportanceSampling = true; pt.transmissiveBounces = 6;
     pt.tiles.set(cin.tiles, cin.tiles);
     this.ptSetCamera();
     pt.setScene(sc, this.ptCam);
     hidden.forEach(o => { o.visible = true; });
     this.sky.visible = saved.sky; this.grid.visible = saved.grid; if (this.box) this.box.visible = saved.box;
-    this.ptNeedsBuild = false; this.ptTarget = cin.samples; this.ptDone = false;
+    this.ptNeedsBuild = false; this.ptTarget = this.ptLive ? 24 : cin.samples; this.ptDone = false; this._ptBuiltAt = performance.now();
+  }
+
+  /** Live trace while playing (desktop app, strong graphics card): the path tracer draws every frame at reduced size and
+   *  with few bounces; the camera follows you at once, moving objects are re-read about twice a second. */
+  async toggleLive() {
+    if (!this.playing || !this.canLive || this._liveBusy) return false;
+    this._liveBusy = true;
+    try {
+      if (this.ptLive) { this.ptStop(); this.setHelpers(false); this.dirty = true; return false; }
+      this.ptLive = true; this._sig = ""; await this.ptStart(); this.ptCameraMoved(); this.dirty = true; return true;
+    } catch (e) { this.ptLive = false; this.ptStop(); throw e; } finally { this._liveBusy = false; }
+  }
+  liveWatch() {
+    const c = this.camera; c.updateMatrixWorld(true);
+    const e = c.matrixWorld.elements; let cs = 0; for (let i = 0; i < 16; i++) cs += e[i] * (i + 1);
+    if (cs !== this._camSig) { this._camSig = cs; this.ptCameraMoved(); }
+    let sg = 0; this.nodes.forEach(g => { const m = g.position, q = g.quaternion; sg += m.x * 3 + m.y * 5 + m.z * 7 + q.x + q.y * 2 + q.z * 3; });
+    if (sg !== this._sceneSig) { this._sceneSig = sg; this._sceneMoved = true; }
+    if (this._sceneMoved && performance.now() - (this._ptBuiltAt || 0) > 500) { this._sceneMoved = false; this.ptNeedsBuild = true; }
   }
 
   ptDisposeEnv() { if (this.ptEnvRT) { this.ptEnvRT.dispose(); this.ptEnvRT = null; } if (this.ptGradient) { this.ptGradient.dispose(); this.ptGradient = null; } }
@@ -446,6 +547,7 @@ export class Stage {
 
   ptStop() {
     if (!this.ptActive) return;
+    this.ptLive = false; if (this.pt) this.pt.renderScale = 1;
     this.ptActive = false; this.ptDisposeEnv(); this.worldKey = ""; this.scene.environmentIntensity = 1; this.applyWorld(); this.dirty = true;
   }
 
@@ -466,6 +568,11 @@ export class Stage {
 
   // ---- playing a game -----------------------------------------------------------------------------------------------
   startPlay(cb) {
+    const tok = this._tok = (this._tok || 0) + 1;
+    return (this.physP || Promise.resolve()).then(() => { if (tok === this._tok) this._startPlay(cb); });
+  }
+
+  _startPlay(cb) {
     this.stopPlay(); cb = cb || {}; this.playCb = cb;
     const p = this.project, S = p.settings, self = this;
     this.playing = true; this.setHelpers(false); this.select(this.selectedId);
@@ -485,6 +592,7 @@ export class Stage {
       else if (k === "spin") movers.push({ g, spin: b.speed || 90, axis: b.axis || "y" });
       else if (k === "bounce") movers.push({ g, bob: b.distance || 1, rate: b.speed || 90, base: g.position.y });
     });
+    p.objects.forEach(o => { const g = this.nodes.get(o.id), r = g && g.userData.rig; if (!r) return; r.pose = Object.assign({}, o.pose || {}); if (player && o === player.o) { r.play(o.anim.idle || r.names()[0] || "", { fade: 0 }); } else if (o.anim && o.anim.clip) r.play(o.anim.clip, { speed: o.anim.speed, loop: o.anim.loop, fade: 0 }); });
     const cam = this.otherCam; cam.fov = 60; cam.near = 0.1; cam.far = 4000; cam.aspect = this.size.w / this.size.h; cam.updateProjectionMatrix();
     this.camera = cam;
     const st = this.play = {
@@ -496,18 +604,34 @@ export class Stage {
     this.hud.style.cssText = "position:absolute;inset:0;pointer-events:none;font:600 16px/1.3 system-ui,sans-serif;color:#fff;text-shadow:0 1px 4px #000a";
     this.hud.innerHTML = '<div data-h="score" style="position:absolute;left:16px;top:12px;font-size:20px"></div><div data-h="title" style="position:absolute;left:0;right:0;top:12px;text-align:center;opacity:.9"></div>' +
       '<div data-h="msg" style="position:absolute;left:0;right:0;top:40%;text-align:center;font-size:34px"></div>' +
-      '<div data-h="help" style="position:absolute;left:0;right:0;bottom:12px;text-align:center;font-size:13px;opacity:.8">W A S D / arrows move &middot; Space jump &middot; drag the mouse (or Q / E) to look &middot; wheel zooms &middot; R restarts &middot; Esc ' + (cb.onExit ? "goes back to the editor" : "frees the mouse") + '</div>';
+      '<div data-h="help" style="position:absolute;left:0;right:0;bottom:12px;text-align:center;font-size:13px;opacity:.8">W A S D / arrows move &middot; Space jump &middot; drag the mouse (or Q / E) to look &middot; wheel zooms &middot; R restarts ' + (this.canLive ? '&middot; T live path tracing ' : '') + '&middot; Esc ' + (cb.onExit ? "goes back to the editor" : "frees the mouse") + '</div>';
     this.host.appendChild(this.hud);
     this.hudEl = k => this.hud.querySelector('[data-h="' + k + '"]');
     this.hudEl("title").textContent = S.title || p.name;
     this.updateHud();
     if (!player) { this.hudEl("msg").textContent = "Give one object the behaviour \"Player\" to play."; st.state = "nop"; }
     else { st.start = player.g.position.clone(); const b = new THREE.Box3().setFromObject(player.g), sz = new THREE.Vector3(); b.getSize(sz); st.half = sz.multiplyScalar(0.5); st.off = b.getCenter(new THREE.Vector3()).sub(player.g.position); st.pos = player.g.position.clone(); }
+    if (this.R && this.physMod && player) {
+      const W = st.W = new this.physMod.World(this.R, S.gravity);
+      p.objects.forEach(o => {
+        const g = this.nodes.get(o.id); if (!g || o.visible === false || o === player.o) return;
+        const k = o.behaviour && o.behaviour.kind;
+        if (k === "solid" || o.type === "terrain") W.add(o, g, "solid"); else if (o.physics && o.physics.body && o.physics.body !== "none") W.add(o, g, null);
+      });
+      const it = W.add(player.o, player.g, "player"); if (it) { st.pc = W.makeCharacter(it); st.item = it; } else { st.W = null; W.dispose(); }
+      st.W && st.W.world.step();
+    } else if (this.R && this.physMod) {   // no player: still let physics objects fall (a physics toy)
+      const W = st.W = new this.physMod.World(this.R, S.gravity);
+      p.objects.forEach(o => { const g = this.nodes.get(o.id); if (g && o.visible !== false && o.physics && o.physics.body && o.physics.body !== "none") W.add(o, g, null); else if (g && o.behaviour && o.behaviour.kind === "solid") W.add(o, g, "solid"); });
+    }
+    this.snd = new Sound(p); try { this.snd.resume(); this.snd.startWorld(this.nodes); } catch (e) { }
     const kd = e => {
+      if (this.snd) this.snd.resume();
       if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       st.keys[e.code] = true;
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].indexOf(e.code) >= 0) e.preventDefault();
       if (e.code === "KeyR") { self.startPlay(cb); }
+      if (e.code === "KeyT" && self.canLive) { self.toggleLive().then(on => { const h = self.hudEl("msg"); if (h) { h.textContent = on ? "Live path tracing on (T turns it off)" : "Live path tracing off"; clearTimeout(self._mt); self._mt = setTimeout(() => { h.textContent = ""; }, 1800); } }).catch(() => {}); }
       if (e.code === "Escape") { if (document.pointerLockElement) document.exitPointerLock(); if (cb.onExit) cb.onExit(); }
     };
     const ku = e => { st.keys[e.code] = false; };
@@ -529,6 +653,8 @@ export class Stage {
     this.playState = st;
   }
 
+  emit(name) { if (this.snd) this.snd.event(name); if (this.playCb && this.playCb.onEvent) this.playCb.onEvent(name); }
+
   updateHud() {
     const st = this.play; if (!st) return;
     const total = st.pickups.length;
@@ -537,29 +663,42 @@ export class Stage {
 
   stepPlay(dt) {
     const st = this.play, S = this.project.settings; if (!st) return;
-    st.t += dt;
+    st.t += dt; if (this.snd) this.snd.listen(this.camera);
     const D = Math.PI / 180;
     st.movers.forEach(m => {
       if (m.spin) { const ax = m.axis || "y"; m.g.rotation[ax] += m.spin * D * dt; }
       if (m.bob) m.g.position.y = m.base + Math.sin(st.t * (m.rate || 180) * D) * m.bob * (m.rate ? 0.5 : 1);
     });
-    if (st.state === "nop") { this.camera.position.set(0, 8, 14); this.camera.lookAt(0, 0, 0); return; }
+    this.nodes.forEach((g, id) => { if (g.userData.rig && g.visible) g.userData.rig.update(dt); });
+    if (st.state === "nop") { if (st.W) st.W.step(dt); this.camera.position.set(0, 8, 14); this.camera.lookAt(0, 0, 0); return; }
     const k = st.keys, pl = st.player;
     if (st.state === "run") {
       if (k.KeyQ) st.yaw += 1.8 * dt; if (k.KeyE) st.yaw -= 1.8 * dt;
       const f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), r = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
       let mx = -Math.sin(st.yaw) * f + Math.cos(st.yaw) * r, mz = -Math.cos(st.yaw) * f - Math.sin(st.yaw) * r;
       const len = Math.hypot(mx, mz); if (len > 0) { mx /= len; mz /= len; const want = Math.atan2(mx, mz); let d = want - pl.g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); pl.g.rotation.y += d * Math.min(1, dt * 14); }
-      if (k.Space && st.ground) { st.vy = S.jump; st.ground = false; }
-      st.vy -= S.gravity * dt; if (st.vy < -50) st.vy = -50;
-      this.moveAxis(0, mx * S.speed * dt); this.moveAxis(2, mz * S.speed * dt); this.moveAxis(1, st.vy * dt);
+      if (!st.W && k.Space && st.ground) { st.vy = S.jump; st.ground = false; this.emit("jump"); }
+      if (!st.W) { st.vy -= S.gravity * dt; if (st.vy < -50) st.vy = -50; }
+      if (st.W && st.pc) {
+        if (st.pc.grounded && st.vy < 0) st.vy = 0;
+        if (k.Space && st.pc.grounded) { st.vy = S.jump; this.emit("jump"); }
+        st.vy -= S.gravity * dt; if (st.vy < -50) st.vy = -50;
+        const m = st.W.moveCharacter({ x: mx * S.speed * dt, y: st.vy * dt, z: mz * S.speed * dt });
+        if (m.grounded && st.vy < 0) st.vy = 0;
+        if (Math.abs(m.y) < 1e-5 && st.vy > 0) st.vy = 0;   // bumped a ceiling
+        st.ground = m.grounded; st.W.step(dt);
+        const t = st.item.rb.translation(); st.pos.set(t.x, t.y, t.z);
+      } else {
+        this.moveAxis(0, mx * S.speed * dt); this.moveAxis(2, mz * S.speed * dt); this.moveAxis(1, st.vy * dt);
+      }
       pl.g.position.copy(st.pos);
+      { const r = pl.g.userData.rig, a = pl.o.anim || {}; if (r) { const moving = len > 0, air = !st.ground; const want = air ? (st.vy > 0 ? (a.jump || a.walk) : (a.fall || a.jump || a.idle)) : moving ? ((k.ShiftLeft || k.ShiftRight) && a.run ? a.run : a.walk) : a.idle; if (want) r.play(want, { speed: moving && !air ? ((k.ShiftLeft || k.ShiftRight) && a.run ? 1 : 1) : 1, fade: 0.18 }); } }
       const pb = new THREE.Box3().setFromCenterAndSize(st.pos.clone().add(st.off), st.half.clone().multiplyScalar(2));
-      st.pickups.forEach(c => { if (!c.taken && pb.intersectsBox(new THREE.Box3().setFromObject(c.g).expandByScalar(0.25))) { c.taken = true; c.g.visible = false; st.score++; this.updateHud(); if (this.playCb.onScore) this.playCb.onScore(st.score); } });
+      st.pickups.forEach(c => { if (!c.taken && pb.intersectsBox(new THREE.Box3().setFromObject(c.g).expandByScalar(0.25))) { c.taken = true; c.g.visible = false; st.score++; this.updateHud(); this.emit("pickup"); if (this.playCb.onScore) this.playCb.onScore(st.score); } });
       let won = false;
       st.goals.forEach(gl => { if (pb.intersectsBox(new THREE.Box3().setFromObject(gl.g))) won = true; });
       if (!st.goals.length && st.pickups.length && st.score >= st.pickups.length) won = true;
-      if (won) { st.state = "won"; this.hudEl("msg").textContent = "You win!  Press R to play again"; if (this.playCb.onWin) this.playCb.onWin(); }
+      if (won) { st.state = "won"; this.hudEl("msg").textContent = "You win!  Press R to play again"; this.emit("win"); if (this.playCb.onWin) this.playCb.onWin(); }
       st.hazards.forEach(h => { const hb = h.static ? h.box : new THREE.Box3().setFromObject(h.g); if (st.state === "run" && pb.intersectsBox(hb.clone().expandByScalar(-0.05))) this.respawn("Ouch!"); });
       if (st.pos.y < st.minY) this.respawn("Fell off!");
     }
@@ -585,12 +724,16 @@ export class Stage {
   }
 
   respawn(msg) {
-    const st = this.play; st.pos.copy(st.start); st.vy = 0; st.deaths++;
+    const st = this.play; st.pos.copy(st.start); st.vy = 0; st.deaths++; if (st.item) st.item.rb.setTranslation({ x: st.start.x, y: st.start.y, z: st.start.z }, true); this.emit("hurt");
     this.hudEl("msg").textContent = msg; clearTimeout(this._mt); this._mt = setTimeout(() => { if (this.play && this.play.state === "run") this.hudEl("msg").textContent = ""; }, 900);
   }
 
   stopPlay() {
+    this._tok = (this._tok || 0) + 1;
     if (this._playOff) { this._playOff(); this._playOff = null; }
+    if (this.snd) { this.snd.stop(); this.snd = null; }
+    if (this.play && this.play.W) { this.play.W.dispose(); }
+    if (this.ptLive) this.ptStop();
     cancelAnimationFrame(this._raf); clearTimeout(this._mt);
     if (this.hud) { this.hud.remove(); this.hud = null; }
     const was = this.playing; this.playing = false; this.play = null; this.playState = null;
