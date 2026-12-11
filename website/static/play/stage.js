@@ -331,19 +331,26 @@ export class Stage {
   refreshRig(g, o) {
     const r = g.userData.rig; if (!r) return;
     r.pose = Object.assign({}, o.pose || {});
-    if (!this.playing && !this.ptActive) { if (o.anim && o.anim.clip && this.previewAnim !== false) r.play(o.anim.clip, { speed: o.anim.speed, loop: o.anim.loop, fade: 0 }); else { r.stop(); r.pose = Object.assign({}, o.pose || {}); r.applyPose(); } }
+    if (this.project.kind === "movie") { this.applyPose(this.curT || 0); return; }
+    if (!this.playing && !this.ptActive) {
+      const name = o.anim && (o.anim.clip || o.anim.idle);   // in the editor a character stands in its idle pose (or loops the clip you chose)
+      if (name && this.previewAnim !== false && r.action(name)) r.play(name, { speed: o.anim.speed, loop: o.anim.loop !== false, fade: 0 }); else { r.stop(); r.pose = Object.assign({}, o.pose || {}); r.applyPose(); }
+    }
     this.dirty = true;
   }
   tickAnim(dt) {
+    if (this.project.kind === "movie" || this.playing) return false;
     let any = false;
-    this.project.objects.forEach(o => { const g = this.nodes.get(o.id), r = g && g.userData.rig; if (r && o.anim && o.anim.clip && g.visible && this.previewAnim !== false) { r.update(dt); any = true; } });
+    this.project.objects.forEach(o => { const g = this.nodes.get(o.id), r = g && g.userData.rig; if (r && r.cur && g.visible && this.previewAnim !== false) { r.update(dt); any = true; } });
     if (any) this.dirty = true; return any;
   }
 
   // ---- animation (movies) -------------------------------------------------------------------------------------
   applyPose(t) {
+    this.curT = t;
     this.project.objects.forEach(o => {
       const g = this.nodes.get(o.id); if (!g) return;
+      this.poseRig(g, o, t);
       const tr = this.project.anim.tracks[o.id]; if (!tr) return;
       const p = C.poseAt(this.project.anim, o, t);
       g.position.fromArray(p.position); g.rotation.set(p.rotation[0] * DEG, p.rotation[1] * DEG, p.rotation[2] * DEG, "XYZ");
@@ -351,6 +358,18 @@ export class Stage {
     });
     this.scene.updateMatrixWorld(true);
     this.dirty = true; this.ptInvalidate();
+  }
+
+  /** a character at movie time t: the clip that is playing on the timeline, plus any keyed bone poses */
+  poseRig(g, o, t) {
+    const r = g.userData.rig; if (!r) return;
+    const A = this.project.anim, list = (A.clips || []).filter(c => c.id === o.id).sort((a, b) => a.t - b.t); let use = null; list.forEach(c => { if (c.t <= t + 1e-6) use = c; });
+    r.pose = Object.assign({}, o.pose || {}); const tr = A.tracks[o.id] || {};
+    Object.keys(tr).forEach(k => { if (k.indexOf("bone:") === 0) { const v = C.sampleTrack(tr[k], t); if (v) r.pose[k.slice(5)] = v; } });
+    if (use && r.action(use.clip)) r.setTime(use.clip, Math.max(0, t - use.t) * (use.speed || 1), use.loop !== false);
+    else if (!use && o.anim && o.anim.clip && r.action(o.anim.clip)) r.setTime(o.anim.clip, t * (o.anim.speed || 1), o.anim.loop !== false);
+    else { r.stop(); r.pose = Object.assign({}, r.pose); }
+    r.applyPose();
   }
 
   /** look through a camera object (movie view). Returns false if there is none. */

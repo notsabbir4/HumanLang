@@ -26,8 +26,10 @@ def node(code):
 class Core(unittest.TestCase):
     def test_new_projects(self):
         out = json.loads(node('console.log(JSON.stringify(["game","movie"].map(k=>{const p=C.newProject("T",k,"empty");return [p.kind,p.objects.map(o=>o.type)]})))'))
-        self.assertEqual(out[0], ["game", ["plane", "light", "cube"]])
-        self.assertEqual(out[1], ["movie", ["plane", "light", "camera"]])
+        self.assertEqual(out[0][0], "game")
+        self.assertIn("light", out[0][1]); self.assertIn("model", out[0][1]); self.assertGreater(len(out[0][1]), 20)
+        self.assertEqual(out[1][0], "movie")
+        self.assertEqual(out[1][1].count("camera"), 1); self.assertIn("light", out[1][1])
 
     def test_open_checks_the_file(self):
         bad = node('try{C.validate({format:"nope"})}catch(e){console.log(e.message)}')
@@ -47,7 +49,7 @@ class Core(unittest.TestCase):
 
     def test_game_script(self):
         text = node('console.log(C.exportHL(C.newProject("Coin run","game","coins")))')
-        for want in ("make a scene called world", "put a sphere called", "open a window for world", "key pressed", "delete t5_coin_1 from world", "say \"You got them all!\""):
+        for want in ("make a scene called world", "put a sphere called", "open a window for world", "key pressed", "_coin_1 from world", "say \"You got them all!\""):
             self.assertIn(want, text)
 
     def test_movie_script_has_every_frame(self):
@@ -251,9 +253,9 @@ class Browser(unittest.TestCase):
         lit = pg.evaluate("""()=>{const c=__studio.stage.renderer.domElement,t=document.createElement('canvas');t.width=64;t.height=64;const x=t.getContext('2d');x.drawImage(c,0,0,64,64);const d=x.getImageData(0,0,64,64).data;const s=new Set();for(let i=0;i<d.length;i+=4)s.add(d[i]+','+d[i+1]+','+d[i+2]);return s.size}""")
         self.assertGreater(lit, 20)
         pg.evaluate("__studioApi.togglePlay()")
-        pg.keyboard.down("KeyW"); pg.wait_for_timeout(1200); pg.keyboard.up("KeyW")
-        z = pg.evaluate("__studio.stage.play.pos.z")
-        self.assertLess(z, -0.2)
+        pg.wait_for_timeout(1500)
+        z0 = pg.evaluate("__studio.stage.play.pos.z")
+        pg.keyboard.down("KeyW"); pg.wait_for_function(f"__studio.stage.play.pos.z < {z0 - 0.5}", timeout=40000); pg.keyboard.up("KeyW")
         pg.evaluate("__studioApi.togglePlay()")
         self.assertEqual(self.errors, [])
         pg.close()
@@ -305,7 +307,7 @@ class Browser(unittest.TestCase):
             p2.on("pageerror", lambda e: errs.append(str(e)))
             p2.goto("file://" + f)
             p2.wait_for_timeout(3500)
-            self.assertIn("Coins: 0 / 5", p2.inner_text("body"))
+            self.assertIn("Coins: 0 / 13", p2.inner_text("body"))
             self.assertEqual(errs, [])
             p2.close()
 
@@ -351,7 +353,7 @@ class Browser(unittest.TestCase):
         pg.goto(f"http://127.0.0.1:{self.srv.server_port}/play.html?cinematic=1")
         pg.wait_for_function("window.__studioReady")
         pg.evaluate("()=>{const p=HLStudioCore.newProject('T','game','physics');p.id='g';p.settings.quality='ultra';__studioApi.openProject(p,true)}")
-        pg.wait_for_timeout(6000)
+        pg.wait_for_function("()=>{const g=__studio.stage.gi;if(!g||!g.data)return false;let n=0;for(let i=0;i<g.data[0].length;i+=4)if(g.data[0][i]!==0)n++;return n>3}", timeout=90000)
         r = pg.evaluate("()=>{const g=__studio.stage.gi;let nz=0;if(g)for(let i=0;i<g.data[0].length;i+=4)if(g.data[0][i]!==0)nz++;return {on:!!(g&&g.enabled),probes:nz}}")
         self.assertTrue(r["on"])
         self.assertGreater(r["probes"], 3)

@@ -60,85 +60,196 @@
     return p;
   }
 
+  // ---- sample projects --------------------------------------------------------------------------
+  var HERO_ANIM = { clip: "", speed: 1, loop: true, idle: "Idle", walk: "Walk", run: "Run", jump: "Jump", fall: "Fall" };
+  function beh(kind, extra) { return Object.assign({ kind: kind, speed: 90, distance: 3, axis: "x", value: 1 }, extra || {}); }
+  /** a quick builder: shape, name, position, size, colour, options (rot, mat, beh, phys, shadow) */
+  function put(p, type, name, pos, size, color, o) {
+    o = o || {};
+    var ob = makeObject(type, { name: name, position: pos, scale: size || [1, 1, 1], rotation: o.rot || [0, 0, 0], material: Object.assign({ color: color, roughness: 0.75, metalness: 0 }, o.mat || {}) });
+    if (o.beh) ob.behaviour = typeof o.beh === "string" ? beh(o.beh) : o.beh;
+    if (o.phys) ob.physics = Object.assign({ body: "dynamic", shape: "auto", mass: 1, friction: 0.7, bounce: 0.1 }, o.phys);
+    if (o.shadow === false) { ob.castShadow = false; }
+    p.objects.push(ob); return ob;
+  }
+  function sun(p, color, intensity, pos) { return p.objects.push(makeObject("light", { name: "Sun", light: { kind: "sun", color: color, intensity: intensity, distance: 0, angle: 45 }, position: pos })); }
+  function lamp(p, name, kind, color, intensity, dist, pos) { var l = makeObject("light", { name: name, light: { kind: kind, color: color, intensity: intensity, distance: dist, angle: 50 }, position: pos }); l.castShadow = false; p.objects.push(l); return l; }
+  function hero(p, pos, rot) { return p.objects.push(makeObject("model", { name: "Hero", asset: "builtin:mannequin", position: pos, rotation: rot || [0, 0, 0], behaviour: beh("player"), anim: Object.assign({}, HERO_ANIM) })); }
+  function gem(p, name, pos, color) { return put(p, "cone", name, pos, [0.5, 0.9, 0.5], color || "#38e1ff", { mat: { metalness: 0.2, roughness: 0.15, emissive: color || "#38e1ff", emissiveIntensity: 1.4 }, beh: "pickup", shadow: false }); }
+  function coin(p, name, pos) { return put(p, "sphere", name, pos, [0.7, 0.7, 0.7], "#ffd60a", { mat: { metalness: 0.9, roughness: 0.25, emissive: "#8a6200", emissiveIntensity: 0.8 }, beh: "pickup" }); }
+  function pine(p, x, y, z, k) { put(p, "cylinder", "Trunk", [x, y + 0.6 * k, z], [0.35 * k, 1.2 * k, 0.35 * k], "#5a3b22"); put(p, "cone", "Pine", [x, y + 2.2 * k, z], [1.9 * k, 2.6 * k, 1.9 * k], "#2d7a46"); put(p, "cone", "Pine top", [x, y + 3.4 * k, z], [1.35 * k, 2.0 * k, 1.35 * k], "#35905a"); }
+  /** a small wooden cabin with a roof, chimney, door and glowing windows, front facing +z */
+  function cabin(p, x, z, solid) {
+    var sol = solid ? "solid" : undefined;
+    put(p, "cube", "Cabin walls", [x, 1.25, z], [4.4, 2.5, 3.6], "#9b6a3c", { beh: sol, mat: { roughness: 0.9 } });
+    [[4.4, 2.75], [3.4, 3.25], [2.4, 3.75], [1.4, 4.25]].forEach(function (g, i) { put(p, "cube", "Gable " + (i + 1), [x, g[1], z], [g[0], 0.5, 3.5], "#8a5c33", { mat: { roughness: 0.9 } }); });
+    put(p, "cube", "Roof left", [x - 1.32, 3.45, z], [3.0, 0.2, 4.3], "#7a2e2a", { rot: [0, 0, 32], mat: { roughness: 0.8 } });
+    put(p, "cube", "Roof right", [x + 1.32, 3.45, z], [3.0, 0.2, 4.3], "#7a2e2a", { rot: [0, 0, -32], mat: { roughness: 0.8 } });
+    put(p, "cube", "Chimney", [x + 1.4, 4.2, z - 0.8], [0.7, 2.2, 0.7], "#6e6a66", { mat: { roughness: 1 } });
+    put(p, "cube", "Door", [x, 0.95, z + 1.82], [0.95, 1.9, 0.12], "#4a2c17");
+    put(p, "cube", "Window", [x - 1.4, 1.5, z + 1.82], [0.9, 0.8, 0.1], "#ffcf7a", { mat: { emissive: "#ff9d2e", emissiveIntensity: 1.6 }, shadow: false });
+    put(p, "cube", "Window", [x + 1.4, 1.5, z + 1.82], [0.9, 0.8, 0.1], "#ffcf7a", { mat: { emissive: "#ff9d2e", emissiveIntensity: 1.6 }, shadow: false });
+    put(p, "cube", "Step", [x, 0.12, z + 2.3], [1.6, 0.24, 0.8], "#7d7870");
+    lamp(p, "Cabin light", "point", "#ffb85c", 14, 10, [x, 1.6, z + 2.6]);
+  }
+  function campfire(p, x, z) {
+    for (var i = 0; i < 6; i++) { var a = i / 6 * Math.PI * 2; put(p, "sphere", "Fire stone", [x + Math.cos(a) * 0.75, 0.18, z + Math.sin(a) * 0.75], [0.4, 0.3, 0.4], "#6f6f74"); }
+    put(p, "cylinder", "Log", [x, 0.25, z], [0.22, 1.3, 0.22], "#4b2f1a", { rot: [0, 0, 80] }); put(p, "cylinder", "Log", [x, 0.25, z], [0.22, 1.3, 0.22], "#4b2f1a", { rot: [80, 0, 0] });
+    put(p, "cone", "Flame", [x, 0.75, z], [0.55, 1.1, 0.55], "#ffb02e", { mat: { emissive: "#ff6a00", emissiveIntensity: 2.4, roughness: 0.4 }, shadow: false });
+    lamp(p, "Fire light", "point", "#ff8a2e", 38, 16, [x, 1.1, z]);
+  }
+  function mountains(p, z, tint) {
+    [[-90, 56, 46, "#6f7f9f"], [-40, 74, 62, "#667797"], [30, 96, 70, "#5f7090"], [95, 62, 50, "#6f7f9f"], [150, 50, 40, "#7a89a6"]].forEach(function (m) {
+      put(p, "cone", "Mountain", [m[0], m[2] / 2 - 8, z], [m[1], m[2], m[1] * 0.7], m[3], { mat: { roughness: 1 }, shadow: false });
+      put(p, "cone", "Snow cap", [m[0], m[2] * 0.82 - 8, z], [m[1] * 0.34, m[2] * 0.36, m[1] * 0.24], "#f2f6ff", { mat: { roughness: 1 }, shadow: false });
+    });
+  }
+  function clouds(p, seed) {
+    [[-40, 46, -60, 1], [20, 52, -90, 1.4], [70, 44, -40, 1.1], [-80, 50, -20, 1.3], [0, 58, -130, 1.8]].forEach(function (c, i) {
+      for (var k = 0; k < 4; k++) put(p, "sphere", "Cloud", [c[0] + k * 7 * c[3] - 10, c[1] + (k % 2) * 2, c[2] + (k % 3) * 3], [14 * c[3], 5 * c[3], 9 * c[3]], "#ffffff", { mat: { roughness: 1, emissive: "#c9d6ea", emissiveIntensity: 0.35 }, shadow: false });
+    });
+  }
+
   var TEMPLATES = {
-    "game:empty": function (p) {
-      p.objects.push(makeObject("plane", { name: "Ground", scale: [30, 1, 30], material: { color: "#7a8c6a", roughness: 0.9, metalness: 0 }, behaviour: { kind: "solid" } }));
-      p.objects.push(makeObject("light", { name: "Sun", light: { kind: "sun", color: "#fff4e0", intensity: 3, distance: 0, angle: 45 }, position: [8, 14, 6] }));
-      p.objects.push(makeObject("cube", { name: "Player", position: [0, 0.5, 0], material: { color: "#e63946", roughness: 0.4 }, behaviour: { kind: "player" } }));
+    "game:empty": function (p) {   // Starter: a sunny meadow, a path, a few trees and a character to walk with
+      p.settings.title = "Starter meadow"; p.settings.fog = 0.1; p.settings.bloom = 0.25; p.settings.sunElevation = 34; p.settings.audio.music = "builtin:music_calm"; p.settings.audio.musicVolume = 0.3;
+      put(p, "plane", "Ground", [0, 0, 0], [80, 1, 80], "#6f9b52", { beh: "solid", mat: { roughness: 1 } });
+      put(p, "plane", "Path", [0, 0.015, -6], [3.2, 1, 40], "#c9b88f", { mat: { roughness: 1 }, shadow: false });
+      for (var i = 0; i < 12; i++) put(p, "cube", "Path stone", [(i % 2 ? 0.5 : -0.5), 0.03, 8 - i * 3], [1.2, 0.06, 1.2], "#b4a57e", { mat: { roughness: 1 }, shadow: false });
+      sun(p, "#fff1d6", 3.2, [30, 36, 20]);
+      hero(p, [0, 0, 6]);
+      [[-8, -6, 1.3], [-12, 2, 1.0], [9, -10, 1.5], [12, -2, 1.1], [-6, -18, 1.4], [7, -22, 1.2], [-14, -12, 1.0], [15, 8, 1.2]].forEach(function (t) { pine(p, t[0], 0, t[1], t[2]); });
+      [[4, 2], [-5, -3], [6, -14], [-9, -9]].forEach(function (r, i) { put(p, "sphere", "Rock", [r[0], 0.25, r[1]], [1.2 + i * 0.2, 0.7, 1 + i * 0.2], "#8a8d93", { mat: { roughness: 1 }, beh: "solid" }); });
+      [[3, 0, -2], [-3, 0, -9], [2, 0, -15], [-2, 0, -21]].forEach(function (c, i) { gem(p, "Gem " + (i + 1), [c[0], 0.9, c[2]]); });
+      put(p, "cube", "Signpost", [2.4, 0.9, 3], [0.14, 1.8, 0.14], "#5a3b22"); put(p, "cube", "Sign", [2.4, 1.7, 3], [1.2, 0.5, 0.08], "#c9a46a");
+      mountains(p, -150);
     },
-    "game:world": function (p) {
-      p.settings.title = "Open world"; p.settings.audio.music = "builtin:music_calm"; p.settings.audio.musicVolume = 0.35; p.settings.fog = 0.12; p.settings.bloom = 0.2; p.settings.sunElevation = 35;
-      p.objects.push(makeObject("terrain", { name: "Land", terrain: { size: 480, height: 26, scale: 0.008, octaves: 6, seed: 4, flat: 16 } }));
-      p.objects.push(makeObject("light", { name: "Sun", light: { kind: "sun", color: "#fff1d6", intensity: 3.2, distance: 0, angle: 45 }, position: [60, 80, 40] }));
-      p.objects.push(makeObject("model", { name: "Hero", asset: "builtin:mannequin", position: [0, 0, 6], behaviour: { kind: "player" }, anim: { clip: "", speed: 1, loop: true, idle: "Idle", walk: "Walk", run: "Run", jump: "Jump", fall: "Fall" } }));
-      p.objects.push(makeObject("scatter", { name: "Pine forest", position: [0, 0, 0], scatter: { shape: "pine", count: 5000, radius: 220, seed: 5, scaleMin: 0.9, scaleMax: 1.9, terrain: "", maxSlope: 0.55, cell: 30, distance: 210, avoid: 18, tint: "#ffffff" } }));
-      p.objects.push(makeObject("scatter", { name: "Rocks", position: [0, 0, 0], scatter: { shape: "rock", count: 900, radius: 220, seed: 9, scaleMin: 0.6, scaleMax: 2.4, terrain: "", maxSlope: 0.9, cell: 30, distance: 160, avoid: 10, tint: "#ffffff" } }));
-      p.objects.push(makeObject("scatter", { name: "Grass", position: [0, 0, 0], scatter: { shape: "grass", count: 4000, radius: 70, seed: 2, scaleMin: 0.8, scaleMax: 1.4, terrain: "", maxSlope: 0.4, cell: 20, distance: 70, avoid: 0, tint: "#ffffff" } }));
-      for (var i = 0; i < 6; i++) { var a = i / 6 * Math.PI * 2; p.objects.push(makeObject("sphere", { name: "Coin " + (i + 1), position: [Math.cos(a) * 11, 1.1, Math.sin(a) * 11], scale: [0.7, 0.7, 0.7], material: { color: "#ffd60a", metalness: 0.9, roughness: 0.25, emissive: "#6b5300", emissiveIntensity: 0.6 }, behaviour: { kind: "pickup" } })); }
-      [[4, 0.5, -3], [4.6, 1.5, -3], [4.3, 0.5, -4.1], [5.1, 0.5, -4.4]].forEach(function (q, k) { p.objects.push(makeObject("cube", { name: "Crate " + (k + 1), position: q, material: { color: "#b5833c", roughness: 0.8, metalness: 0 }, physics: { body: "dynamic", shape: "auto", mass: 4, friction: 0.8, bounce: 0.1 } })); });
-    },
-    "game:physics": function (p) {
-      TEMPLATES["game:empty"](p); p.settings.title = "Physics toys";
-      p.objects[2].type = "model"; p.objects[2].asset = "builtin:mannequin"; p.objects[2].name = "Hero"; p.objects[2].position = [0, 0, 8]; p.objects[2].material = null; p.objects[2].anim = { clip: "", speed: 1, loop: true, idle: "Idle", walk: "Walk", run: "Run", jump: "Jump", fall: "Fall" };
-      for (var r = 0; r < 4; r++) for (var c = 0; c < 4 - r; c++) p.objects.push(makeObject("cube", { name: "Crate", position: [-3 + c * 1.05 + r * 0.52, 0.5 + r * 1.0, -2], material: { color: ["#e76f51", "#f4a261", "#e9c46a", "#2a9d8f"][r], roughness: 0.6 }, physics: { body: "dynamic", mass: 2, friction: 0.7, bounce: 0.1 } }));
-      for (var b = 0; b < 4; b++) p.objects.push(makeObject("sphere", { name: "Ball", position: [3 + b * 0.3, 1 + b * 1.2, -1 - b * 0.2], material: { color: "#e63946", metalness: 0.2, roughness: 0.25 }, physics: { body: "dynamic", mass: 1, friction: 0.5, bounce: 0.75 } }));
-      p.objects.push(makeObject("cube", { name: "Ramp", position: [5, 0.7, 3], rotation: [0, 0, -22], scale: [6, 0.4, 3], material: { color: "#264653" }, behaviour: { kind: "solid" } }));
-    },
-    "game:coins": function (p) {
-      TEMPLATES["game:empty"](p);
-      var plat = [[5, 1, -4, 4, 1], [-6, 2, -8, 4, 1], [3, 3.2, -13, 5, 1], [-3, 4.4, -18, 4, 1]];
-      plat.forEach(function (q, i) {
-        p.objects.push(makeObject("cube", { name: "Platform " + (i + 1), position: [q[0], q[1] - 0.5, q[2]], scale: [q[3], 1, q[3]], material: { color: "#264653", roughness: 0.6 }, behaviour: { kind: "solid" } }));
-        p.objects.push(makeObject("sphere", { name: "Coin " + (i + 1), position: [q[0], q[1] + 1, q[2]], scale: [0.7, 0.7, 0.7], material: { color: "#ffd60a", metalness: 0.9, roughness: 0.25, emissive: "#6b5300", emissiveIntensity: 0.6 }, behaviour: { kind: "pickup" } }));
+    "game:coins": function (p) {   // Sky islands: jump across floating islands, dodge spinners, avoid the lava, reach the ring
+      p.settings.title = "Sky islands"; p.settings.ground = false; p.settings.fog = 0.16; p.settings.bloom = 0.4; p.settings.sunElevation = 24; p.settings.skyColor = "#8fc7ff"; p.settings.speed = 7; p.settings.jump = 10; p.settings.gravity = 24; p.settings.audio.music = "builtin:music_action"; p.settings.audio.musicVolume = 0.3;
+      sun(p, "#ffe6c0", 3.3, [24, 30, 12]);
+      put(p, "cube", "Lava sea", [0, -8, -30], [400, 2, 400], "#8a1c00", { mat: { emissive: "#ff4d00", emissiveIntensity: 1.5, roughness: 0.6 }, beh: "hazard", shadow: false });
+      var isl = [[0, 0, 0, 9], [0, 0.7, -10, 5], [8, 1.6, -15, 4.5], [16, 2.7, -13, 4.5], [21, 3.9, -6, 4.5], [17, 5.1, 2, 6]];
+      isl.forEach(function (q, i) {
+        put(p, "cube", "Island " + (i + 1), [q[0], q[1] - 1.5, q[2]], [q[3], 3, q[3]], "#6b4a2f", { beh: "solid", mat: { roughness: 1 } });
+        put(p, "cube", "Grass " + (i + 1), [q[0], q[1] + 0.09, q[2]], [q[3] + 0.2, 0.18, q[3] + 0.2], "#58a94a", { mat: { roughness: 1 }, shadow: false });
+        put(p, "cone", "Rock under " + (i + 1), [q[0], q[1] - 4.6, q[2]], [q[3] * 0.8, 3.4, q[3] * 0.8], "#5a4030", { rot: [180, 0, 0], mat: { roughness: 1 } });
       });
-      p.objects.push(makeObject("cube", { name: "Spinner", position: [-5, 0.6, 3], scale: [4, 0.6, 0.6], material: { color: "#e76f51" }, behaviour: { kind: "spinner", speed: 120, distance: 3, axis: "y", value: 1 } }));
-      p.objects.push(makeObject("sphere", { name: "Coin 5", position: [-5, 1.2, 8], scale: [0.7, 0.7, 0.7], material: { color: "#ffd60a", metalness: 0.9, roughness: 0.25, emissive: "#6b5300", emissiveIntensity: 0.6 }, behaviour: { kind: "pickup" } }));
-      p.settings.title = "Coin run";
+      hero(p, [0, 0.2, 2.5]);
+      pine(p, -3, 0, -2, 1.1); pine(p, 3.2, 0, -3, 0.9); pine(p, -3.4, 0, 3, 0.8);
+      pine(p, 9.5, 1.6, -16, 0.7); pine(p, 22.2, 3.9, -7.4, 0.8);
+      put(p, "cube", "Spinner A", [8, 2.4, -15], [4.6, 0.5, 0.5], "#e63946", { beh: beh("spinner", { speed: 110, axis: "y" }), mat: { emissive: "#6a0f17", emissiveIntensity: 0.6 } });
+      put(p, "cube", "Spinner B", [21, 4.7, -6], [4.6, 0.5, 0.5], "#e63946", { beh: beh("spinner", { speed: 140, axis: "y" }), mat: { emissive: "#6a0f17", emissiveIntensity: 0.6 } });
+      [[0, 1.1, -3], [-2, 1.1, 3], [2, 1.1, 3], [0, 1.8, -10], [8, 2.7, -17], [6.6, 2.7, -13.6], [16, 3.8, -13], [14.6, 3.8, -11], [21, 5.0, -4.4], [18, 6.2, 2], [15.5, 6.2, 3.5], [19.5, 6.2, 0.5]].forEach(function (c, i) { coin(p, "Coin " + (i + 1), c); });
+      gem(p, "Big gem", [17, 6.2, 5], "#ff4fd8");
+      put(p, "torus", "Goal ring", [17, 7.2, -0.5], [3, 3, 3], "#38e1ff", { rot: [0, 0, 0], beh: "goal", mat: { emissive: "#38e1ff", emissiveIntensity: 2, metalness: 0.4, roughness: 0.2 }, shadow: false });
+      put(p, "cylinder", "Flag pole", [19.8, 6.9, -0.8], [0.12, 3.6, 0.12], "#e8e8ee", { mat: { metalness: 0.8, roughness: 0.3 } }); put(p, "cube", "Flag", [20.5, 8.2, -0.8], [1.3, 0.8, 0.06], "#ffd60a", { mat: { emissive: "#6b5300", emissiveIntensity: 0.6 } });
+      mountains(p, -170); clouds(p);
     },
-    "movie:world": function (p) {
-      p.settings.background = "sky"; p.settings.fog = 0.2; p.settings.bloom = 0.35; p.settings.duration = 10; p.settings.sunElevation = 14; p.settings.audio.music = "builtin:music_calm"; p.settings.audio.musicVolume = 0.4;
-      p.objects.push(makeObject("terrain", { name: "Land", terrain: { size: 480, height: 30, scale: 0.008, octaves: 6, seed: 11, flat: 20 } }));
-      p.objects.push(makeObject("light", { name: "Sun", light: { kind: "sun", color: "#ffd9a8", intensity: 3.4, distance: 0, angle: 45 }, position: [80, 36, -50] }));
-      p.objects.push(makeObject("scatter", { name: "Pine forest", position: [0, 0, 0], scatter: { shape: "pine", count: 6000, radius: 230, seed: 6, scaleMin: 1, scaleMax: 2.2, terrain: "", maxSlope: 0.55, cell: 30, distance: 260, avoid: 22, tint: "#ffffff" } }));
+    "game:world": function (p) {   // Open world: hills, forest, a cabin with a campfire, a pond, standing stones and gems to find
+      p.settings.title = "Open world"; p.settings.audio.music = "builtin:music_calm"; p.settings.audio.musicVolume = 0.3; p.settings.fog = 0.16; p.settings.bloom = 0.28; p.settings.sunElevation = 26; p.settings.exposure = 1.05;
+      p.objects.push(makeObject("terrain", { name: "Land", terrain: { size: 480, height: 28, scale: 0.008, octaves: 6, seed: 4, flat: 20 } }));
+      sun(p, "#ffd9a0", 3.4, [70, 60, 40]);
+      hero(p, [2, 0, 9]);
+      p.objects.push(makeObject("scatter", { name: "Pine forest", position: [0, 0, 0], scatter: { shape: "pine", count: 5500, radius: 230, seed: 5, scaleMin: 0.9, scaleMax: 2.0, terrain: "", maxSlope: 0.55, cell: 30, distance: 220, avoid: 20, tint: "#ffffff" } }));
+      p.objects.push(makeObject("scatter", { name: "Rocks", position: [0, 0, 0], scatter: { shape: "rock", count: 900, radius: 230, seed: 9, scaleMin: 0.6, scaleMax: 2.6, terrain: "", maxSlope: 0.9, cell: 30, distance: 170, avoid: 12, tint: "#ffffff" } }));
+      p.objects.push(makeObject("scatter", { name: "Bushes", position: [0, 0, 0], scatter: { shape: "bush", count: 1400, radius: 150, seed: 12, scaleMin: 0.7, scaleMax: 1.5, terrain: "", maxSlope: 0.5, cell: 24, distance: 110, avoid: 8, tint: "#ffffff" } }));
+      p.objects.push(makeObject("scatter", { name: "Grass", position: [0, 0, 0], scatter: { shape: "grass", count: 7000, radius: 70, seed: 2, scaleMin: 0.35, scaleMax: 0.7, terrain: "", maxSlope: 0.4, cell: 20, distance: 70, avoid: 0, tint: "#ffffff" } }));
+      cabin(p, -10, -8, true); campfire(p, -3.5, -2);
+      put(p, "cylinder", "Pond", [8, 0.04, 5], [9, 0.05, 7], "#2b78b8", { mat: { metalness: 0.1, roughness: 0.05, opacity: 0.78, emissive: "#0b2a44", emissiveIntensity: 0.4 }, shadow: false });
+      for (var i = 0; i < 7; i++) { var a = i / 7 * Math.PI * 2; put(p, "cube", "Standing stone", [9 + Math.cos(a) * 6.5, 1.5, -9 + Math.sin(a) * 6.5], [0.9, 3, 0.55], "#7d8087", { rot: [0, -a * 57.3, (i % 3 - 1) * 3], mat: { roughness: 1 }, beh: "solid" }); }
+      put(p, "cube", "Altar", [9, 0.45, -9], [2, 0.9, 1.2], "#6c6f76", { mat: { roughness: 1 }, beh: "solid" });
+      [[-2, 0.9, 10], [14, 0.9, 1], [-14, 0.9, 6], [9, 1.2, -9], [-6, 0.9, -15], [4, 0.9, -16], [16, 0.9, -4]].forEach(function (g, i) { gem(p, "Crystal " + (i + 1), g, i % 2 ? "#ff7af0" : "#38e1ff"); });
+      [[3.4, 0.5, -4.2], [4.5, 0.5, -4.4], [3.9, 1.5, -4.3]].forEach(function (q, k) { put(p, "cube", "Crate " + (k + 1), q, [1, 1, 1], "#b5833c", { phys: { body: "dynamic", mass: 4, friction: 0.8 } }); });
+    },
+    "game:physics": function (p) {   // Physics toys: a bowling lane, a row of dominoes and a crate pyramid
+      p.settings.title = "Physics toys"; p.settings.fog = 0.02; p.settings.skyColor = "#6fa6e8"; p.settings.bloom = 0.25; p.settings.sunElevation = 40; p.settings.audio.music = "builtin:music_action"; p.settings.audio.musicVolume = 0.2;
+      sun(p, "#fff4e0", 3.1, [14, 24, 12]);
+      put(p, "plane", "Floor", [0, 0, -2], [70, 1, 70], "#8e97aa", { beh: "solid", mat: { roughness: 0.6 } });
+      put(p, "plane", "Lane", [0, 0.012, -9], [4.6, 1, 22], "#c8935a", { mat: { roughness: 0.35 }, shadow: false });
+      put(p, "cube", "Gutter left", [-2.6, 0.2, -9], [0.5, 0.4, 22], "#3a3f4b", { beh: "solid" }); put(p, "cube", "Gutter right", [2.6, 0.2, -9], [0.5, 0.4, 22], "#3a3f4b", { beh: "solid" });
+      put(p, "cube", "Back wall", [0, 1.2, -20.5], [6, 2.4, 0.6], "#2c303a", { beh: "solid" });
+      put(p, "cube", "Ramp", [0, 1.5, 3.5], [3.2, 0.4, 10], "#2a9d8f", { rot: [-16, 0, 0], beh: "solid", mat: { roughness: 0.4 } });
+      put(p, "cube", "Ramp rail L", [-1.7, 1.9, 3.5], [0.2, 0.5, 10], "#1f776c", { rot: [-16, 0, 0], beh: "solid" }); put(p, "cube", "Ramp rail R", [1.7, 1.9, 3.5], [0.2, 0.5, 10], "#1f776c", { rot: [-16, 0, 0], beh: "solid" });
+      put(p, "sphere", "Bowling ball", [0, 3.95, 7.6], [1.2, 1.2, 1.2], "#1b2a6b", { mat: { metalness: 0.5, roughness: 0.12 }, phys: { body: "dynamic", mass: 6, friction: 0.35, bounce: 0.15 } });
+      var rows = [4, 3, 2, 1];
+      rows.forEach(function (n, r) { for (var k = 0; k < n; k++) put(p, "cylinder", "Pin", [(k - (n - 1) / 2) * 0.62, 0.55, -14 - r * 0.55], [0.34, 1.1, 0.34], "#f5f5f0", { mat: { roughness: 0.3 }, phys: { body: "dynamic", mass: 0.6, friction: 0.5, bounce: 0.2 } }); });
+      for (var d = 0; d < 16; d++) put(p, "cube", "Domino", [-16 + d * 0.62, 0.6, -3 - Math.sin(d * 0.3) * 1.2], [0.16, 1.2, 0.7], ["#e63946", "#f4a261", "#e9c46a", "#2a9d8f", "#457b9d"][d % 5], { rot: [0, Math.cos(d * 0.3) * 17, 0], phys: { body: "dynamic", mass: 0.8, friction: 0.5, bounce: 0 } });
+      put(p, "sphere", "Domino starter", [-16.3, 3.4, -3], [0.7, 0.7, 0.7], "#e63946", { mat: { metalness: 0.3, roughness: 0.2 }, phys: { body: "dynamic", mass: 2, friction: 0.5, bounce: 0.3 } });
+      for (var r2 = 0; r2 < 5; r2++) for (var c = 0; c < 5 - r2; c++) put(p, "cube", "Crate", [9 - 2.1 + c * 1.04 + r2 * 0.52, 0.5 + r2, -6], [1, 1, 1], ["#e76f51", "#f4a261", "#e9c46a", "#2a9d8f", "#457b9d"][r2], { mat: { roughness: 0.55 }, phys: { body: "dynamic", mass: 2, friction: 0.7, bounce: 0.1 } });
+      put(p, "sphere", "Crate smasher", [9, 6.5, -1], [1.3, 1.3, 1.3], "#e63946", { mat: { metalness: 0.4, roughness: 0.2 }, phys: { body: "dynamic", mass: 10, friction: 0.5, bounce: 0.3 } });
+      hero(p, [0, 0, 13]);
+    },
+    "movie:empty": function (p) {   // Studio: a soft backdrop, key and fill lights, and a camera
+      p.settings.background = "color"; p.settings.skyColor = "#2a2d36"; p.settings.fog = 0; p.settings.bloom = 0.25; p.settings.environment = 0.5; p.settings.duration = 8;
+      put(p, "plane", "Floor", [0, 0, 0], [60, 1, 60], "#6b7080", { mat: { roughness: 0.3, metalness: 0.05 } });
+      put(p, "plane", "Backdrop", [0, 12, -14], [60, 1, 24], "#3d4352", { rot: [90, 0, 0], mat: { roughness: 0.9 }, shadow: false });
+      p.objects.push(makeObject("light", { name: "Key light", light: { kind: "sun", color: "#fff1dc", intensity: 2.6, distance: 0, angle: 45 }, position: [8, 14, 8] }));
+      lamp(p, "Fill light", "point", "#a9c7ff", 60, 40, [-9, 5, 8]); lamp(p, "Rim light", "point", "#ffd9a8", 70, 40, [0, 6, -9]);
+      p.objects.push(makeObject("model", { name: "Actor", asset: "builtin:mannequin", position: [0, 0, 0], rotation: [0, 20, 0], anim: { clip: "Idle", speed: 1, loop: true, idle: "", walk: "", jump: "", fall: "" } }));
+      var cam = makeObject("camera", { name: "Camera", position: [3.6, 1.7, 6], rotation: [-5, 31, 0] }); cam.camera.fov = 40; p.objects.push(cam);
+    },
+    "movie:showcase": function (p) {   // Product shot: three shiny objects on a mirror-like floor, rim lights, an orbit and a close-up cut
+      p.settings.background = "color"; p.settings.skyColor = "#07090f"; p.settings.bloom = 0.4; p.settings.environment = 0.9; p.settings.duration = 8; p.settings.exposure = 1.1;
+      p.settings.cinematic = { samples: 160, bounces: 6, tiles: 1, dof: true, fstop: 2.4, focus: 9 };
+      put(p, "plane", "Floor", [0, 0, 0], [80, 1, 80], "#252b3a", { mat: { metalness: 0.4, roughness: 0.3 } });
+      p.objects.push(makeObject("light", { name: "Key light", light: { kind: "sun", color: "#dfe8ff", intensity: 3.2, distance: 0, angle: 45 }, position: [6, 12, 8] }));
+      lamp(p, "Magenta rim", "point", "#ff3d9a", 30, 40, [-9, 3, -4]); lamp(p, "Cyan rim", "point", "#2de2ff", 30, 40, [9, 3, -4]); lamp(p, "Top light", "spot", "#ffffff", 80, 30, [0, 9, 2]);
+      put(p, "plane", "Back wall", [0, 8, -9], [40, 1, 16], "#16203a", { rot: [90, 0, 0], shadow: false });
+      var cube = put(p, "cube", "Hero cube", [0, 1, 0], [1.7, 1.7, 1.7], "#e63946", { mat: { metalness: 0.35, roughness: 0.2 } });
+      var ball = put(p, "sphere", "Chrome ball", [3.4, 1.1, 0.6], [2.1, 2.1, 2.1], "#ffffff", { mat: { metalness: 1, roughness: 0.03 } });
+      var ring = put(p, "torus", "Gold ring", [-3.4, 1.4, 0.4], [1.9, 1.9, 1.9], "#ffd60a", { rot: [70, 0, 0], mat: { metalness: 1, roughness: 0.15, emissive: "#3a2d00", emissiveIntensity: 0.7 } });
+      put(p, "cylinder", "Pedestal", [0, 0.1, 0], [3.4, 0.2, 3.4], "#1b1f2a", { mat: { metalness: 0.6, roughness: 0.25 } });
+      var camA = makeObject("camera", { name: "Wide camera", position: [9, 3.6, 10], rotation: [-12, 41, 0] }); camA.camera.fov = 40;
+      var camB = makeObject("camera", { name: "Hero shot camera", position: [-1.5, 1.8, 8.5], rotation: [-6, -9, 0] }); camB.camera.fov = 38;
+      p.objects.push(camA, camB);
+      setKey(p.anim, cube.id, "rotation", 0, [0, 0, 0]); setKey(p.anim, cube.id, "rotation", 8, [0, 360, 0]); setKey(p.anim, cube.id, "position", 0, [0, 1.1, 0]); setKey(p.anim, cube.id, "position", 4, [0, 1.6, 0]); setKey(p.anim, cube.id, "position", 8, [0, 1.1, 0]);
+      setKey(p.anim, ball.id, "position", 0, [3.4, 1.1, 0.6]); setKey(p.anim, ball.id, "position", 4, [3.4, 2.4, 0.6]); setKey(p.anim, ball.id, "position", 8, [3.4, 1.1, 0.6]);
+      setKey(p.anim, ring.id, "rotation", 0, [70, 0, 0]); setKey(p.anim, ring.id, "rotation", 8, [70, 0, 360]);
+      setKey(p.anim, camA.id, "position", 0, [9, 3.6, 10]); setKey(p.anim, camA.id, "position", 5, [-9, 3.2, 10]);
+      setKey(p.anim, camA.id, "rotation", 0, [-12, 41, 0]); setKey(p.anim, camA.id, "rotation", 5, [-10, -41, 0]);
+      setKey(p.anim, camB.id, "position", 5, [-1.5, 1.8, 8.5]); setKey(p.anim, camB.id, "position", 8, [1.5, 1.9, 7.4]);
+      setKey(p.anim, camB.id, "rotation", 5, [-6, -9, 0]); setKey(p.anim, camB.id, "rotation", 8, [-6, 10, 0]);
+      p.anim.cuts.push({ t: 0, id: camA.id }, { t: 5, id: camB.id });
+      p.anim.audio.push({ t: 0, clip: "builtin:music_calm", volume: 0.5, loop: true });
+    },
+    "movie:world": function (p) {   // Golden hour: a hero walks past a campfire to the cabin by the pond; an establishing shot, then a follow shot
+      p.settings.background = "sky"; p.settings.fog = 0.24; p.settings.bloom = 0.4; p.settings.duration = 12; p.settings.sunElevation = 9; p.settings.exposure = 1.05; p.settings.audio.music = "builtin:music_calm"; p.settings.audio.musicVolume = 0.4;
+      p.settings.cinematic = { samples: 160, bounces: 5, tiles: 1, dof: true, fstop: 2.8, focus: 9 };
+      p.objects.push(makeObject("terrain", { name: "Land", terrain: { size: 480, height: 30, scale: 0.008, octaves: 6, seed: 11, flat: 22 } }));
+      p.objects.push(makeObject("light", { name: "Sun", light: { kind: "sun", color: "#ffb870", intensity: 3.6, distance: 0, angle: 45 }, position: [90, 26, -40] }));
+      p.objects.push(makeObject("scatter", { name: "Pine forest", position: [0, 0, 0], scatter: { shape: "pine", count: 6000, radius: 230, seed: 6, scaleMin: 1, scaleMax: 2.2, terrain: "", maxSlope: 0.55, cell: 30, distance: 260, avoid: 24, tint: "#ffffff" } }));
       p.objects.push(makeObject("scatter", { name: "Rocks", position: [0, 0, 0], scatter: { shape: "rock", count: 800, radius: 230, seed: 8, scaleMin: 0.7, scaleMax: 2.8, terrain: "", maxSlope: 0.9, cell: 30, distance: 200, avoid: 12, tint: "#ffffff" } }));
-      var hero = makeObject("model", { name: "Hero", asset: "builtin:mannequin", position: [0, 0, 0], rotation: [0, 180, 0], anim: { clip: "Idle", speed: 1, loop: true, idle: "", walk: "", jump: "", fall: "" } });
-      var cam = makeObject("camera", { name: "Camera", position: [3, 1.4, 6], rotation: [-4, 20, 0] }); cam.camera.fov = 38;
-      p.objects.push(hero, cam);
-      p.anim.clips.push({ id: hero.id, t: 0, clip: "Wave", speed: 1, loop: false }, { id: hero.id, t: 2, clip: "Idle", speed: 1, loop: true }, { id: hero.id, t: 4, clip: "Walk", speed: 1, loop: true });
-      setKey(p.anim, hero.id, "position", 4, [0, 0, 0]); setKey(p.anim, hero.id, "position", 10, [0, 0, -9]);
-      setKey(p.anim, hero.id, "rotation", 0, [0, 180, 0]); setKey(p.anim, hero.id, "rotation", 3.5, [0, 180, 0]); setKey(p.anim, hero.id, "rotation", 4, [0, 0, 0]);
-      setKey(p.anim, cam.id, "position", 0, [3, 1.4, 6]); setKey(p.anim, cam.id, "position", 10, [-7, 2.2, -4]);
-      setKey(p.anim, cam.id, "rotation", 0, [-4, 20, 0]); setKey(p.anim, cam.id, "rotation", 10, [-6, -125, 0]);
-      p.anim.cuts.push({ t: 0, id: cam.id });
-      p.anim.audio.push({ t: 0.2, clip: "builtin:wind", volume: 0.5, loop: true }, { t: 0.1, clip: "builtin:coin", volume: 0.6 });
+      p.objects.push(makeObject("scatter", { name: "Grass", position: [0, 0, 0], scatter: { shape: "grass", count: 6000, radius: 60, seed: 3, scaleMin: 0.4, scaleMax: 0.8, terrain: "", maxSlope: 0.4, cell: 20, distance: 60, avoid: 0, tint: "#ffd9a0" } }));
+      cabin(p, -9, -10, false); campfire(p, -1.5, -3);
+      put(p, "cylinder", "Pond", [10, 0.04, -2], [10, 0.05, 8], "#e0884a", { mat: { metalness: 0.1, roughness: 0.04, opacity: 0.8, emissive: "#6a2c10", emissiveIntensity: 0.5 }, shadow: false });
+      var h = makeObject("model", { name: "Hero", asset: "builtin:mannequin", position: [7, 0, 8], rotation: [0, 200, 0], anim: { clip: "Idle", speed: 1, loop: true, idle: "", walk: "", jump: "", fall: "" } });
+      var camA = makeObject("camera", { name: "Establishing camera", position: [16, 7, 18], rotation: [-14, 38, 0] }); camA.camera.fov = 36;
+      var camB = makeObject("camera", { name: "Follow camera", position: [10, 1.5, 6], rotation: [-3, 40, 0] }); camB.camera.fov = 34;
+      p.objects.push(h, camA, camB);
+      p.anim.clips.push({ id: h.id, t: 0, clip: "Wave", speed: 1, loop: false }, { id: h.id, t: 2, clip: "Idle", speed: 1, loop: true }, { id: h.id, t: 3.5, clip: "Walk", speed: 1, loop: true });
+      setKey(p.anim, h.id, "position", 3.5, [7, 0, 8]); setKey(p.anim, h.id, "position", 12, [-5.5, 0, -2]);
+      setKey(p.anim, h.id, "rotation", 0, [0, 200, 0]); setKey(p.anim, h.id, "rotation", 3.4, [0, 200, 0]); setKey(p.anim, h.id, "rotation", 3.5, [0, 125, 0]);
+      setKey(p.anim, camA.id, "position", 0, [16, 7, 18]); setKey(p.anim, camA.id, "position", 6, [11, 5, 15]);
+      setKey(p.anim, camA.id, "rotation", 0, [-14, 38, 0]); setKey(p.anim, camA.id, "rotation", 6, [-12, 32, 0]);
+      setKey(p.anim, camB.id, "position", 6, [9.5, 1.5, 3]); setKey(p.anim, camB.id, "position", 12, [-1, 1.6, 2]);
+      setKey(p.anim, camB.id, "rotation", 6, [-2, 52, 0]); setKey(p.anim, camB.id, "rotation", 12, [-4, 62, 0]);
+      p.anim.cuts.push({ t: 0, id: camA.id }, { t: 6, id: camB.id });
+      p.anim.audio.push({ t: 0, clip: "builtin:wind", volume: 0.4, loop: true });
     },
-    "movie:physics": function (p) {
-      TEMPLATES["movie:empty"](p); p.settings.duration = 6; p.settings.bloom = 0.3;
-      for (var r = 0; r < 5; r++) for (var c = 0; c < 5 - r; c++) p.objects.push(makeObject("cube", { name: "Block", position: [-2 + c * 1.02 + r * 0.51, 0.5 + r, -1], material: { color: ["#e63946", "#f4a261", "#e9c46a", "#2a9d8f", "#457b9d"][r], roughness: 0.35 }, physics: { body: "dynamic", mass: 2, friction: 0.7, bounce: 0.1 } }));
-      var ball = makeObject("sphere", { name: "Wrecking ball", position: [9, 2.2, -1], scale: [1.6, 1.6, 1.6], material: { color: "#222831", metalness: 0.9, roughness: 0.2 }, physics: { body: "dynamic", mass: 40, friction: 0.5, bounce: 0.2 } });
-      p.objects.push(ball);
-      var floor = p.objects[0]; floor.physics = { body: "fixed", shape: "auto", mass: 0, friction: 0.8, bounce: 0.1 };
-      p.settings.note = "Press the Physics button on the timeline: the bricks and the ball are simulated and turned into keyframes.";
-    },
-    "movie:empty": function (p) {
-      p.objects.push(makeObject("plane", { name: "Floor", scale: [40, 1, 40], material: { color: "#d9d9de", roughness: 0.35, metalness: 0.05 } }));
-      p.objects.push(makeObject("light", { name: "Sun", light: { kind: "sun", color: "#fff4e0", intensity: 3, distance: 0, angle: 45 }, position: [8, 14, 6] }));
-      p.objects.push(makeObject("camera", { name: "Camera", position: [7, 4, 9], rotation: [-14, 38, 0] }));
-    },
-    "movie:showcase": function (p) {
-      TEMPLATES["movie:empty"](p);
-      p.settings.background = "color"; p.settings.skyColor = "#0f1320"; p.settings.bloom = 0.5; p.settings.duration = 6;
-      var cube = makeObject("cube", { name: "Hero cube", position: [0, 1, 0], scale: [1.6, 1.6, 1.6], material: { color: "#e63946", metalness: 0.6, roughness: 0.2 } });
-      var ball = makeObject("sphere", { name: "Chrome ball", position: [3, 1, 0], scale: [1.8, 1.8, 1.8], material: { color: "#ffffff", metalness: 1, roughness: 0.05 } });
-      var ring = makeObject("torus", { name: "Gold ring", position: [-3, 1.2, 0], rotation: [70, 0, 0], scale: [1.6, 1.6, 1.6], material: { color: "#ffd60a", metalness: 1, roughness: 0.2, emissive: "#3a2d00" } });
-      p.objects.push(cube, ball, ring);
-      var cam = p.objects.filter(function (o) { return o.type === "camera"; })[0];
-      setKey(p.anim, cube.id, "rotation", 0, [0, 0, 0]); setKey(p.anim, cube.id, "rotation", 6, [0, 360, 0]);
-      setKey(p.anim, ball.id, "position", 0, [3, 1, 0]); setKey(p.anim, ball.id, "position", 3, [3, 2.6, 0]); setKey(p.anim, ball.id, "position", 6, [3, 1, 0]);
-      setKey(p.anim, ring.id, "rotation", 0, [70, 0, 0]); setKey(p.anim, ring.id, "rotation", 6, [70, 0, 360]);
-      setKey(p.anim, cam.id, "position", 0, [7, 4, 9]); setKey(p.anim, cam.id, "position", 6, [-7, 3, 9]);
-      setKey(p.anim, cam.id, "rotation", 0, [-14, 38, 0]); setKey(p.anim, cam.id, "rotation", 6, [-10, -38, 0]);
-      p.anim.cuts.push({ t: 0, id: cam.id });
+    "movie:physics": function (p) {   // Demolition: a heavy ball rolls down a ramp into a brick wall. The physics is baked into keyframes when you start.
+      p.settings.background = "color"; p.settings.skyColor = "#1b1f2b"; p.settings.bloom = 0.35; p.settings.duration = 7; p.settings.fog = 0; p.settings.environment = 0.6;
+      put(p, "plane", "Floor", [0, 0, 0], [80, 1, 80], "#7a7f8c", { phys: { body: "fixed", friction: 0.8, bounce: 0.05 }, mat: { roughness: 0.6 } });
+      p.objects.push(makeObject("light", { name: "Sun", light: { kind: "sun", color: "#fff1dc", intensity: 3, distance: 0, angle: 45 }, position: [-8, 16, 10] }));
+      lamp(p, "Rim light", "point", "#ffb070", 90, 40, [9, 5, -8]);
+      put(p, "cube", "Ramp", [10, 2.9, 0], [14, 0.5, 3.4], "#3b4252", { rot: [0, 0, 22], phys: { body: "fixed", friction: 0.5 } });
+      put(p, "sphere", "Wrecking ball", [15, 6.6, 0], [2.4, 2.4, 2.4], "#1d2128", { mat: { metalness: 0.95, roughness: 0.18 }, phys: { body: "dynamic", mass: 60, friction: 0.3, bounce: 0.1 } });
+      var cols = ["#d1495b", "#edae49", "#00798c", "#30638e", "#8d5a97"];
+      for (var r = 0; r < 7; r++) for (var c = 0; c < 8; c++) put(p, "cube", "Brick", [-1, 0.31 + r * 0.61, -4.3 + c * 1.23 + (r % 2 ? 0.6 : 0)], [0.7, 0.6, 1.2], cols[(r + c) % 5], { mat: { roughness: 0.6 }, phys: { body: "dynamic", mass: 2, friction: 0.7, bounce: 0.05 } });
+      var camA = makeObject("camera", { name: "Side camera", position: [12, 4.5, 14], rotation: [-9, 33, 0] }); camA.camera.fov = 40;
+      var camB = makeObject("camera", { name: "Impact camera", position: [-9, 2.4, 3], rotation: [-5, -69, 0] }); camB.camera.fov = 34;
+      p.objects.push(camA, camB); p.anim.cuts.push({ t: 0, id: camA.id }, { t: 3.2, id: camB.id });
+      p.anim.autobake = true;
+      p.anim.audio.push({ t: 1.8, clip: "builtin:boom", volume: 0.9 });
     }
   };
 

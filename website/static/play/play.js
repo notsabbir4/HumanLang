@@ -64,7 +64,7 @@ function gatePane(name) {
   if (name === "new") buildNewPane();
 }
 /** a small picture for a template or project, drawn as SVG (no image files needed) */
-function thumb(kind, tpl) {
+function thumbSvg(kind, tpl) {
   const sky = kind === "movie" ? ["#2b2250", "#7a5cc4"] : ["#2f6fb5", "#9fd0f2"], gnd = kind === "movie" ? "#3a3550" : "#4c8a45";
   let g = "";
   const tree = (x, y, k) => '<path d="M' + x + ' ' + y + 'l' + (-9 * k) + ' ' + (22 * k) + 'h' + (18 * k) + 'z" fill="#1f6b3a"/><path d="M' + x + ' ' + (y + 10 * k) + 'l' + (-12 * k) + ' ' + (24 * k) + 'h' + (24 * k) + 'z" fill="#2a8a4b"/><rect x="' + (x - 2 * k) + '" y="' + (y + 33 * k) + '" width="' + (4 * k) + '" height="' + (6 * k) + '" fill="#5a3b22"/>';
@@ -77,17 +77,21 @@ function thumb(kind, tpl) {
   const id = "sk" + kind + tpl;
   return '<svg viewBox="0 0 200 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="' + id + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + sky[0] + '"/><stop offset="1" stop-color="' + sky[1] + '"/></linearGradient></defs><rect width="200" height="100" fill="url(#' + id + ')"/>' + g + cam + '</svg>';
 }
+function thumb(kind, tpl) {   // a real picture of the sample project (falls back to a drawn one)
+  window.__thumbSvg = thumbSvg;
+  return '<img class="pic" src="play/thumbs/' + kind + '-' + tpl + '.jpg" alt="" loading="lazy" onerror="this.outerHTML=window.__thumbSvg(\'' + kind + '\',\'' + tpl + '\')">';
+}
 const TEMPLATES = {
   game: [
-    ["empty", "Blank level", "A ground, a sun and a player cube. The simplest place to start.", ["A flat ground", "A sun light", "A player you can walk and jump with"]],
-    ["coins", "Coin run", "Jump across platforms, collect every coin and avoid the spinning hazard.", ["Platforms and coins to collect", "A spinning hazard", "A goal to reach"]],
-    ["world", "Open world", "A hilly landscape with a forest, rocks, grass and a rigged character you can walk around with.", ["Terrain with levels of detail", "Forest and grass (thousands of trees)", "A character with walk, run and jump animations"]],
-    ["physics", "Physics toys", "A playground of crates, balls and ramps that tumble and bounce. Push things around.", ["Real rigid-body physics", "A pyramid of crates", "Balls and ramps"]]],
+    ["empty", "Starter meadow", "A small meadow with a path, pine trees, rocks, glowing gems to collect and a character you can walk and jump with. A good place to start.", ["A meadow with trees, rocks and mountains", "Gems to collect", "A walking, jumping character"]],
+    ["coins", "Sky islands", "Hop across floating islands above a lava sea. Collect the coins, dodge the spinners and reach the golden ring.", ["Floating islands and a lava sea", "12 coins and spinning hazards", "A goal ring to reach"]],
+    ["world", "Open world", "A hilly valley with a forest, a cabin, a campfire, a pond and standing stones. Walk around it as a character.", ["Terrain with thousands of trees", "A cabin, campfire and pond", "Crates and glowing crystals to find"]],
+    ["physics", "Physics toys", "A bowling lane, a row of dominoes and a pyramid of crates. Roll, push and knock everything over.", ["Real rigid-body physics", "A bowling lane with 10 pins", "Dominoes and a crate pyramid"]]],
   movie: [
-    ["empty", "Empty set", "A floor, a sun and a camera. Add things, animate them, render a video.", ["A floor and a sun", "A movie camera", "An empty timeline"]],
-    ["showcase", "Animated showcase", "A cube, a ball and a ring already animated, with camera cuts. Great for learning the timeline.", ["Keyframed objects", "Two camera cuts", "Ready to render"]],
-    ["world", "Open world", "A landscape with a forest and a character, filmed by a moving camera.", ["Terrain and forest", "A walking character", "A camera path"]],
-    ["physics", "Physics shot", "Objects fall and tumble. Bake the physics into keyframes, then film it.", ["Falling crates and balls", "Bake physics into keys", "A camera"]]],
+    ["empty", "Empty studio", "A studio with a backdrop, three lights, an actor and a camera. Add things, animate them, render a video.", ["Studio floor, backdrop and lights", "A character standing on set", "A movie camera"]],
+    ["showcase", "Animated showcase", "A product shot: shiny objects spinning under coloured lights, two cameras and music. Great for learning the timeline.", ["Keyframed objects and lights", "Two camera cuts", "Music and depth of field"]],
+    ["world", "Open world", "A golden-hour scene: a hero waves, then walks past a campfire to the cabin. An establishing shot, then a follow shot.", ["Terrain, forest, cabin and campfire", "A character that waves and walks", "Two cameras and wind sound"]],
+    ["physics", "Physics shot", "A heavy ball rolls down a ramp and smashes a brick wall. The physics is baked into keyframes for you.", ["56 bricks and a wrecking ball", "Physics baked into the timeline", "Two cameras and a boom sound"]]],
 };
 const NP = { kind: "game", tpl: "empty" };
 function buildNewPane() {
@@ -150,6 +154,7 @@ function openProject(p, fresh) {
   stage.sync();
   refreshAll();
   if (fresh) { autosave(); }
+  if (p.anim && p.anim.autobake) { delete p.anim.autobake; setTimeout(() => { if (S.stage && S.project === p) bakePhysics().then(() => { S.time = 0; applyTime(true); }); }, 700); return; }
   toast(p.kind === "movie" ? "Movie project ready. Add objects, then animate them on the timeline." : "Game project ready. Give an object the behaviour Player, then press Play.", 4200);
 }
 function strip(p) { return Object.assign({}, p, { assets: {} }); }
@@ -229,7 +234,9 @@ function duplicateSel() {
   S.project.objects.push(n); S.stage.sync(); commit("dup"); select(n.id);
 }
 function fitView() {
-  const st = S.stage; const box = new THREE.Box3(); st.nodes.forEach(g => { if (g.userData.type !== "light" && g.userData.type !== "camera" && g.userData.type !== "plane") box.expandByObject(g); });
+  const st = S.stage; const box = new THREE.Box3(), one = new THREE.Box3(), v = new THREE.Vector3();
+  // frame the things you work with, not the huge scenery (terrain, forests, mountains, clouds, the lava sea)
+  st.nodes.forEach(g => { const t = g.userData.type; if (t === "light" || t === "camera" || t === "plane" || t === "terrain" || t === "scatter") return; one.setFromObject(g); if (one.isEmpty()) return; one.getSize(v); if (Math.max(v.x, v.y, v.z) > 60) return; one.getCenter(v); if (Math.abs(v.x) > 70 || Math.abs(v.z) > 70 || v.y > 25 || v.y < -4) return; box.union(one); });
   if (box.isEmpty()) { st.editCam.position.set(9, 7, 11); S.orbit.target.set(0, 0.8, 0); return; }
   const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()), r = Math.min(30, Math.max(3, Math.max(sz.x, sz.z, sz.y) * 0.5));
   S.orbit.target.copy(c); st.editCam.position.copy(c).add(new THREE.Vector3(1, 0.75, 1.15).normalize().multiplyScalar(r * 2.2)); S.orbit.update(); st.invalidate();
@@ -1045,7 +1052,7 @@ window.addEventListener("beforeunload", e => { if (S.project && !S.saved) { e.pr
 // ---------------------------------------------------------------- main loop and start
 function loop() {
   const st = S.stage;
-  if (st && !st.playing && document.body.dataset.screen === "editor") { if (S.orbit) S.orbit.update(); if (st.dirty) st.render(); }
+  if (st && !st.playing && document.body.dataset.screen === "editor") { if (S.orbit) S.orbit.update(); const now = performance.now(); st.tickAnim(Math.min(0.1, (now - (S._lt || now)) / 1000)); S._lt = now; if (st.dirty) st.render(); } else S._lt = 0;
   requestAnimationFrame(loop);
 }
 function boot() {
@@ -1065,4 +1072,4 @@ function boot() {
   window.__studioReady = true;
 }
 boot();
-window.__studioApi = { togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo };
+window.__studioApi = { togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
