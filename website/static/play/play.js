@@ -146,10 +146,10 @@ function openProject(p, fresh) {
   S.orbit.target.set(0, 0.8, 0); S.orbit.maxPolarAngle = Math.PI * 0.499; S.orbit.addEventListener("change", () => { stage.invalidate(); if (stage.ptActive) stage.ptCameraMoved(); });
   const tc = S.tc = new TransformControls(stage.editCam, stage.renderer.domElement);
   tc.addEventListener("dragging-changed", e => { S.orbit.enabled = !e.value; if (!e.value) endDrag(); else S.dragStart = snapshotSel(); });
-  tc.addEventListener("objectChange", () => { writeBack(); });
+  tc.addEventListener("objectChange", () => { writeBack(); stage.render(); });
   stage.scene.add(tc); tc.setMode(S.tool);
   setSnap(S.snap); tc.setSpace(S.space);
-  buildChrome(); resize(); fitView(); applyQuality();
+  buildChrome(); document.body.classList.toggle("nobottom", p.kind === "game" && !S.codeOpen); applyLayout(); resize(); fitView(); applyQuality();
   if (p.kind === "movie") stage.applyPose(0);
   stage.sync();
   refreshAll();
@@ -353,7 +353,7 @@ function buildChrome() {
     { label: "Character (rigged, with animations)", run: () => { const o = addObject("model", { name: "Character", asset: "builtin:mannequin", position: [S.orbit.target.x, 0, S.orbit.target.z] }); o.anim.clip = "Idle"; S.stage.sync(); changed("anim"); } },
     "-", { label: "Import 3D model (.glb, .obj)…", run: importModel }, { label: "Import sound (.wav, .mp3, .ogg)…", run: () => importSound() }];
   const mb = h("div", { class: "menubar" }), tbr = h("div", { class: "toolbar" });
-  const viewItems = [{ label: "Frame everything", key: "Home", run: fitView }, { label: "Front view", run: () => viewFrom([0, 0.2, 1]) }, { label: "Right view", run: () => viewFrom([1, 0.2, 0]) }, { label: "Top view", run: () => viewFrom([0.001, 1, 0.001]) }, "-",
+  const viewItems = [{ label: "Reset panel sizes", run: resetLayout }, "-", { label: "Frame everything", key: "Home", run: fitView }, { label: "Front view", run: () => viewFrom([0, 0.2, 1]) }, { label: "Right view", run: () => viewFrom([1, 0.2, 0]) }, { label: "Top view", run: () => viewFrom([0.001, 1, 0.001]) }, "-",
     { label: "Show the grid", check: () => S.showGrid !== false, run: () => setShow("grid", S.showGrid === false) }, { label: "Show the hint bar", check: () => S.showHint !== false, run: () => setShow("hint", S.showHint === false) }, { label: "Show the bottom panel", check: () => !document.body.classList.contains("nobottom"), run: toggleBottom }];
   const helpItems = [{ label: "Quick tour of Play", run: () => startTour(true) }, { label: "Keyboard shortcuts", run: shortcutsDialog }, "-", { label: "Play guide on the website", run: () => window.open("https://github.com/notsabbir4/HumanLang/blob/main/docs/play.md", "_blank", "noopener") }];
   mb.append(
@@ -710,7 +710,7 @@ function resize() {
   let w = W, hh = H;
   if (S.camView || S.playing && false) { const a = S.project.settings.width / S.project.settings.height; if (W / H > a) { hh = H; w = Math.round(H * a); } else { w = W; hh = Math.round(W / a); } }
   const sd = $("#stage"); sd.style.width = w + "px"; sd.style.height = hh + "px";
-  st.setSize(w, hh, pr);
+  st.setSize(w, hh, pr); placeHandles();
   if (S.camView) applyTime(true);
 }
 new ResizeObserver(() => resize()).observe($("#view"));
@@ -1015,13 +1015,65 @@ async function exportGame() {
   catch (e) { toast("Could not export: " + e.message, 7000); }
 }
 
+// ---------------------------------------------------------------- resizable panels
+const LAYOUT_DEFAULT = { side: 360, bottom: 210, ol: 130 };
+function loadLayout() { try { return Object.assign({}, LAYOUT_DEFAULT, JSON.parse(localStorage.getItem("hl-play-layout") || "{}")); } catch (e) { return Object.assign({}, LAYOUT_DEFAULT); } }
+function applyLayout() {
+  const L = S.layout = S.layout || loadLayout(), app = $("#app"); if (!app) return;
+  L.side = Math.max(240, Math.min(Math.round(window.innerWidth * 0.6), L.side)); L.bottom = Math.max(110, Math.min(Math.round(window.innerHeight * 0.7), L.bottom)); L.ol = Math.max(60, Math.min(500, L.ol));
+  app.style.setProperty("--side-w", L.side + "px"); app.style.setProperty("--bottom-h", L.bottom + "px"); app.style.setProperty("--ol-h", L.ol + "px");
+  placeHandles();
+}
+function saveLayout() { try { localStorage.setItem("hl-play-layout", JSON.stringify(S.layout)); } catch (e) {} }
+function resetLayout() { S.layout = Object.assign({}, LAYOUT_DEFAULT); saveLayout(); applyLayout(); resize(); toast("Panels are back to their default sizes."); }
+function placeHandles() {
+  const app = $("#app"); if (!app || app.hidden) return; const ar = app.getBoundingClientRect();
+  const mk = (id, cls) => $("#" + id) || app.appendChild(h("div", { id, class: "rz " + cls, onpointerdown: e => startResize(e, id) }));
+  const a = mk("rz-side", "v s"), b = mk("rz-bottom", "hz b"), c = mk("rz-ol", "hz o");
+  const sr = $("#side").getBoundingClientRect(), br = $("#bottom").getBoundingClientRect(), op = $("#outliner") && $("#outliner").getBoundingClientRect();
+  Object.assign(a.style, { left: (sr.left - ar.left) + "px", top: (sr.top - ar.top) + "px", height: sr.height + "px" });
+  Object.assign(b.style, { left: "0px", top: (br.top - ar.top) + "px", width: br.width + "px" });
+  if (op) Object.assign(c.style, { left: (sr.left - ar.left) + "px", top: (op.bottom - ar.top) + "px", width: sr.width + "px" });
+}
+function startResize(e, id) {
+  e.preventDefault(); const L = S.layout, el = e.currentTarget, x0 = e.clientX, y0 = e.clientY, v0 = { side: L.side, bottom: L.bottom, ol: L.ol }; el.classList.add("on"); el.setPointerCapture(e.pointerId);
+  const mv = ev => { if (id === "rz-side") L.side = v0.side - (ev.clientX - x0); else if (id === "rz-bottom") L.bottom = v0.bottom - (ev.clientY - y0); else L.ol = v0.ol + (ev.clientY - y0); applyLayout(); resize(); };
+  const up = () => { el.classList.remove("on"); el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", up); saveLayout(); };
+  el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up);
+}
+window.addEventListener("resize", () => { if (S.layout) applyLayout(); });
+
 // ---------------------------------------------------------------- clicking in the viewport and keys
 function setupViewportInput() {
   const el = $("#stage");
+  // grab an object and drag it: it sticks to the mouse pointer, drawn on every move (hold Shift to lift it up and down)
+  el.addEventListener("pointerdown", e => {
+    const st = S.stage; if (e.button !== 0 || S.playing || !st || S.camView || S.tool !== "translate" || (S.tc && (S.tc.axis || S.tc.dragging))) return;
+    const r = st.renderer.domElement.getBoundingClientRect(), nx = ((e.clientX - r.left) / r.width) * 2 - 1, ny = -(((e.clientY - r.top) / r.height) * 2 - 1);
+    const id = st.pick(nx, ny); if (!id) return; const g = st.nodes.get(id); if (!g) return;
+    const cam = st.editCam, ray = new THREE.Raycaster(); ray.setFromCamera({ x: nx, y: ny }, cam);
+    const dirv = new THREE.Vector3(); cam.getWorldDirection(dirv);
+    const mkPlane = vertical => vertical ? new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(dirv.x, 0, dirv.z).normalize(), g.position) : new THREE.Plane(new THREE.Vector3(0, 1, 0), -g.position.y);
+    let plane = mkPlane(e.shiftKey), hit = new THREE.Vector3(); if (!ray.ray.intersectPlane(plane, hit)) return;
+    const grab = hit.clone().sub(g.position); let started = false, lastShift = e.shiftKey;
+    select(id);
+    const mv = ev => {
+      if (!started && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return;
+      if (!started) { started = true; S.dragStart = snapshotSel(); S.orbit.enabled = false; }
+      if (ev.shiftKey !== lastShift) { lastShift = ev.shiftKey; plane = mkPlane(lastShift); ray.setFromCamera({ x: nx, y: ny }, cam); }
+      const q = ((ev.clientX - r.left) / r.width) * 2 - 1, w = -(((ev.clientY - r.top) / r.height) * 2 - 1);
+      ray.setFromCamera({ x: q, y: w }, cam); const p = new THREE.Vector3(); if (!ray.ray.intersectPlane(plane, p)) return;
+      p.sub(grab); if (S.snap) { p.x = Math.round(p.x * 2) / 2; p.y = Math.round(p.y * 2) / 2; p.z = Math.round(p.z * 2) / 2; }
+      g.position.copy(p); writeBack(); st.invalidate(); st.render();
+    };
+    const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); if (started) { S.orbit.enabled = true; endDrag(); S.justDragged = true; setTimeout(() => S.justDragged = false, 50); } };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+    if (S.orbit) { /* stop the orbit camera from also turning */ e.stopPropagation(); }
+  }, true);
   let down = null;
   el.addEventListener("pointerdown", e => { if (e.button === 0) down = { x: e.clientX, y: e.clientY, t: Date.now() }; });
   el.addEventListener("pointerup", e => {
-    if (!down || S.playing || !S.stage || S.tc.dragging) { down = null; return; }
+    if (!down || S.playing || !S.stage || S.tc.dragging || S.justDragged) { down = null; return; }
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = Date.now() - down.t; down = null;
     if (moved > 4 || dt > 500 || S.camView) return;
     const r = S.stage.renderer.domElement.getBoundingClientRect();

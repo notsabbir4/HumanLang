@@ -196,6 +196,22 @@ class Browser(unittest.TestCase):
         self.assertTrue(pg.is_visible(".kind.game") and pg.is_visible(".kind.movie"))
         pg.close()
 
+    def test_panels_resize_and_objects_drag(self):
+        pg = self.open("game", "empty")
+        w0 = pg.evaluate("document.getElementById('side').getBoundingClientRect().width")
+        b = pg.locator("#rz-side").bounding_box()
+        pg.mouse.move(b["x"] + 3, b["y"] + 200); pg.mouse.down(); pg.mouse.move(b["x"] - 100, b["y"] + 200, steps=4); pg.mouse.up()
+        self.assertGreater(pg.evaluate("document.getElementById('side').getBoundingClientRect().width"), w0 + 60)
+        self.assertGreater(pg.evaluate("document.getElementById('tabs').getBoundingClientRect().top"), 0)
+        r = pg.evaluate("""()=>{const o=__studio.project.objects.find(o=>o.name==='Hero'),g=__studio.stage.nodes.get(o.id),v=g.position.clone();v.y+=1;v.project(__studio.stage.editCam);const r=__studio.stage.renderer.domElement.getBoundingClientRect();return {x:r.left+(v.x+1)/2*r.width,y:r.top+(1-v.y)/2*r.height,id:o.id}}""")
+        pg.mouse.move(r["x"], r["y"]); pg.mouse.down(); pg.mouse.move(r["x"] + 70, r["y"] + 20, steps=4)
+        live = pg.evaluate("id=>__studio.stage.nodes.get(id).position.x", r["id"])
+        pg.mouse.up()
+        saved = pg.evaluate("id=>__studio.project.objects.find(o=>o.id===id).position[0]", r["id"])
+        self.assertGreater(live, 0.5); self.assertAlmostEqual(live, saved, places=2)
+        self.assertEqual(self.errors, [])
+        pg.close()
+
     def test_new_project_browser_and_editor_chrome(self):
         pg = self.br.new_page(viewport={"width": 1366, "height": 800})
         errs = []
