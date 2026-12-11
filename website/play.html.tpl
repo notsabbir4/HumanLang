@@ -9,7 +9,8 @@
 <link rel="icon" href="favicon.ico" sizes="any">
 <meta property="og:title" content="HumanLang Play">
 <meta property="og:description" content="Make 3D games and movies with your mouse. Free.">
-<link rel="stylesheet" href="play/play.css">
+<meta name="hl-build" content="%%BUILD%%">
+<link rel="stylesheet" href="play/play.css?v=%%BUILD%%">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/","three/examples/jsm/":"./vendor/three/addons/","rapier":"./vendor/rapier/rapier.js","meshopt-simplifier":"./vendor/meshopt/meshopt_simplifier.js"}}</script>
 <script>
 /* download buttons: only work when the newest release really has the app file; otherwise say so instead of a 404 */
@@ -24,8 +25,13 @@
   }).catch(function () {});
 })();
 </script>
-<script src="play/play-core.js"></script>
-<script type="module" src="play/play.js"></script>
+<script>
+/* a tab left open (or a cached page) loads the newest version by itself */
+(function () { try { var me = document.querySelector("meta[name=hl-build]").content; if (!me || me.indexOf("%%") >= 0 || location.protocol === "file:" || window.hlDesktop) return;
+  fetch(location.pathname + "?_=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.text(); }).then(function (t) { var m = /name="hl-build" content="([0-9a-f]+)"/.exec(t); if (m && m[1] !== me && sessionStorage.getItem("hl-reloaded") !== m[1]) { sessionStorage.setItem("hl-reloaded", m[1]); location.reload(); } }).catch(function () {}); } catch (e) {} })();
+</script>
+<script src="play/play-core.js?v=%%BUILD%%"></script>
+<script type="module" src="play/play.js?v=%%BUILD%%"></script>
 </head>
 <body data-screen="gate">
 <noscript><p style="padding:2rem;color:#fff">Play needs JavaScript. Please turn it on.</p></noscript>

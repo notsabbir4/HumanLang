@@ -631,7 +631,13 @@ def sprites_page():
 def play_page():
     """HumanLang Play: the 3D game and movie maker. A full-screen page of its own (not wrapped in the site template)."""
     tpl = read(os.path.join(HERE, "play.html.tpl"))
-    return tpl.replace("%%LATEST%%", LATEST).replace("%%REPO%%", REPO)
+    import hashlib
+    h = hashlib.md5(tpl.encode())
+    pdir = os.path.join(HERE, "static", "play")
+    for f in sorted(os.listdir(pdir)):
+        if f.endswith((".js", ".css")):
+            h.update(open(os.path.join(pdir, f), "rb").read())
+    return tpl.replace("%%LATEST%%", LATEST).replace("%%REPO%%", REPO).replace("%%BUILD%%", h.hexdigest()[:10])
 
 
 def community_page():
