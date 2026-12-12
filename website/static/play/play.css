@@ -50,7 +50,7 @@ a{color:#79b0ff}
 .kind::before{content:"";position:absolute;inset:0;opacity:.35}.kind.game::before{background:radial-gradient(120% 90% at 100% 0,#1f7a4a,transparent)}.kind.movie::before{background:radial-gradient(120% 90% at 100% 0,#5a3fb5,transparent)}
 .kind b,.kind span{position:relative}.kind b{font-size:15px;text-transform:uppercase;letter-spacing:.04em}.kind span{color:var(--mu);font-size:12px}
 .kind:hover{background:var(--bg2)}.kind.on.game{border-color:var(--game)}.kind.on.movie{border-color:var(--movie)}
-.np-tiles{padding:18px 20px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;align-content:start}
+.np-mid{display:flex;flex-direction:column;min-height:0;overflow:auto}.np-tiles{padding:6px 20px 18px;overflow:visible;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;align-content:start}
 .tile{background:var(--bg1);border:2px solid transparent;border-radius:10px;padding:0;cursor:pointer;text-align:left;overflow:hidden;display:flex;flex-direction:column}.tile:hover{background:var(--bg2)}
 .tile.on{border-color:var(--ac);background:var(--bg2)}.tile .th{display:block;height:92px;background:#000}.tile .th svg{width:100%;height:100%;display:block}.tile span.t{padding:8px 10px 10px;font-weight:600;font-size:13px}
 .np-prev{border-left:1px solid var(--ln);padding:18px 20px;overflow:auto;background:var(--bg1)}
@@ -169,3 +169,39 @@ progress{width:100%;height:10px;accent-color:var(--ac)}
 .rz.v{width:6px;margin-left:-3px;cursor:col-resize}.rz.hz{height:6px;margin-top:-3px;cursor:row-resize}
 body.playing .rz,body.nobottom .rz.b{display:none}
 @media (max-width:900px){.rz{display:none}}
+
+/* choosing how to make the game's rules: Script or Flow */
+.np-sys{padding:18px 20px 4px}.np-sys h3{margin:0 0 8px;font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--mu)}
+.sysrow{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.sys{text-align:left;background:var(--bg1);border:2px solid var(--ln);border-radius:10px;padding:12px 14px;cursor:pointer;display:flex;flex-direction:column;gap:4px}.sys:hover{background:var(--bg2)}.sys.on{border-color:var(--ac);background:var(--bg2)}
+.sys b{font-size:15px}.sys b i{font-style:normal;font-weight:400;color:var(--mu);font-size:12px;margin-left:6px}.sys span{color:#b6bac4;font-size:12.5px;line-height:1.4}.sys code{background:#0006;border-radius:5px;padding:5px 7px;font:11.5px/1.35 ui-monospace,Menlo,Consolas,monospace;color:#9fe0b0;white-space:pre;overflow:hidden;margin-top:4px;display:block}
+.sys .mini{display:flex;align-items:center;gap:5px;margin-top:6px}.sys .mini i{display:inline-block;height:20px;border-radius:5px;background:#26324a;border:1px solid #3d4f78;padding:0 7px;font-size:10.5px;line-height:18px;color:#b8c6ee;font-style:normal}.sys .mini u{width:16px;height:2px;background:#fff;opacity:.8;display:inline-block}
+@media (max-width:700px){.sysrow{grid-template-columns:1fr}}
+
+/* game rules panel: Script and Flow */
+.lg-tabs{display:flex;align-items:center;gap:6px;padding:6px 10px 0;background:var(--bg2);border-bottom:1px solid var(--ln);flex:none}
+.lgt{background:none;border:0;border-radius:6px 6px 0 0;padding:7px 14px;cursor:pointer;color:var(--mu);font-weight:700;font-size:13px;display:flex;flex-direction:column;align-items:flex-start;line-height:1.15}.lgt i{font-style:normal;font-weight:400;font-size:10.5px;opacity:.8}.lgt:hover{color:var(--tx)}.lgt.on{background:var(--bg1);color:var(--tx);box-shadow:inset 0 2px var(--ac)}
+.lg-tabs .btn{margin-bottom:5px}.lg-body{flex:1;min-height:0;display:flex}.lg-body>*{flex:1;min-width:0;min-height:0}
+.help-pre{white-space:pre-wrap;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;max-height:60vh;overflow:auto;margin:0;color:#c9ccd4}
+.sc{display:grid;grid-template-columns:190px minmax(0,1fr) 260px;min-height:0}
+.sc-pal{overflow:auto;border-right:1px solid var(--ln);padding:6px 8px;background:var(--bg0)}.sc-h{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--mu);margin:8px 2px 4px}
+.sc-pal button,.sc-chips button{display:block;width:100%;text-align:left;background:var(--bg2);border:1px solid var(--ln2);border-radius:6px;color:var(--tx);padding:4px 8px;margin:0 0 4px;cursor:pointer;font-size:12px}.sc-pal button:hover,.sc-chips button:hover{border-color:var(--ac);background:var(--bg3)}
+.sc-ed{display:flex;min-width:0;min-height:0;background:var(--field)}.sc-gut{width:38px;overflow:hidden;text-align:right;padding:8px 6px;color:#6b7080;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;background:#0003;user-select:none}.sc-gut .bad{color:#fff;background:#c0392b;border-radius:3px}
+#sc-edit{flex:1;min-width:0;resize:none;border:0;outline:0;background:transparent;color:#d8f0de;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:8px;white-space:pre;overflow:auto;tab-size:4}
+.sc-side{overflow:auto;padding:6px 10px;border-left:1px solid var(--ln);background:var(--bg1)}.sc-probs .ok{color:#7be08f;font-size:12.5px}.sc-probs .pr{display:block;width:100%;text-align:left;background:#3a1b1b;border:1px solid #7a2e2e;color:#ffb4b4;border-radius:6px;padding:4px 8px;margin-bottom:4px;cursor:pointer;font-size:12px}
+.sc-chips{display:flex;flex-wrap:wrap;gap:4px}.sc-chips button{width:auto;display:inline-block;margin:0}
+/* Flow editor */
+.flow-host{display:flex;flex-direction:column;min-height:0}.flow{display:flex;flex-direction:column;min-height:0;background:#14161c}
+.fl-bar{display:flex;align-items:center;gap:8px;padding:5px 10px;background:var(--bg1);border-bottom:1px solid var(--ln);flex:none;flex-wrap:wrap}.fl-status{font-size:12px;color:#7be08f}.fl-status.bad{color:#ffb4b4}.fl-help{margin-left:auto;font-size:11.5px;color:var(--mu)}
+.fl-view{position:relative;flex:1;min-height:0;overflow:hidden;cursor:grab;background-color:#14161c;background-image:radial-gradient(#2b2f3a 1px,transparent 1px);background-size:22px 22px;outline:0}.fl-view.pan{cursor:grabbing}
+.fl-world{position:absolute;left:0;top:0;transform-origin:0 0}.fl-wires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.fl-wire{fill:none;stroke-width:2.5;pointer-events:stroke;cursor:pointer}.fl-wire.exec{stroke:#f2f4f8}.fl-wire.data{stroke:#4fd1c5;stroke-width:2}.fl-wire.temp{stroke:#ffd34d;stroke-dasharray:6 4;pointer-events:none}.fl-wire:hover{stroke:#ff6b6b}
+.fl-node{position:absolute;min-width:190px;background:#222631;border:1px solid #3a4052;border-radius:8px;box-shadow:0 4px 14px #0007;font-size:12px}.fl-node.sel{border-color:#6ea8ff;box-shadow:0 0 0 2px #6ea8ff55,0 4px 14px #0007}
+.fl-head{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:7px 7px 0 0;font-weight:700;cursor:move;user-select:none}.fl-head span:not(.fl-pin){flex:1}
+.fl-node.ev .fl-head{background:linear-gradient(90deg,#9b2d3a,#6a2230)}.fl-node.st .fl-head{background:linear-gradient(90deg,#2a5fb5,#244a85)}.fl-node.val{min-width:150px}.fl-node.val .fl-head{background:linear-gradient(90deg,#1f8a76,#1a6a5c)}
+.fl-row{display:flex;align-items:center;gap:6px;padding:3px 8px;min-height:24px}.fl-row.out{justify-content:flex-end;color:#b6bac4}.fl-row label{color:#b6bac4;min-width:54px}.fl-row em{color:#4fd1c5;font-size:11px}
+.fl-row input,.fl-row select{flex:1;min-width:0;width:100px;background:#12141a;border:1px solid #3a4052;border-radius:5px;color:var(--tx);padding:2px 5px;font-size:12px}
+.fl-pin{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid #aab;background:#14161c;cursor:crosshair;flex:none}.fl-pin.exec{border-radius:2px;border-color:#f2f4f8;transform:rotate(45deg) scale(.85)}.fl-pin.data{border-color:#4fd1c5}.fl-pin:hover{background:#ffd34d}
+.fl-menu{position:absolute;z-index:10;width:270px;max-height:320px;background:#1b1e27;border:1px solid #3a4052;border-radius:8px;box-shadow:0 8px 24px #000a;display:flex;flex-direction:column;overflow:hidden}.fl-menu input{margin:8px;background:#12141a;border:1px solid #3a4052;border-radius:6px;color:var(--tx);padding:6px 8px}
+.fl-list{overflow:auto;padding:0 6px 8px}.fl-cat{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mu);margin:8px 4px 3px}.fl-list button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--tx);padding:5px 8px;border-radius:5px;cursor:pointer;font-size:12.5px}.fl-list button:hover{background:#2c3242}
+@media (max-width:900px){.sc{grid-template-columns:1fr}.sc-pal,.sc-side{max-height:120px}}

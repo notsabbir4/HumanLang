@@ -24,6 +24,20 @@ def node(code):
 
 @unittest.skipUnless(NODE, "node is needed")
 class Core(unittest.TestCase):
+    def test_script_and_flow_compile_the_same(self):
+        out = node(r"""const S=require(%s);const p=C.newProject("x","game","heist");const names=p.objects.map(o=>o.name);
+const r=S.compileScript(p.logic.script,names);const g=S.irToGraph(r.ir);const r2=S.graphToIr(g);
+const strip=x=>JSON.stringify(x.handlers.map(h=>({ev:h.ev,body:h.body})),(k,v)=>k==="nid"?undefined:v);
+console.log(JSON.stringify({errs:r.errors.length,errs2:r2.errors.length,hand:r.ir.handlers.length,same:strip(r.ir)===strip(r2.ir)}))""" % json.dumps(os.path.join(ROOT, "website", "static", "play", "script.js")))
+        d = json.loads(out)
+        self.assertEqual(d, {"errs": 0, "errs2": 0, "hand": 7, "same": True})
+
+    def test_script_reports_mistakes_in_plain_words(self):
+        out = node(r"""const S=require(%s);const r=S.compileScript('when the game starts\n    fly away\nwhen the player touches Nothing Here\n    show message "hi"',["Door"]);console.log(JSON.stringify(r.errors))""" % json.dumps(os.path.join(ROOT, "website", "static", "play", "script.js")))
+        errs = json.loads(out)
+        self.assertEqual([e["line"] for e in errs], [2, 3])
+        self.assertIn("did not understand", errs[0]["msg"])
+
     def test_new_projects(self):
         out = json.loads(node('console.log(JSON.stringify(["game","movie"].map(k=>{const p=C.newProject("T",k,"empty");return [p.kind,p.objects.map(o=>o.type)]})))'))
         self.assertEqual(out[0][0], "game")
@@ -219,7 +233,8 @@ class Browser(unittest.TestCase):
         pg.goto(f"http://127.0.0.1:{self.srv.server_port}/play.html")
         pg.wait_for_function("window.__studioReady")
         pg.click("#b-new")
-        self.assertEqual(pg.locator(".tile").count(), 4)
+        self.assertEqual(pg.locator(".tile").count(), 5)
+        self.assertEqual(pg.locator(".sys").count(), 2)
         pg.click(".kind.movie")
         self.assertEqual(pg.locator(".tile").count(), 4)
         self.assertEqual(pg.input_value("#np-name"), "My first movie")
@@ -326,6 +341,48 @@ class Browser(unittest.TestCase):
             self.assertIn("Coins: 0 / 13", p2.inner_text("body"))
             self.assertEqual(errs, [])
             p2.close()
+
+    def test_script_flow_choice_and_stealth_game(self):
+        pg = self.br.new_page(viewport={"width": 1500, "height": 850})
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto(f"http://127.0.0.1:{self.srv.server_port}/play.html")
+        pg.wait_for_function("window.__studioReady")
+        pg.click("#b-new")
+        pg.click(".sys:nth-child(2)")
+        pg.click(".tile:nth-child(5)")
+        self.assertIn("Villa job", pg.inner_text("#np-prev"))
+        pg.click("#np-create")
+        pg.wait_for_function("document.body.dataset.screen==='editor'")
+        pg.wait_for_timeout(2500)
+        self.assertEqual(pg.evaluate("__studio.project.logic.mode"), "flow")
+        self.assertGreater(pg.locator(".fl-node").count(), 20)
+        pg.evaluate("__studioApi.togglePlay()")
+        pg.wait_for_timeout(3500)
+        r = pg.evaluate("""async()=>{const L=__studio.stage.logic,st=__studio.stage.play;if(!L)return null;const g1=L.npcs.find(n=>n.name==='Guard 1');g1.state='idle';g1.wp=[];
+          st.pos.set(g1.g.position.x-1.2,0,g1.g.position.z);if(st.item)st.item.rb.setTranslation({x:st.pos.x,y:st.pos.y,z:st.pos.z},true);
+          await new Promise(r=>setTimeout(r,300));L.key('KeyX');await new Promise(r=>setTimeout(r,200));L.key('KeyV');await new Promise(r=>setTimeout(r,200));
+          return {npcs:L.npcs.length,objs:L.objectives.length,dead:g1.dead,outfit:L.outfit,kills:L.stats.kills,doors:L.doors.length}}""")
+        self.assertIsNotNone(r)
+        self.assertEqual((r["npcs"], r["objs"], r["doors"]), (8, 3, 1))
+        self.assertTrue(r["dead"]); self.assertEqual(r["outfit"], "guard"); self.assertEqual(r["kills"], 1)
+        pg.evaluate("__studioApi.togglePlay()")
+        self.assertEqual(errs, [])
+        pg.close()
+
+    def test_script_editor_shows_problems(self):
+        pg = self.open("game", "empty")
+        pg.evaluate("if(document.body.classList.contains('nobottom'))document.getElementById('b-logic').click()")
+        pg.wait_for_selector("#sc-edit")
+        pg.fill("#sc-edit", 'when the game starts\n    fly away')
+        self.assertIn("Line 2", pg.inner_text(".sc-probs"))
+        pg.fill("#sc-edit", 'when the game starts\n    show message "Hi" for 2 seconds')
+        self.assertIn("No problems", pg.inner_text(".sc-probs"))
+        pg.click("text=Convert to Flow")
+        pg.wait_for_selector(".fl-node")
+        self.assertEqual(pg.evaluate("__studio.project.logic.mode"), "flow")
+        self.assertEqual(self.errors, [])
+        pg.close()
 
     def test_physics_in_play(self):
         pg = self.open("game", "physics")

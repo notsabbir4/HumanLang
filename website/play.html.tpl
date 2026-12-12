@@ -31,6 +31,7 @@
   fetch(location.pathname + "?_=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.text(); }).then(function (t) { var m = /name="hl-build" content="([0-9a-f]+)"/.exec(t); if (m && m[1] !== me && sessionStorage.getItem("hl-reloaded") !== m[1]) { sessionStorage.setItem("hl-reloaded", m[1]); location.reload(); } }).catch(function () {}); } catch (e) {} })();
 </script>
 <script src="play/play-core.js?v=%%BUILD%%"></script>
+<script src="play/script.js?v=%%BUILD%%"></script>
 <script type="module" src="play/play.js?v=%%BUILD%%"></script>
 </head>
 <body data-screen="gate">
@@ -74,7 +75,7 @@
       <button class="kind game on" type="button"><b>Game</b><span>Walk, jump, collect</span></button>
       <button class="kind movie" type="button"><b>Movie</b><span>Camera and timeline</span></button>
      </nav>
-     <div class="np-tiles" id="np-tiles" role="listbox" aria-label="Starting points"></div>
+     <div class="np-mid"><div id="np-sys" class="np-sys"></div><div class="np-tiles" id="np-tiles" role="listbox" aria-label="Starting points"></div></div>
      <aside class="np-prev" id="np-prev" aria-live="polite"></aside>
     </div>
     <footer class="np-foot"><label>Project name <input id="np-name" type="text" maxlength="60" value="My first game" aria-label="Project name"></label><button class="btn" type="button" id="np-cancel">Cancel</button><button class="btn primary big" type="button" id="np-create">Create project</button></footer>

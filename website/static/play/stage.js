@@ -11,6 +11,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { Sky } from "three/addons/objects/Sky.js";
 import { Sound } from "./audio.js";
+import { Logic } from "./logic.js";
 import { makeMannequin, Rig } from "./anim.js";
 import { makeTerrain, makeScatter, updateTerrainLOD, updateScatterLOD, autoLOD } from "./world.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
@@ -596,14 +597,15 @@ export class Stage {
     const p = this.project, S = p.settings, self = this;
     this.playing = true; this.setHelpers(false); this.select(this.selectedId);
     this.scene.updateMatrixWorld(true);
-    const solids = [], pickups = [], hazards = [], goals = [], movers = [];
+    const solids = [], pickups = [], hazards = [], goals = [], movers = [], doors = [], solidOf = new Map();
     let player = null;
     p.objects.forEach(o => {
       const g = this.nodes.get(o.id); if (!g || o.visible === false || !o.behaviour) return;
       const k = o.behaviour.kind, b = o.behaviour;
       const box = () => new THREE.Box3().setFromObject(g);
       if (k === "player" && !player) player = { o, g };
-      else if (k === "solid") { const bx = box(); if (bx.max.y - bx.min.y < 0.4) bx.min.y = bx.max.y - 0.6; solids.push(bx); }
+      else if (k === "solid") { const bx = box(); if (bx.max.y - bx.min.y < 0.4) bx.min.y = bx.max.y - 0.6; solids.push(bx); solidOf.set(o.id, bx); }
+      else if (k === "door") { const bx = box(); solids.push(bx); solidOf.set(o.id, bx); doors.push({ o, g, box: bx, open: false, y0: g.position.y }); }
       else if (k === "pickup") { pickups.push({ g, taken: false }); movers.push({ g, spin: 100, bob: 0.12, base: g.position.y }); }
       else if (k === "goal") goals.push({ g });
       else if (k === "hazard") hazards.push({ g, static: true, box: box() });
@@ -615,7 +617,7 @@ export class Stage {
     const cam = this.otherCam; cam.fov = 60; cam.near = 0.1; cam.far = 4000; cam.aspect = this.size.w / this.size.h; cam.updateProjectionMatrix();
     this.camera = cam;
     const st = this.play = {
-      solids, pickups, hazards, goals, movers, player, t: 0, score: 0, state: "run", yaw: 0.0, pitch: 0.38, dist: 7.5, keys: {}, vy: 0, ground: false, deaths: 0,
+      solids, pickups, hazards, goals, movers, doors, solidOf, player, t: 0, score: 0, state: "run", yaw: 0.0, pitch: 0.38, dist: 7.5, keys: {}, vy: 0, ground: false, deaths: 0,
       first: S.cameraMode === "first", minY: -30
     };
     solids.forEach(b => { st.minY = Math.min(st.minY, b.min.y - 25); });
@@ -635,25 +637,26 @@ export class Stage {
       p.objects.forEach(o => {
         const g = this.nodes.get(o.id); if (!g || o.visible === false || o === player.o) return;
         const k = o.behaviour && o.behaviour.kind;
-        if (k === "solid" || o.type === "terrain") W.add(o, g, "solid"); else if (o.physics && o.physics.body && o.physics.body !== "none") W.add(o, g, null);
+        if (k === "solid" || k === "door" || o.type === "terrain") W.add(o, g, "solid"); else if (o.physics && o.physics.body && o.physics.body !== "none") W.add(o, g, null);
       });
       const it = W.add(player.o, player.g, "player"); if (it) { st.pc = W.makeCharacter(it); st.item = it; } else { st.W = null; W.dispose(); }
       st.W && st.W.world.step();
     } else if (this.R && this.physMod) {   // no player: still let physics objects fall (a physics toy)
       const W = st.W = new this.physMod.World(this.R, S.gravity);
-      p.objects.forEach(o => { const g = this.nodes.get(o.id); if (g && o.visible !== false && o.physics && o.physics.body && o.physics.body !== "none") W.add(o, g, null); else if (g && o.behaviour && o.behaviour.kind === "solid") W.add(o, g, "solid"); });
+      p.objects.forEach(o => { const g = this.nodes.get(o.id); if (g && o.visible !== false && o.physics && o.physics.body && o.physics.body !== "none") W.add(o, g, null); else if (g && o.behaviour && (o.behaviour.kind === "solid" || o.behaviour.kind === "door")) W.add(o, g, "solid"); });
     }
     this.snd = new Sound(p); try { this.snd.resume(); this.snd.startWorld(this.nodes); } catch (e) { }
+    this.logic = null; if (player && (p.logic || p.objects.some(o => o.behaviour && /^(npc|item|door|zone|marker|container)$/.test(o.behaviour.kind)))) { try { this.logic = new Logic(this); } catch (e) { console.warn("Play logic failed to start:", e); } }
     const kd = e => {
       if (this.snd) this.snd.resume();
       if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-      st.keys[e.code] = true;
+      st.keys[e.code] = true; if (self.logic && !e.repeat) self.logic.key(e.code);
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].indexOf(e.code) >= 0) e.preventDefault();
       if (e.code === "KeyR") { self.startPlay(cb); }
       if (e.code === "KeyT" && self.canLive) { self.toggleLive().then(on => { const h = self.hudEl("msg"); if (h) { h.textContent = on ? "Live path tracing on (T turns it off)" : "Live path tracing off"; clearTimeout(self._mt); self._mt = setTimeout(() => { h.textContent = ""; }, 1800); } }).catch(() => {}); }
       if (e.code === "Escape") { if (document.pointerLockElement) document.exitPointerLock(); if (cb.onExit) cb.onExit(); }
     };
-    const ku = e => { st.keys[e.code] = false; };
+    const ku = e => { st.keys[e.code] = false; if (self.logic) self.logic.keyUp(e.code); };
     const mm = e => { if (document.pointerLockElement === dom || (e.buttons & 1)) { st.yaw -= e.movementX * 0.005; st.pitch = Math.max(-0.2, Math.min(1.35, st.pitch + e.movementY * 0.004)); } };
     const wh = e => { st.dist = Math.max(2.5, Math.min(22, st.dist * (1 + Math.sign(e.deltaY) * 0.1))); e.preventDefault(); };
     const dom = this.renderer.domElement;
@@ -715,12 +718,13 @@ export class Stage {
       const pb = new THREE.Box3().setFromCenterAndSize(st.pos.clone().add(st.off), st.half.clone().multiplyScalar(2));
       st.pickups.forEach(c => { if (!c.taken && pb.intersectsBox(new THREE.Box3().setFromObject(c.g).expandByScalar(0.25))) { c.taken = true; c.g.visible = false; st.score++; this.updateHud(); this.emit("pickup"); if (this.playCb.onScore) this.playCb.onScore(st.score); } });
       let won = false;
-      st.goals.forEach(gl => { if (pb.intersectsBox(new THREE.Box3().setFromObject(gl.g))) won = true; });
-      if (!st.goals.length && st.pickups.length && st.score >= st.pickups.length) won = true;
+      const L = this.logic && this.logic.active;
+      if (!L) { st.goals.forEach(gl => { if (pb.intersectsBox(new THREE.Box3().setFromObject(gl.g))) won = true; }); if (!st.goals.length && st.pickups.length && st.score >= st.pickups.length) won = true; }
       if (won) { st.state = "won"; this.hudEl("msg").textContent = "You win!  Press R to play again"; this.emit("win"); if (this.playCb.onWin) this.playCb.onWin(); }
       st.hazards.forEach(h => { const hb = h.static ? h.box : new THREE.Box3().setFromObject(h.g); if (st.state === "run" && pb.intersectsBox(hb.clone().expandByScalar(-0.05))) this.respawn("Ouch!"); });
       if (st.pos.y < st.minY) this.respawn("Fell off!");
     }
+    if (this.logic) this.logic.update(dt);
     // camera
     const tgt = st.pos.clone().add(st.off); const c = this.camera;
     if (st.first) { pl.g.visible = false; c.position.copy(tgt).add(new THREE.Vector3(0, st.half.y * 0.7, 0)); const lp = Math.cos(st.pitch - 0.38); c.lookAt(c.position.x - Math.sin(st.yaw) * lp, c.position.y - Math.sin(st.pitch - 0.38), c.position.z - Math.cos(st.yaw) * lp); }
@@ -750,6 +754,7 @@ export class Stage {
   stopPlay() {
     this._tok = (this._tok || 0) + 1;
     if (this._playOff) { this._playOff(); this._playOff = null; }
+    if (this.logic) { this.logic.dispose(); this.logic = null; }
     if (this.snd) { this.snd.stop(); this.snd = null; }
     if (this.play && this.play.W) { this.play.W.dispose(); }
     if (this.ptLive) this.ptStop();

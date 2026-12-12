@@ -50,13 +50,51 @@
 
   function emptyAnim(settings) { return { tracks: {}, cuts: [], audio: [], clips: [] }; }
 
-  function newProject(name, kind, template) {
+  var HEIST_SCRIPT = [
+    'note: Villa job. A Hitman-style sample made with Play Script.',
+    'note: Everything here is plain English. Change it, or use "Convert to Flow" to see it as nodes.',
+    'set intel to 0', '',
+    'when the game starts',
+    '    change the player\'s outfit to suit',
+    '    add objective "Eliminate Mr Black"',
+    '    add objective "Find the intel folder (optional)"',
+    '    add objective "Reach the extraction point"',
+    '    show message "Eliminate Mr Black, then leave without being seen." for 5 seconds',
+    '    wait 5 seconds',
+    '    show message "F use  |  X take down  |  V take a disguise  |  C throw a coin  |  hold I for instinct" for 8 seconds', '',
+    'when the player touches Intel Folder',
+    '    add 1 to intel',
+    '    complete objective "Find the intel folder (optional)"',
+    '    show message "You found the intel." for 3 seconds', '',
+    'when Mr Black is eliminated',
+    '    complete objective "Eliminate Mr Black"',
+    '    show message "The target is down. Get to the extraction point." for 4 seconds', '',
+    'when the player enters Office Zone',
+    '    if not the player is wearing "guard"',
+    '        show message "Restricted area. Guards will notice you here." for 3 seconds', '',
+    'when a guard sees the player',
+    '    show message "You were spotted! Break the line of sight." for 3 seconds',
+    '    send Guard 3 to Lobby Path 1',
+    '    start timer "backup" for 10 seconds', '',
+    'when timer "backup" ends',
+    '    if the guards are alerted',
+    '        show message "More guards are coming!" for 3 seconds', '',
+    'when the player reaches the exit',
+    '    if objective "Eliminate Mr Black" is done',
+    '        complete objective "Reach the extraction point"',
+    '        win the mission with "Target eliminated. Mission complete"',
+    '    otherwise',
+    '        show message "Mr Black is still alive." for 3 seconds', ''
+  ].join("\n");
+  var TUTORIAL = 'note: This is Play Script. Write what should happen, in plain English.\nnote: Each "when ..." block runs when that thing happens. Indent the lines inside it.\nwhen the game starts\n    show message "Welcome! Open the Script tab to change what happens." for 4 seconds\nnote: Try this (use the name of an object in your game):\nnote: when the player touches Sign\nnote:     show message "Hello!" for 2 seconds\n';
+  function newProject(name, kind, template, logicMode) {
     var p = {
       format: "hl-studio", version: VERSION, name: name || "Untitled", kind: kind === "movie" ? "movie" : "game",
       created: new Date().toISOString(), template: template || "empty", settings: defaultSettings(kind), objects: [], assets: {}, anim: emptyAnim()
     };
     var tpl = TEMPLATES[(kind === "movie" ? "movie:" : "game:") + (template || "empty")];
     if (tpl) tpl(p);
+    if (p.kind === "game") { p.logic = p.logic || {}; p.logic = Object.assign({ mode: logicMode === "flow" ? "flow" : "script", script: TUTORIAL, graph: { nodes: [], wires: [], vars: [] }, ir: null }, p.logic, { mode: logicMode === "flow" ? "flow" : "script" }); }
     return p;
   }
 
@@ -178,6 +216,54 @@
       for (var r2 = 0; r2 < 5; r2++) for (var c = 0; c < 5 - r2; c++) put(p, "cube", "Crate", [9 - 2.1 + c * 1.04 + r2 * 0.52, 0.5 + r2, -6], [1, 1, 1], ["#e76f51", "#f4a261", "#e9c46a", "#2a9d8f", "#457b9d"][r2], { mat: { roughness: 0.55 }, phys: { body: "dynamic", mass: 2, friction: 0.7, bounce: 0.1 } });
       put(p, "sphere", "Crate smasher", [9, 6.5, -1], [1.3, 1.3, 1.3], "#e63946", { mat: { metalness: 0.4, roughness: 0.2 }, phys: { body: "dynamic", mass: 10, friction: 0.5, bounce: 0.3 } });
       hero(p, [0, 0, 13]);
+    },
+
+    "game:heist": function (p) {   // Villa job: a Hitman-style sneaking game. Guards with vision, a target, disguises, a locked door and a keycard.
+      p.settings.title = "Villa job"; p.settings.fog = 0.06; p.settings.bloom = 0.2; p.settings.sunElevation = 32; p.settings.speed = 5.5; p.settings.jump = 8; p.settings.audio.music = "builtin:music_calm"; p.settings.audio.musicVolume = 0.2;
+      put(p, "plane", "Ground", [0, 0, 0], [140, 1, 140], "#5b8f4e", { beh: "solid", mat: { roughness: 1 } });
+      sun(p, "#fff0d8", 2.9, [20, 30, 24]);
+      put(p, "plane", "Garden path", [0, 0.02, 15], [4, 1, 16], "#d3c6a6", { mat: { roughness: 1 }, shadow: false });
+      put(p, "plane", "Villa floor", [0, 0.03, -2], [28, 1, 20], "#c9b79c", { mat: { roughness: 0.6 }, shadow: false });
+      function wall(name, x, z, lx, lz) { put(p, "cube", name, [x, 2, z], [lx, 4, lz], "#ebe4d6", { beh: "solid", mat: { roughness: 0.9 } }); }
+      wall("Front wall left", -8, 8, 12, 0.5); wall("Front wall right", 8, 8, 12, 0.5); wall("Back wall", 0, -12, 28, 0.5); wall("Left wall", -14, -2, 0.5, 20); wall("Right wall", 14, -2, 0.5, 20);
+      wall("Inner wall left", -11.5, -3, 5, 0.5); wall("Inner wall middle", 0, -3, 12, 0.5); wall("Inner wall right", 11.5, -3, 5, 0.5); wall("Inner divider", 0, -7.5, 0.5, 9);
+      put(p, "cube", "Office Door", [7.5, 1.7, -3], [3, 3.4, 0.5], "#6b4a2b", { beh: beh("door", { requires: "keycard" }), mat: { roughness: 0.7 } });
+      put(p, "cube", "Office Zone", [7, 1.5, -7.5], [13.5, 3, 8.5], "#ff4040", { beh: beh("zone", { allow: "guard", restricted: true }), mat: { opacity: 0.14, roughness: 1 }, shadow: false });
+      put(p, "cube", "Kitchen Zone", [-7, 1.5, -7.5], [13.5, 3, 8.5], "#ffb040", { beh: beh("zone", { allow: "chef,waiter,guard", restricted: true }), mat: { opacity: 0.12, roughness: 1 }, shadow: false });
+      // the lobby
+      put(p, "cube", "Sofa", [-10, 0.5, 5], [3, 1, 1.2], "#7a3b3b", { beh: "solid" }); put(p, "cube", "Coffee table", [-10, 0.35, 3.2], [1.6, 0.7, 0.9], "#5a3b22", { beh: "solid" });
+      put(p, "cube", "Reception desk", [6, 0.6, 2], [4, 1.2, 1], "#4a3a2a", { beh: "solid" });
+      put(p, "cylinder", "Plant pot", [-12.6, 0.4, 6.8], [0.8, 0.8, 0.8], "#8a5a34", { beh: "solid" }); put(p, "cone", "Plant", [-12.6, 1.4, 6.8], [1.0, 1.6, 1.0], "#2f8a4a");
+      lamp(p, "Lobby light", "point", "#ffd9a0", 55, 20, [0, 3.5, 3]); lamp(p, "Lobby light 2", "point", "#ffd9a0", 40, 16, [-8, 3.4, 5]);
+      // the office
+      put(p, "cube", "Desk", [8, 0.5, -9], [4, 1, 1.4], "#5a3b22", { beh: "solid" }); put(p, "cube", "Bookshelf", [13.3, 1.5, -8], [0.8, 3, 5], "#3d2a1a", { beh: "solid" });
+      put(p, "cube", "Intel Folder", [8, 1.08, -9], [0.55, 0.12, 0.75], "#d9b13b", { beh: beh("item", { item: "intel" }), mat: { emissive: "#8a6a10", emissiveIntensity: 0.7 } });
+      lamp(p, "Office light", "point", "#ffe2b0", 50, 18, [7, 3.4, -7.5]);
+      // the kitchen
+      put(p, "cube", "Counter", [-12, 0.5, -9], [3, 1, 5], "#bfc5cc", { beh: "solid", mat: { metalness: 0.3, roughness: 0.4 } }); put(p, "cube", "Stove", [-8, 0.5, -11], [3, 1, 1.2], "#4b4f58", { beh: "solid" });
+      put(p, "cube", "Keycard", [-12, 1.06, -8], [0.5, 0.06, 0.32], "#3ec1ff", { beh: beh("item", { item: "keycard" }), mat: { emissive: "#1b8fcf", emissiveIntensity: 1.2 } });
+      put(p, "cube", "Wardrobe", [-2.5, 1.5, -4.5], [1.5, 3, 1.2], "#6b4a2b", { beh: beh("container", {}) });
+      lamp(p, "Kitchen light", "point", "#fff0d0", 48, 18, [-7, 3.4, -7.5]);
+      // the garden
+      put(p, "cylinder", "Fountain", [0, 0.4, 17], [3, 0.8, 3], "#b9c0c9", { beh: "solid", mat: { metalness: 0.2, roughness: 0.4 } }); put(p, "cylinder", "Fountain water", [0, 0.85, 17], [2.5, 0.1, 2.5], "#5ab4e8", { mat: { emissive: "#2a7ab0", emissiveIntensity: 0.5, roughness: 0.1 }, shadow: false });
+      [[-26, 8], [-26, 20], [-26, 30], [26, 8], [26, 30], [-14, 30], [14, 30], [0, 32], [-30, 14], [30, 14], [-20, -16], [20, -16], [-8, -18], [8, -18]].forEach(function (t, i) { pine(p, t[0], 0, t[1], 1.1 + (i % 3) * 0.15); });
+      put(p, "cube", "Crate", [-17, 0.6, 16], [1.2, 1.2, 1.2], "#a9793e", { beh: "solid" });
+      put(p, "sphere", "Coin", [-17, 1.5, 16], [0.4, 0.4, 0.4], "#ffd60a", { beh: beh("item", { item: "coin" }), mat: { metalness: 0.9, roughness: 0.2, emissive: "#8a6200", emissiveIntensity: 0.9 } });
+      put(p, "cylinder", "Extraction point", [22, 0.12, 18], [3.2, 0.24, 3.2], "#37e07a", { beh: "goal", mat: { emissive: "#17c060", emissiveIntensity: 1.6, opacity: 0.85 }, shadow: false });
+      put(p, "cone", "Extraction beacon", [22, 2.2, 18], [0.8, 4, 0.8], "#37e07a", { mat: { emissive: "#17c060", emissiveIntensity: 1.8, opacity: 0.5 }, shadow: false });
+      // waypoints (invisible in the game)
+      function path(name, pts) { pts.forEach(function (q, i) { put(p, "sphere", name + " " + (i + 1), [q[0], 0.3, q[1]], [0.35, 0.35, 0.35], "#9b6bff", { beh: "marker", shadow: false }); }); }
+      path("Lobby Path", [[-5, 6], [3, 6], [3, 0.4], [-5, 0.4]]); path("Waiter Path", [[-6, 3.2], [1.5, 3.2]]); path("Chef Path", [[-9, -5], [-4, -5]]);
+      path("Garden Path", [[-18, 12], [18, 12], [18, 22], [-18, 22]]); path("Office Path", [[4, -6], [4, -10]]); path("Black Path", [[11, -5.5], [11, -10.5]]);
+      function npc(name, role, outfit, color, pos, rotY, patrol, extra) {
+        p.objects.push(makeObject("model", { name: name, asset: "builtin:mannequin", position: pos, rotation: [0, rotY || 0, 0], behaviour: beh("npc", Object.assign({ role: role, outfit: outfit, color: color, patrol: patrol || "", vision: 12, fov: 110, pause: 2, speed: 1.8 }, extra || {})), anim: { clip: "", speed: 1, loop: true, idle: "Idle", walk: "Walk", run: "Run", jump: "", fall: "" } }));
+      }
+      npc("Guard 1", "guard", "guard", "#2f3a4f", [-5, 0, 6], 90, "Lobby Path"); npc("Guard 2", "guard", "guard", "#2f3a4f", [-18, 0, 12], 90, "Garden Path", { speed: 2.2 }); npc("Guard 3", "guard", "guard", "#2f3a4f", [4, 0, -6], 180, "Office Path", { pause: 3 });
+      npc("Waiter", "civilian", "waiter", "#f1f1f1", [-6, 0, 3.2], 90, "Waiter Path"); npc("Chef", "civilian", "chef", "#f5f5f0", [-9, 0, -5], 90, "Chef Path");
+      npc("Guest 1", "civilian", "guest", "#b76e9a", [4, 0, 17], 200, ""); npc("Guest 2", "civilian", "guest", "#4a7fb0", [-4, 0, 19], 20, "");
+      npc("Mr Black", "target", "suit", "#6a1f2a", [11, 0, -5.5], 180, "Black Path", { pause: 4, speed: 1.4 });
+      p.objects.push(makeObject("model", { name: "Agent", asset: "builtin:mannequin", position: [-22, 0, 18], rotation: [0, 90, 0], behaviour: beh("player"), anim: Object.assign({}, HERO_ANIM) }));
+      p.logic = { mode: "script", script: HEIST_SCRIPT, graph: { nodes: [], wires: [], vars: [] }, ir: null };
     },
     "movie:empty": function (p) {   // Studio: a soft backdrop, key and fill lights, and a camera
       p.settings.background = "color"; p.settings.skyColor = "#2a2d36"; p.settings.fog = 0; p.settings.bloom = 0.25; p.settings.environment = 0.5; p.settings.duration = 8;
@@ -582,6 +668,7 @@
     if (data.version > VERSION) throw new Error("This project was made with a newer Play. Update Play and try again.");
     var p = clone(data);
     p.kind = p.kind === "movie" ? "movie" : "game";
+    if (p.kind === "game") p.logic = Object.assign({ mode: "script", script: "", graph: { nodes: [], wires: [], vars: [] }, ir: null }, p.logic || {});
     p.settings = Object.assign(defaultSettings(p.kind), p.settings || {});
     p.objects = (p.objects || []).map(function (o) {
       var base = makeObject(o.type || "cube");

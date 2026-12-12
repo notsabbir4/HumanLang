@@ -3,7 +3,7 @@
 const { chromium } = require("playwright"); const fs = require("fs");
 const OUT = __dirname + "/../website/static/play/thumbs";
 const SHOTS = {
-  "game-empty": { view: [[7, 3.4, 14], [0, 1.4, -2]] }, "game-coins": { view: [[-13, 11, 15], [10, 2.5, -6]] }, "game-world": { view: [[9, 3.2, 17], [-5, 2.2, -5]] }, "game-physics": { view: [[13, 7, 18], [-2, 1, -7]] },
+  "game-empty": { view: [[7, 3.4, 14], [0, 1.4, -2]] }, "game-coins": { view: [[-13, 11, 15], [10, 2.5, -6]] }, "game-world": { view: [[9, 3.2, 17], [-5, 2.2, -5]] }, "game-heist": { view: [[24, 19, 30], [0, 0, -1]] }, "game-physics": { view: [[13, 7, 18], [-2, 1, -7]] },
   "movie-empty": { cam: 0 }, "movie-showcase": { cam: 1.2 }, "movie-world": { cam: 2.5 }, "movie-physics": { cam: 2.6, bake: true },
 };
 (async () => {

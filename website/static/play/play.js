@@ -3,6 +3,8 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { Stage } from "./stage.js";
+import { mountFlow } from "./flow.js";
+const HS = () => self.HLScript;
 
 const C = window.HLStudioCore, DEG = Math.PI / 180;
 const $ = (s, r) => (r || document).querySelector(s);
@@ -86,28 +88,36 @@ const TEMPLATES = {
     ["empty", "Starter meadow", "A small meadow with a path, pine trees, rocks, glowing gems to collect and a character you can walk and jump with. A good place to start.", ["A meadow with trees, rocks and mountains", "Gems to collect", "A walking, jumping character"]],
     ["coins", "Sky islands", "Hop across floating islands above a lava sea. Collect the coins, dodge the spinners and reach the golden ring.", ["Floating islands and a lava sea", "12 coins and spinning hazards", "A goal ring to reach"]],
     ["world", "Open world", "A hilly valley with a forest, a cabin, a campfire, a pond and standing stones. Walk around it as a character.", ["Terrain with thousands of trees", "A cabin, campfire and pond", "Crates and glowing crystals to find"]],
-    ["physics", "Physics toys", "A bowling lane, a row of dominoes and a pyramid of crates. Roll, push and knock everything over.", ["Real rigid-body physics", "A bowling lane with 10 pins", "Dominoes and a crate pyramid"]]],
+    ["physics", "Physics toys", "A bowling lane, a row of dominoes and a pyramid of crates. Roll, push and knock everything over.", ["Real rigid-body physics", "A bowling lane with 10 pins", "Dominoes and a crate pyramid"]],
+    ["heist", "Villa job (stealth)", "A Hitman-style job. Sneak into a villa, take a guard's disguise, find the keycard, eliminate Mr Black and slip away unseen. Everything is made with your chosen system, so you can change the rules.", ["Guards with vision, civilians and a target", "Disguises, a keycard door and hiding places", "Objectives and a Silent Assassin rating"]]],
   movie: [
     ["empty", "Empty studio", "A studio with a backdrop, three lights, an actor and a camera. Add things, animate them, render a video.", ["Studio floor, backdrop and lights", "A character standing on set", "A movie camera"]],
     ["showcase", "Animated showcase", "A product shot: shiny objects spinning under coloured lights, two cameras and music. Great for learning the timeline.", ["Keyframed objects and lights", "Two camera cuts", "Music and depth of field"]],
     ["world", "Open world", "A golden-hour scene: a hero waves, then walks past a campfire to the cabin. An establishing shot, then a follow shot.", ["Terrain, forest, cabin and campfire", "A character that waves and walks", "Two cameras and wind sound"]],
     ["physics", "Physics shot", "A heavy ball rolls down a ramp and smashes a brick wall. The physics is baked into keyframes for you.", ["56 bricks and a wrecking ball", "Physics baked into the timeline", "Two cameras and a boom sound"]]],
 };
-const NP = { kind: "game", tpl: "empty" };
+const NP = { kind: "game", tpl: "empty", logic: "script" };
+function buildSysPicker() {
+  const box = $("#np-sys"); if (!box) return; box.innerHTML = ""; box.hidden = NP.kind !== "game"; if (NP.kind !== "game") return;
+  const card = (id, title, sub, text, extra) => h("button", { type: "button", class: "sys" + (NP.logic === id ? " on" : ""), role: "radio", "aria-checked": String(NP.logic === id), onclick: () => { NP.logic = id; buildNewPane(); } }, h("b", {}, title, h("i", {}, sub)), h("span", {}, text), extra);
+  box.append(h("h3", {}, "1 · How will you make your game's rules?"), h("div", { class: "sysrow", role: "radiogroup", "aria-label": "How you make the game's rules" },
+    card("script", "Script", "write HumanLang", "Type plain English, like a short recipe. Best if you like writing.", h("code", {}, 'when the player touches Keycard\n    give the player "keycard"\n    show message "Got it!"')),
+    card("flow", "Flow", "connect blocks", "Join blocks with wires, like Unreal Blueprints but simpler. Best if you like seeing how things connect.", h("div", { class: "mini" }, h("i", {}, "When player touches"), h("u"), h("i", {}, "Give keycard"), h("u"), h("i", {}, "Show message")))), h("h3", { style: "margin-top:16px" }, "2 · Pick a starting point"));
+}
 function buildNewPane() {
-  const tiles = $("#np-tiles"), prev = $("#np-prev"), name = $("#np-name");
+  const tiles = $("#np-tiles"), prev = $("#np-prev"), name = $("#np-name"); buildSysPicker();
   $$(".np-cats .kind").forEach(b => b.classList.toggle("on", b.classList.contains(NP.kind)));
   if (!TEMPLATES[NP.kind].some(t => t[0] === NP.tpl)) NP.tpl = "empty";
   tiles.innerHTML = "";
   TEMPLATES[NP.kind].forEach(t => tiles.append(h("button", { class: "tile" + (t[0] === NP.tpl ? " on" : ""), type: "button", role: "option", "aria-selected": String(t[0] === NP.tpl), ondblclick: createFromGate, onclick: () => { NP.tpl = t[0]; buildNewPane(); } },
     h("span", { class: "th", html: thumb(NP.kind, t[0]) }), h("span", { class: "t" }, t[1]))));
   const t = TEMPLATES[NP.kind].find(x => x[0] === NP.tpl);
-  prev.innerHTML = ""; prev.append(h("div", { class: "big", html: thumb(NP.kind, t[0]) }), h("h2", {}, t[1]), h("p", {}, t[2]), h("h4", {}, "What you get"), h("ul", {}, ...t[3].map(x => h("li", {}, x))), h("h4", {}, "Type"), h("p", {}, NP.kind === "movie" ? "Movie: a camera, a timeline, and a video file at the end." : "Game: press Play and walk around. Export it as a web page."));
+  prev.innerHTML = ""; prev.append(h("div", { class: "big", html: thumb(NP.kind, t[0]) }), h("h2", {}, t[1]), h("p", {}, t[2]), h("h4", {}, "What you get"), h("ul", {}, ...t[3].map(x => h("li", {}, x))), NP.kind === "game" ? h("h4", {}, "Game rules") : null, NP.kind === "game" ? h("p", {}, NP.logic === "flow" ? "Flow: connect blocks with wires." : "Script: write HumanLang in plain English.") : null, h("h4", {}, "Type"), h("p", {}, NP.kind === "movie" ? "Movie: a camera, a timeline, and a video file at the end." : "Game: press Play and walk around. Export it as a web page."));
   if (/^My first (game|movie)$/.test(name.value) || !name.value) name.value = NP.kind === "movie" ? "My first movie" : "My first game";
 }
 function createFromGate() {
   const name = $("#np-name").value.trim() || "Untitled";
-  const p = C.newProject(name, NP.kind, NP.tpl); p.id = C.uid(); openProject(p, true);
+  const p = C.newProject(name, NP.kind, NP.tpl, NP.logic); p.id = C.uid(); openProject(p, true);
 }
 async function renderRecent() {
   const box = $("#recent"); box.innerHTML = "";
@@ -149,7 +159,7 @@ function openProject(p, fresh) {
   tc.addEventListener("objectChange", () => { writeBack(); stage.render(); });
   stage.scene.add(tc); tc.setMode(S.tool);
   setSnap(S.snap); tc.setSpace(S.space);
-  buildChrome(); document.body.classList.toggle("nobottom", p.kind === "game" && !S.codeOpen); applyLayout(); resize(); fitView(); applyQuality();
+  S.lgTab = "logic"; buildChrome(); document.body.classList.toggle("nobottom", p.kind === "game" && p.template !== "heist"); if (p.kind === "game" && p.template === "heist") { S.layout = S.layout || loadLayout(); if (S.layout.bottom < 320) S.layout.bottom = 340; } applyLayout(); resize(); fitView(); applyQuality();
   if (p.kind === "movie") stage.applyPose(0);
   stage.sync();
   refreshAll();
@@ -169,7 +179,7 @@ function commit(tag) {
 function restore(json) {
   const keepAssets = S.project.assets, p = JSON.parse(json); p.assets = keepAssets; S.project = p; S.stage.project = p; S.cur = json;
   if (S.sel && !p.objects.some(o => o.id === S.sel)) S.sel = null;
-  S.stage.sync(); if (p.kind === "movie") applyTime(); refreshAll(); autosave(); updUndoBtns();
+  S.stage.sync(); if (p.kind === "movie") applyTime(); refreshAll(); if (p.kind === "game") buildBottom(); autosave(); updUndoBtns();
 }
 function undo() { if (!S.undo.length) return; S.redo.push(S.cur); restore(S.undo.pop()); S.lastTag = ""; }
 function redo() { if (!S.redo.length) return; S.undo.push(S.cur); restore(S.redo.pop()); S.lastTag = ""; }
@@ -283,7 +293,7 @@ function setShow(what, on) {
   if (what === "grid") { S.showGrid = on; if (S.stage && S.stage.grid) { S.stage.grid.visible = on; S.stage.dirty = true; } }
   if (what === "hint") { S.showHint = on; $("#hint").hidden = !on; }
 }
-function toggleBottom() { document.body.classList.toggle("nobottom"); const b = $("#st-panel"); if (b) b.classList.toggle("on", !document.body.classList.contains("nobottom")); resize(); }
+function toggleBottom() { document.body.classList.toggle("nobottom"); if (S.project && S.project.kind === "game" && !document.body.classList.contains("nobottom") && S.layout && S.layout.bottom < 300) { S.layout.bottom = 320; applyLayout(); } const b = $("#st-panel"); if (b) b.classList.toggle("on", !document.body.classList.contains("nobottom")); resize(); }
 function buildOverlay() {
   const view = $("#view"), old = $("#vo"); if (old) old.remove();
   const movie = S.project.kind === "movie", q = () => (S.project.settings.quality === "ultra" && CINE) ? "Ultra" : "Lit";
@@ -304,7 +314,7 @@ function buildOverlay() {
 function viewItemsForPill() { return [{ label: "Show the bottom panel", check: () => !document.body.classList.contains("nobottom"), run: toggleBottom }, { label: "Quick tour", run: () => startTour(true) }, { label: "Keyboard shortcuts", run: shortcutsDialog }]; }
 function buildStatus() {
   const st = $("#status"); st.innerHTML = "";
-  st.append(h("button", { id: "st-panel", class: "on", title: "Show or hide the bottom panel", onclick: toggleBottom, html: icon(ICO.panel, 13) + (S.project.kind === "movie" ? "Timeline" : "Code") }),
+  st.append(h("button", { id: "st-panel", class: "on", title: "Show or hide the bottom panel", onclick: toggleBottom, html: icon(ICO.panel, 13) + (S.project.kind === "movie" ? "Timeline" : (S.project.logic && S.project.logic.mode === "flow" ? "Flow" : "Script")) }),
     h("span", { id: "st-count" }, ""), h("span", { class: "grow" }), h("span", { id: "st-q" }, (S.project.settings.quality === "ultra" && CINE) ? "Ultra quality" : "Standard quality"),
     h("span", { id: "st-save" }, h("span", { class: "dot" }), "Autosaved"));
   updCount();
@@ -370,6 +380,7 @@ function buildChrome() {
     h("button", { id: "b-undo", class: "tbtn", title: "Undo (Ctrl+Z)", "aria-label": "Undo", html: icon('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>', 19) + "<span>Undo</span>", onclick: undo }),
     h("button", { id: "b-redo", class: "tbtn", title: "Redo (Ctrl+Y)", "aria-label": "Redo", html: icon('<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>', 19) + "<span>Redo</span>", onclick: redo }), tsep(),
     menu("", addItems, { cls: "tmenu", title: "Add shapes, lights, characters, terrain and more", html: icon(ICO.plus, 19) + "<span>Add <i class=\"caret\">▼</i></span>" }),
+    movie ? null : h("button", { class: "tbtn", id: "b-logic", title: "Write the rules of your game", html: icon('<path d="M8 6l-6 6 6 6M16 6l6 6-6 6"/>', 19) + "<span>" + (p.logic && p.logic.mode === "flow" ? "Flow" : "Script") + "</span>", onclick: () => { S.lgTab = "logic"; if (document.body.classList.contains("nobottom")) toggleBottom(); else buildBottom(); } }),
     h("span", { class: "kindbadge " + p.kind }, movie ? "Movie" : "Game"),
     h("span", { class: "grow" }),
     movie ? h("button", { class: "playbtn render", id: "b-render", title: "Render your movie to a video file", onclick: () => renderDialog("video"), html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg>Render movie' })
@@ -415,6 +426,7 @@ function buildSide() {
 }
 const ICON = { cube: "■", sphere: "●", plane: "▬", cylinder: "▮", cone: "▲", torus: "◎", light: "☀", camera: "▣", model: "◆" };
 function refreshLists() {
+  setTimeout(refreshLogicNames, 0);
   const ol = $("#outliner"); if (!ol) return; ol.innerHTML = "";
   const flt = S.filter || "", TYPE = { cube: "Cube", sphere: "Sphere", plane: "Plane", cylinder: "Cylinder", cone: "Cone", torus: "Torus", light: "Light", camera: "Camera", model: "Model", terrain: "Terrain", scatter: "Scatter" };
   S.project.objects.forEach(o => {
@@ -457,6 +469,7 @@ function refreshAll() { refreshLists(); refreshInspector(); refreshTimeline(); u
 // small form controls; every control registers an updater so values follow the scene
 const CLOSED = new Set();
 function sect(title, ...kids) { return h("section", { class: "sect" + (CLOSED.has(title) ? " closed" : "") }, h("h3", { role: "button", tabindex: 0, title: "Click to fold or unfold", onclick: e => { const sc = e.currentTarget.parentNode; sc.classList.toggle("closed"); if (sc.classList.contains("closed")) CLOSED.add(title); else CLOSED.delete(title); }, onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } } }, title), ...kids); }
+function txtField(label, get, set, ph) { const inp = h("input", { type: "text", placeholder: ph || "", maxlength: 60 }); const sync = () => { if (document.activeElement !== inp) inp.value = get(); }; sync(); S.updaters.push(sync); inp.onchange = () => set(inp.value.trim()); return h("label", { class: "f" }, h("span", {}, label), inp); }
 function numField(label, get, set, o) {
   o = o || {}; const inp = h("input", { type: "number", step: o.step || 0.1, min: o.min, max: o.max, "aria-label": label });
   const sync = () => { if (document.activeElement !== inp) inp.value = r3(get()); }; sync(); S.updaters.push(sync);
@@ -528,15 +541,26 @@ function panelMaterial(ins) {
     h("button", { class: "btn", onclick: () => pickFile(".png,.jpg,.jpeg,.webp", async f => { const key = "tex" + C.uid(); S.project.assets[key] = { name: f.name, kind: "image", data: await readDataURL(f) }; m.texture = key; ch(); refreshInspector(); }) }, tex ? "Change picture…" : "Add picture…"),
     tex ? h("button", { class: "btn", onclick: () => { m.texture = null; ch(); refreshInspector(); } }, "Remove picture") : null));
 }
-const BEH = [["none", "Nothing (just stands there)"], ["player", "Player (you control it)"], ["solid", "Solid (floor, wall, platform)"], ["pickup", "Pickup (coin, collect it)"], ["goal", "Goal (touch it to win)"], ["hazard", "Hazard (touch it: back to start)"], ["spinner", "Spinner (spins, and hurts)"], ["spin", "Spin (decoration)"], ["bounce", "Bob up and down (decoration)"]];
+const BEH = [["none", "Nothing (just stands there)"], ["player", "Player (you control it)"], ["solid", "Solid (floor, wall, platform)"], ["pickup", "Pickup (coin, collect it)"], ["goal", "Goal (touch it to win)"], ["hazard", "Hazard (touch it: back to start)"], ["spinner", "Spinner (spins, and hurts)"], ["spin", "Spin (decoration)"], ["bounce", "Bob up and down (decoration)"], ["npc", "Character (guard, civilian, target)"], ["item", "Item (pick up with F)"], ["door", "Door (can be locked)"], ["zone", "Area (restricted zone)"], ["container", "Hiding place (for bodies)"], ["marker", "Marker (waypoint, hidden in game)"]];
 function panelBehaviour(ins) {
   const o = obj(); if (!o) { ins.append(h("p", { class: "muted pad" }, "Select an object first.")); return; } const b = o.behaviour;
   ins.append(sect("What does it do in the game?", selField("Behaviour", BEH, () => b.kind, v => { if (v === "player") S.project.objects.forEach(x => { if (x !== o && x.behaviour.kind === "player") x.behaviour.kind = "none"; }); b.kind = v; changed("beh"); refreshInspector(); }),
     ["spinner", "spin"].includes(b.kind) ? numField("Turn speed (degrees a second)", () => b.speed, v => { b.speed = v; commit("beh"); }, { step: 10 }) : null,
     b.kind === "spinner" || b.kind === "spin" ? selField("Turns around", [["x", "X"], ["y", "Up (Y)"], ["z", "Z"]], () => b.axis, v => { b.axis = v; commit("beh"); }) : null,
+    b.kind === "npc" ? selField("Job", [["guard", "Guard (chases you when alerted)"], ["civilian", "Civilian"], ["target", "Target (the one to eliminate)"]], () => b.role || "guard", v => { b.role = v; commit("beh"); }) : null,
+    b.kind === "npc" ? txtField("Outfit name", () => b.outfit || "", v => { b.outfit = v; commit("beh"); }, "guard") : null,
+    b.kind === "npc" ? colorField("Outfit colour", () => b.color || "#2f3a4f", v => { b.color = v; commit("beh"); }) : null,
+    b.kind === "npc" ? txtField("Walks along markers named", () => b.patrol || "", v => { b.patrol = v; commit("beh"); }, "Lobby Path") : null,
+    b.kind === "npc" ? numField("Walk speed", () => b.speed > 0 && b.speed < 30 ? b.speed : 1.8, v => { b.speed = v; commit("beh"); }, { step: 0.2, min: 0.2, max: 8 }) : null,
+    b.kind === "npc" ? numField("Sees up to (metres)", () => b.vision || 12, v => { b.vision = v; commit("beh"); }, { step: 1, min: 2, max: 40 }) : null,
+    b.kind === "npc" ? numField("Field of view (degrees)", () => b.fov || 110, v => { b.fov = v; commit("beh"); }, { step: 5, min: 30, max: 180 }) : null,
+    b.kind === "item" ? txtField("Item name", () => b.item || "", v => { b.item = v; commit("beh"); }, "keycard") : null,
+    b.kind === "door" ? txtField("Needs this item (blank = unlocked)", () => b.requires || "", v => { b.requires = v; commit("beh"); }, "keycard") : null,
+    b.kind === "zone" ? txtField("Allowed outfits (comma list)", () => b.allow || "", v => { b.allow = v; commit("beh"); }, "guard, waiter") : null,
+    b.kind === "zone" ? checkField("Restricted (guards notice trespassers)", () => b.restricted !== false, v => { b.restricted = v; commit("beh"); }) : null,
     b.kind === "bounce" ? numField("Height", () => b.distance, v => { b.distance = v; commit("beh"); }, { step: 0.5 }) : null,
     b.kind === "bounce" ? numField("Speed", () => b.speed, v => { b.speed = v; commit("beh"); }, { step: 10 }) : null,
-    h("p", { class: "muted" }, { player: "Move with W A S D or the arrow keys, jump with Space. Only one object can be the player.", solid: "The player stands on it and cannot walk through it. Use it for ground, walls and platforms.", pickup: "Disappears when touched and adds to the score. Collect them all to win (if there is no Goal).", goal: "Touching it wins the game.", hazard: "Touching it sends the player back to the start.", spinner: "Turns around all the time. Touching it sends the player back to the start.", spin: "Turns around. Does no harm.", bounce: "Floats up and down. Does no harm.", none: "A decoration. Nothing happens when you touch it." }[b.kind])));
+    h("p", { class: "muted" }, { player: "Move with W A S D or the arrow keys, jump with Space. Only one object can be the player.", solid: "The player stands on it and cannot walk through it. Use it for ground, walls and platforms.", pickup: "Disappears when touched and adds to the score. Collect them all to win (if there is no Goal).", goal: "Touching it wins the game.", hazard: "Touching it sends the player back to the start.", spinner: "Turns around all the time. Touching it sends the player back to the start.", spin: "Turns around. Does no harm.", bounce: "Floats up and down. Does no harm.", none: "A decoration. Nothing happens when you touch it.", npc: "A person in the world. Guards and civilians walk between markers and watch for trouble. The target is who you must eliminate. Set an outfit name and colour; a player can take the outfit from a body (V).", item: "Pick it up with F. It goes into the player's bag under the item name. Scripts can check for it.", door: "Blocks the way. Open it with F, or with a script. Set an item name to lock it.", zone: "An invisible box. Guards notice you inside unless your outfit is allowed. Scripts can react when you enter.", container: "A wardrobe or crate where you can hide a body (carry it with F, then F again near it).", marker: "An invisible point. Name markers \"Lobby Path 1\", \"Lobby Path 2\"… and set a character to walk along \"Lobby Path\"." }[b.kind])));
 }
 
 // ---- physics, sound, rig, terrain and scatter panels --------------------------------------------------------------------------------------
@@ -752,6 +776,7 @@ function togglePlay() {
   if (S.project.kind !== "game") return;
   const st = S.stage;
   if (S.playing) { S.playing = false; st.stopPlay(); document.body.classList.remove("playing"); S.orbit.enabled = true; select(S.sel); resize(); return; }
+  const lr = prepareLogic(); if (lr.errors && lr.errors.length) toast("Your " + (S.project.logic.mode === "flow" ? "Flow" : "Script") + " has " + lr.errors.length + " problem(s). The game still runs; fix them in the " + (S.project.logic.mode === "flow" ? "Flow" : "Script") + " panel.", 6000);
   S.playing = true; document.body.classList.add("playing"); S.tc.detach(); S.orbit.enabled = false; st.useEditCamera();
   if (!S.project.objects.some(o => o.behaviour && o.behaviour.kind === "player")) toast("No Player yet. Select an object, open Behaviour and choose Player.", 5000);
   st.startPlay({ onExit: () => { if (S.playing) togglePlay(); }, onWin: () => { } });
@@ -800,16 +825,107 @@ function buildBottom() {
       h("div", { class: "tl" }, h("div", { class: "tl-names", id: "tl-names" }), h("div", { class: "tl-area", id: "tl-area" }, h("div", { class: "tl-inner", id: "tl-inner" }))));
     $("#tl-area").addEventListener("pointerdown", tlDown);
     refreshTimeline();
-  } else {
-    const code = h("textarea", { id: "hl-code", readonly: true, spellcheck: false, "aria-label": "HumanLang script of this game" });
-    b.append(h("div", { class: "gp" }, h("div", { class: "gp-l" }, h("h3", {}, "Your game, as HumanLang code"), h("p", { class: "muted" }, "Play writes the code for you. Run it with the HumanLang desktop engine, or press Play to try the full game here (gravity and platforms included)."),
-      h("div", { class: "row" }, h("button", { class: "btn sm", onclick: exportHL }, "Download .hum"), h("button", { class: "btn sm", onclick: () => { navigator.clipboard && navigator.clipboard.writeText(code.value).then(() => toast("Code copied", 1200)); } }, "Copy"), h("button", { class: "btn sm", onclick: exportGame }, "Export game page (.html)"))), code));
-    S.codeBox = code; refreshTimeline();
-  }
+  } else buildLogicPanel(b);
 }
+// ---------------------------------------------------------------- game rules: Script and Flow
+const SNIPS = [
+  ["When…", [["The game starts", 'when the game starts\n    show message "Go!" for 3 seconds'], ["The player touches…", 'when the player touches {obj}\n    show message "Touched!" for 2 seconds'], ["The player uses… (F)", 'when the player uses {obj}\n    show message "You used it." for 2 seconds'], ["A character is eliminated", 'when {obj} is eliminated\n    show message "Down!" for 2 seconds'], ["A guard sees the player", 'when a guard sees the player\n    show message "Spotted!" for 2 seconds'], ["The player enters an area", 'when the player enters {obj}\n    show message "You are in the area." for 2 seconds'], ["Every few seconds", 'every 5 seconds\n    show message "Tick" for 1 seconds'], ["A key is pressed", 'when the key G is pressed\n    show message "You pressed G." for 1 seconds'], ["A timer ends", 'when timer "alarm" ends\n    show message "Time is up!" for 2 seconds'], ["The player reaches the exit", 'when the player reaches the exit\n    win the mission']]],
+  ["Do…", [["Show a message", 'show message "Hello!" for 3 seconds'], ["Add an objective", 'add objective "Do something"'], ["Complete an objective", 'complete objective "Do something"'], ["Give an item", 'give the player "keycard"'], ["Open a door", 'open {obj}'], ["Move something", 'move {obj} by 0, 2, 0 over 1 seconds'], ["Hide / remove something", 'remove {obj}'], ["Teleport the player", 'teleport the player to {obj}'], ["Change the outfit", 'change the player\'s outfit to guard'], ["Alert the guards", 'alert the guards'], ["Send a guard", 'send {obj} to {obj}'], ["Start a timer", 'start timer "alarm" for 10 seconds'], ["Set a variable", 'set score to 0'], ["Add to a variable", 'add 1 to score'], ["If … otherwise", 'if the player has "keycard"\n    show message "You have it."\notherwise\n    show message "You need the keycard."'], ["Repeat", 'repeat 3 times\n    wait 1 seconds'], ["Wait", 'wait 2 seconds'], ["Win the mission", 'win the mission with "Well done!"'], ["Fail the mission", 'fail the mission with "Mission failed"']]]
+];
+const SCRIPT_HELP = `PLAY SCRIPT: write what should happen, in plain English.
+
+BLOCKS. A line that starts with "when" (or "every N seconds") begins a block. The lines under it, pushed in by 4 spaces, happen when it does.
+  when the player touches Keycard
+      give the player "keycard"
+
+WHEN:  the game starts | the player touches X | the player uses X (press F) | the player enters X | the player leaves X
+       X is eliminated | a guard sees the player | a body is found | the player is caught | the guards calm down
+       the key G is pressed | timer "name" ends | message "name" arrives | the player reaches the exit | every 5 seconds | all objectives are done
+
+DO:    show message "text" for 3 seconds          add objective "text" / complete objective "text" / fail objective "text"
+       give the player "item" / take "item" from the player     open X / close X / show X / hide X / remove X
+       move X by 0, 2, 0 over 1 seconds / move X to Y over 2 seconds / turn X by 90 degrees over 1 seconds
+       teleport the player to X       paint X red       play sound coin (coin, jump, hurt, win, click, boom)
+       change the player's outfit to guard      alert the guards / calm the guards     send X to Y (walk a character to a place)     let X patrol     eliminate X
+       set score to 0     add 1 to score     subtract 1 from score     wait 2 seconds     repeat 3 times     start timer "alarm" for 10 seconds
+       send message "go"      win the mission with "text"     fail the mission with "text"
+       if ... / otherwise if ... / otherwise (indent the lines under each)
+
+VALUES: numbers, "text", true / false, variables, + - * /, is / is not / is more than / is less than / is at least / is at most, and, or, not
+       the player has "item"    the player is wearing "outfit"    the player is in X    distance from the player to X    X is eliminated
+       objective "text" is done    all objectives are done    the guards are alerted    suspicion    time    random from 1 to 6    the player x
+
+Names of objects must match the Outliner. Put "note: ..." at the start of a line for a comment.
+
+IN THE GAME: F uses or picks up things, X takes down a nearby character, V takes a disguise from a body, C throws a coin, hold I for instinct.
+Set up characters, items, doors, areas and waypoint markers with the Behaviour tab.`;
+function logicNames() { return S.project.objects.map(o => o.name).filter((n, i, a) => n && a.indexOf(n) === i); }
+function ensureGraph(p) {
+  const L = p.logic; if (!L || !HS()) return; L.graph = L.graph || { nodes: [], wires: [], vars: [] };
+  if (L.mode === "flow" && !L.graph.nodes.length && L.script && L.script.trim()) { const r = HS().compileScript(L.script, p.objects.map(o => o.name)); L.graph = HS().irToGraph(r.ir); }
+}
+/** make the program the game engine runs (called before Play and before exporting) */
+function prepareLogic() {
+  const p = S.project; if (p.kind !== "game" || !p.logic || !HS()) return { errors: [] };
+  const r = HS().compileLogic(p); p.logic.ir = r.ir; return r;
+}
+function convertToFlow() {
+  const L = S.project.logic, r = HS().compileScript(L.script || "", logicNames());
+  if (r.errors.length && !confirm("Your Script has " + r.errors.length + " problem(s). Lines with problems are left out of the Flow. Convert anyway?")) return;
+  L.graph = HS().irToGraph(r.ir); L.mode = "flow"; commit("logic"); buildBottom(); toast("Converted. Your Script text is kept, so you can go back to it.", 4000);
+}
+function useScript() { S.project.logic.mode = "script"; commit("logic"); buildBottom(); }
+function useFlow() { const L = S.project.logic; ensureGraph(S.project); if (!L.graph.nodes.length && !confirm("Start a new empty Flow?")) return; L.mode = "flow"; commit("logic"); buildBottom(); }
+function buildLogicPanel(b) {
+  const p = S.project, L = p.logic = p.logic || { mode: "script", script: "", graph: { nodes: [], wires: [], vars: [] }, ir: null }; const flow = L.mode === "flow"; S.lgTab = S.lgTab || "logic";
+  const tabs = h("div", { class: "lg-tabs" },
+    h("button", { class: "lgt" + (S.lgTab === "logic" ? " on" : ""), type: "button", onclick: () => { S.lgTab = "logic"; buildBottom(); } }, flow ? "◇ Flow" : "✎ Script", h("i", {}, flow ? "blocks and wires" : "write HumanLang")),
+    h("button", { class: "lgt" + (S.lgTab === "code" ? " on" : ""), type: "button", onclick: () => { S.lgTab = "code"; buildBottom(); } }, "Code view", h("i", {}, "see it as a .hum file")), h("span", { class: "grow" }),
+    flow ? h("button", { class: "btn sm", type: "button", title: "Go back to writing Script", onclick: useScript }, "Use Script instead") : h("button", { class: "btn sm", type: "button", title: "Turn your Script into blocks and wires", onclick: convertToFlow }, "Convert to Flow"),
+    h("button", { class: "btn sm", type: "button", onclick: () => modal("Play Script guide", h("pre", { class: "help-pre" }, SCRIPT_HELP), [["Close", closeModal]]) }, "Guide"));
+  b.append(tabs); const body = h("div", { class: "lg-body" }); b.append(body);
+  if (S.lgTab === "code") { codePanel(body); return; }
+  if (flow) { ensureGraph(p); const host = h("div", { class: "flow-host" }); body.append(host); S.flow = mountFlow(host, { graph: () => p.logic.graph, names: logicNames, onChange: () => { commit("flow"); } }); }
+  else scriptPanel(body);
+}
+function codePanel(body) {
+  const code = h("textarea", { id: "hl-code", readonly: true, spellcheck: false, "aria-label": "HumanLang script of this game" });
+  body.append(h("div", { class: "gp" }, h("div", { class: "gp-l" }, h("h3", {}, "Your game, as a HumanLang file"), h("p", { class: "muted" }, "Play writes this file for you (the world and its shapes). Your Script or Flow rules run when you press Play, or in the exported web page."),
+    h("div", { class: "row" }, h("button", { class: "btn sm", onclick: exportHL }, "Download .hum"), h("button", { class: "btn sm", onclick: () => { navigator.clipboard && navigator.clipboard.writeText(code.value).then(() => toast("Copied.", 1500)); } }, "Copy"), h("button", { class: "btn sm", onclick: exportGame }, "Export game page (.html)"))), code));
+  S.codeBox = code; refreshTimeline();
+}
+function scriptPanel(body) {
+  const L = S.project.logic, ta = h("textarea", { id: "sc-edit", spellcheck: false, "aria-label": "Play Script", placeholder: 'when the game starts\n    show message "Hello!" for 3 seconds' }), gut = h("div", { class: "sc-gut", "aria-hidden": "true" }), probs = h("div", { class: "sc-probs" });
+  ta.value = L.script || "";
+  const names = h("div", { class: "sc-names" });
+  const insert = text => {
+    const v = ta.value, pos = ta.selectionStart, ls = v.lastIndexOf("\n", pos - 1) + 1, le = v.indexOf("\n", pos); const line = v.slice(ls, le < 0 ? v.length : le), top = /^(when|every)\b/i.test(text), ind = line.match(/^ */)[0], opens = /^\s*(when|every|if|otherwise|else|repeat)\b/i.test(line);
+    const sel = logicNames()[Math.max(0, S.project.objects.findIndex(o => o.id === S.sel))] || "Object", objn = S.sel && obj() ? obj().name : "Object"; let t = text.replace(/\{obj\}/g, objn);
+    let ins; if (top) { ins = (v.trim() ? "\n\n" : "") + t; ta.value = v.replace(/\s*$/, "") + ins + "\n"; ta.selectionStart = ta.selectionEnd = ta.value.length; }
+    else { const pad = opens ? ind + "    " : ind; t = t.split("\n").map(l => pad + l).join("\n"); const at = le < 0 ? v.length : le; ta.value = v.slice(0, at) + "\n" + t + v.slice(at); ta.selectionStart = ta.selectionEnd = at + 1 + t.length; }
+    ta.focus(); onEdit();
+  };
+  const insertName = n => { const a = ta.selectionStart; ta.value = ta.value.slice(0, a) + n + ta.value.slice(ta.selectionEnd); ta.selectionStart = ta.selectionEnd = a + n.length; ta.focus(); onEdit(); };
+  function check() {
+    const r = HS().compileScript(ta.value, logicNames()); probs.innerHTML = ""; const bad = new Set(r.errors.map(e => e.line));
+    if (!r.errors.length) probs.append(h("div", { class: "ok" }, ta.value.trim() ? "✔ No problems. " + r.ir.handlers.length + " block" + (r.ir.handlers.length === 1 ? "" : "s") + " ready." : "Write your first block, or click a piece on the left."));
+    r.errors.slice(0, 8).forEach(e => probs.append(h("button", { type: "button", class: "pr", onclick: () => { const ls = ta.value.split("\n"); let a = 0; for (let i = 0; i < e.line - 1; i++) a += ls[i].length + 1; ta.focus(); ta.setSelectionRange(a, a + (ls[e.line - 1] || "").length); } }, "Line " + e.line + ": " + e.msg)));
+    if (r.errors.length > 8) probs.append(h("div", { class: "muted" }, "…and " + (r.errors.length - 8) + " more."));
+    gut.innerHTML = ""; ta.value.split("\n").forEach((_, i) => gut.append(h("div", { class: bad.has(i + 1) ? "bad" : "" }, String(i + 1)))); gut.scrollTop = ta.scrollTop;
+  }
+  let t = null; function onEdit() { L.script = ta.value; check(); clearTimeout(t); t = setTimeout(() => commit("script"), 400); }
+  ta.addEventListener("input", onEdit); ta.addEventListener("scroll", () => { gut.scrollTop = ta.scrollTop; });
+  ta.addEventListener("keydown", e => { if (e.key === "Tab") { e.preventDefault(); const a = ta.selectionStart; ta.value = ta.value.slice(0, a) + "    " + ta.value.slice(ta.selectionEnd); ta.selectionStart = ta.selectionEnd = a + 4; onEdit(); } e.stopPropagation(); });
+  const pal = h("div", { class: "sc-pal" }); SNIPS.forEach(g => { pal.append(h("div", { class: "sc-h" }, g[0])); g[1].forEach(sn => pal.append(h("button", { type: "button", onclick: () => insert(sn[1]) }, sn[0]))); });
+  const chips = h("div", { class: "sc-chips" }); logicNames().slice(0, 60).forEach(n => chips.append(h("button", { type: "button", title: "Insert this name", onclick: () => insertName(n) }, n)));
+  names.append(h("div", { class: "sc-h" }, "Objects (click to insert a name)"), chips);
+  body.append(h("div", { class: "sc" }, pal, h("div", { class: "sc-ed" }, gut, ta), h("div", { class: "sc-side" }, h("div", { class: "sc-h" }, "Problems"), probs, names)));
+  check();
+}
+function refreshLogicNames() { if (S.lgTab !== "code" && S.project.kind === "game" && S.project.logic && S.project.logic.mode === "script") { const ch = $(".sc-chips"); if (ch) { ch.innerHTML = ""; logicNames().slice(0, 60).forEach(n => ch.append(h("button", { type: "button", onclick: () => { const ta = $("#sc-edit"); if (ta) { const a = ta.selectionStart; ta.value = ta.value.slice(0, a) + n + ta.value.slice(ta.selectionEnd); ta.dispatchEvent(new Event("input")); ta.focus(); } } }, n))); } } }
 function refreshTimeline() {
   if (!S.project) return;
-  if (S.project.kind === "game") { if (S.codeBox) { try { S.codeBox.value = C.exportHL(S.project); } catch (e) { S.codeBox.value = "note: could not write the code: " + e.message; } } return; }
+  if (S.project.kind === "game") { if (S.codeBox && S.codeBox.isConnected) { try { S.codeBox.value = C.exportHL(S.project); } catch (e) { S.codeBox.value = "note: could not write the code: " + e.message; } } return; }
   const names = $("#tl-names"), inner = $("#tl-inner"); if (!names) return;
   const dur = S.project.settings.duration, A = S.project.anim, W = () => $("#tl-area").clientWidth - 20;
   names.innerHTML = ""; inner.innerHTML = "";
@@ -974,10 +1090,11 @@ async function renderMovie(fmt, cancelled, progress, opt) {
 // ---------------------------------------------------------------- exporting a game as one web page
 const THREE_FILES = ["three.module.min.js", "addons/postprocessing/EffectComposer.js", "addons/postprocessing/RenderPass.js", "addons/postprocessing/UnrealBloomPass.js", "addons/postprocessing/OutputPass.js", "addons/postprocessing/Pass.js", "addons/postprocessing/MaskPass.js", "addons/postprocessing/ShaderPass.js",
   "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js", "addons/postprocessing/GTAOPass.js", "addons/shaders/GTAOShader.js", "addons/shaders/PoissonDenoiseShader.js", "addons/math/SimplexNoise.js", "addons/utils/SkeletonUtils.js", "addons/libs/meshopt_decoder.module.js"];
-const PLAY_FILES = ["stage.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js"];
+const PLAY_FILES = ["stage.js","logic.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js"];
 function resolveRel(from, rel) { const parts = from.split("/").slice(0, -1); rel.split("/").forEach(p => { if (p === "..") parts.pop(); else if (p !== ".") parts.push(p); }); return parts.join("/"); }
 const specOf = f => f === "three.module.min.js" ? "three" : "three/" + f;
 async function buildGameHTML() {
+  prepareLogic();
   const base = new URL("../vendor/three/", import.meta.url).href;
   const mods = {};
   for (const f of THREE_FILES) {

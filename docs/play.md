@@ -63,3 +63,33 @@ The desktop app has two extra quality levels (the web page does not show them, i
 ## Files
 `website/static/play/`: `play-core.js` (project, keyframes, HumanLang export, zip and WebM writers; tested without a browser), `stage.js` (3D scene, drawing, playing; shared by editor, renderer and exported games), `play.js` (the editor), `play.css`. The 3D library is in `website/static/vendor/three/` (three.js r160, MIT).
 Tests: `tests/test_play.py`.
+
+
+## Game rules: Script and Flow
+
+When you start a **game**, you choose how you will write its rules. Both systems do the same things and run on the same engine, so choose the one you like.
+
+- **Script** (write HumanLang): type plain English. Each `when ...` line starts a block, and the lines under it (pushed in by 4 spaces) happen when it does. The editor has a list of ready pieces to click, a list of your objects to insert, and it shows mistakes in plain words with the line number.
+- **Flow** (connect blocks): nodes and wires, like Unreal Blueprints but simpler. Red *event* nodes start things, blue *action* nodes do things, green *value* nodes answer questions. White wires say what happens next; coloured wires carry values. Right-click to add a node, drag from a dot to connect, scroll to zoom, double-click a wire to remove it.
+- You can change your mind: **Convert to Flow** turns your Script into nodes (your text is kept), and **Use Script instead** goes back.
+
+Example (Script):
+
+```
+when the player touches Keycard
+    give the player "keycard"
+    show message "Got the keycard." for 3 seconds
+```
+
+Events: the game starts, the player touches / enters / leaves / uses (F) something, a key is pressed, a character is eliminated, a guard sees the player, a body is found, the player is caught, a timer ends, a message arrives, the player reaches the exit, every N seconds. Actions: messages, objectives, items, outfits, moving / turning / showing / hiding / removing things, opening doors, teleporting, sounds, variables, if / otherwise, repeat, wait, timers, alerting guards, sending a character somewhere, winning and failing the mission. Press **Guide** in the panel for the full list.
+
+### The stealth kit (Hitman-style games)
+
+Set these on an object with the **Behaviour** tab:
+
+- **Character**: a *guard*, *civilian* or *target*, with an outfit name and colour, walking along markers named like `Lobby Path 1`, `Lobby Path 2`, with a view distance and field of view.
+- **Item**, **Door** (lock it with an item), **Area** (restricted zone with allowed outfits), **Hiding place** (for bodies) and **Marker** (waypoints, invisible in the game).
+
+In the game: **F** use or pick up, **X** take down a nearby character, **V** take a disguise from a body, **C** throw a coin to distract, hold **I** for instinct (see characters through walls). Guards see you inside a view cone with line of sight. Trespassing, carrying a body or being seen taking someone down raises suspicion; a full bar alerts the guards, who chase you until they lose you. Finding a body also raises the alert. When the mission ends you get a rating, up to *Silent Assassin* for no one spotted, no innocents hurt and no bodies found. The **Villa job** sample is a small mission you can read and change.
+
+Honest limits: the artificial intelligence is simple (guards walk between markers, see in a cone and chase in a straight line, not around corners), there are no gun or inventory screens, and levels are as big as you build them, not Hitman-sized sandboxes. It is a toolkit for making sneaking games, not a copy of Hitman.
