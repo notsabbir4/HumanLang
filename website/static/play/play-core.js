@@ -182,6 +182,8 @@
   }
 
   var TEMPLATES = {
+    "game:blank": function (p) { p.settings.title = "My game"; p.settings.fog = 0; p.settings.ground = false; },   // nothing at all: build everything yourself
+    "movie:blank": function (p) { p.settings.fog = 0; },
     "game:empty": function (p) {   // Starter: a sunny meadow, a path, a few trees and a character to walk with
       p.settings.title = "Starter meadow"; p.settings.fog = 0.1; p.settings.bloom = 0.25; p.settings.sunElevation = 34; p.settings.audio.music = "builtin:music_calm"; p.settings.audio.musicVolume = 0.3;
       put(p, "plane", "Ground", [0, 0, 0], [80, 1, 80], "#6f9b52", { beh: "solid", mat: { roughness: 1 } });

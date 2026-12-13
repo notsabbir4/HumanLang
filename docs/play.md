@@ -13,6 +13,11 @@ Laid out like Unreal Engine 5 and Blender, made for beginners:
 - **Editor:** menu bar (File, Edit, Add, View, Help) and a toolbar (Save, Undo, Redo, Add, and a big green **Play** or blue **Render movie** button in the middle). A slim labelled tool column (Move, Rotate, Scale, Snap, World/Local, view buttons). Viewport pills **Perspective / Lit / Show** (camera views, Standard or Ultra look, grid and helpers). **Outliner** with search and a Type column; **Details** with foldable sections. The bottom panel is the timeline (movie) or the code (game). A status bar shows the object count and quality.
 - **Quick tour:** Help > Quick tour (or the Tour button) walks through the screen in six steps; it also shows once the first time.
 
+## Starting a project
+The New project screen offers a **Blank project** first (an empty world: add every shape, light, character and rule yourself), then the sample projects. Blank works for games and movies.
+
+**App and web:** the desktop app is the full version of Play. The website is a demo: it gets the features that are realistic in a browser, and bigger features may be app-only. Help > "What is in the app and what is coming" lists them.
+
 ## Common to both
 - Shapes (cube, sphere, plane, cylinder, cone, torus), lights (sun, point, spot), cameras, and imported models (`.glb`, `.obj`).
 - Move / Rotate / Scale gizmos (G, R, S), snapping, undo and redo, duplicate (Shift+D), delete (X), frame (F), front / right / top views.

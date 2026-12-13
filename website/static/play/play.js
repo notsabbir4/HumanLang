@@ -70,7 +70,8 @@ function thumbSvg(kind, tpl) {
   const sky = kind === "movie" ? ["#2b2250", "#7a5cc4"] : ["#2f6fb5", "#9fd0f2"], gnd = kind === "movie" ? "#3a3550" : "#4c8a45";
   let g = "";
   const tree = (x, y, k) => '<path d="M' + x + ' ' + y + 'l' + (-9 * k) + ' ' + (22 * k) + 'h' + (18 * k) + 'z" fill="#1f6b3a"/><path d="M' + x + ' ' + (y + 10 * k) + 'l' + (-12 * k) + ' ' + (24 * k) + 'h' + (24 * k) + 'z" fill="#2a8a4b"/><rect x="' + (x - 2 * k) + '" y="' + (y + 33 * k) + '" width="' + (4 * k) + '" height="' + (6 * k) + '" fill="#5a3b22"/>';
-  if (tpl === "world") g = '<path d="M0 78 Q50 52 90 68 T180 60 V100 H0z" fill="#3e7d3a"/><path d="M0 88 Q60 70 120 84 T200 78 V100 H0z" fill="' + gnd + '"/>' + tree(34, 48, 1) + tree(60, 54, .8) + tree(140, 44, 1.1) + tree(166, 56, .8) + '<ellipse cx="102" cy="82" rx="5" ry="3" fill="#00000040"/><rect x="99" y="66" width="6" height="14" rx="3" fill="#e8ecf5"/><circle cx="102" cy="63" r="4" fill="#e8ecf5"/>';
+  if (tpl === "blank") g = '<g stroke="#ffffff22" stroke-width="1">' + [20, 40, 60, 80].map(y => '<path d="M0 ' + y + 'H200"/>').join("") + [25, 50, 75, 100, 125, 150, 175].map(x => '<path d="M' + x + ' 0V100"/>').join("") + '</g><path d="M100 30v40M80 50h40" stroke="#ffffffaa" stroke-width="3" stroke-linecap="round"/>';
+  else if (tpl === "world") g = '<path d="M0 78 Q50 52 90 68 T180 60 V100 H0z" fill="#3e7d3a"/><path d="M0 88 Q60 70 120 84 T200 78 V100 H0z" fill="' + gnd + '"/>' + tree(34, 48, 1) + tree(60, 54, .8) + tree(140, 44, 1.1) + tree(166, 56, .8) + '<ellipse cx="102" cy="82" rx="5" ry="3" fill="#00000040"/><rect x="99" y="66" width="6" height="14" rx="3" fill="#e8ecf5"/><circle cx="102" cy="63" r="4" fill="#e8ecf5"/>';
   else if (tpl === "physics") g = '<rect x="0" y="80" width="200" height="20" fill="' + gnd + '"/>' + [0, 1, 2, 3].map(i => '<rect x="' + (60 + i * 16) + '" y="64" width="16" height="16" fill="#b5833c" stroke="#7a5524"/>').join("") + [0, 1, 2].map(i => '<rect x="' + (68 + i * 16) + '" y="48" width="16" height="16" fill="#c8923f" stroke="#7a5524"/>').join("") + '<rect x="76" y="32" width="16" height="16" fill="#d9a24a" stroke="#7a5524"/><circle cx="140" cy="72" r="8" fill="#e5484d"/><circle cx="160" cy="40" r="7" fill="#e5484d"/><path d="M150 46 l4 8" stroke="#fff6" stroke-dasharray="2 3"/>';
   else if (tpl === "coins") g = '<rect x="0" y="86" width="200" height="14" fill="' + gnd + '"/><rect x="40" y="66" width="44" height="8" rx="2" fill="#8b6b4a"/><rect x="110" y="48" width="44" height="8" rx="2" fill="#8b6b4a"/>' + [[56, 58], [72, 58], [126, 40], [142, 40], [96, 78]].map(p => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="5" fill="#ffd34d" stroke="#c9961a"/>').join("") + '<rect x="18" y="70" width="14" height="16" rx="2" fill="#e5484d"/><path d="M166 86 l8 -14 8 14z" fill="#7a7f8c"/>';
   else if (tpl === "showcase") g = '<rect x="0" y="82" width="200" height="18" fill="' + gnd + '"/><rect x="40" y="58" width="26" height="26" fill="#e5484d" stroke="#8a2528"/><circle cx="104" cy="66" r="14" fill="#4fa3ff"/><ellipse cx="156" cy="72" rx="20" ry="7" fill="none" stroke="#ffd34d" stroke-width="5"/><path d="M0 0 L200 0" stroke="none"/>';
@@ -85,6 +86,7 @@ function thumb(kind, tpl) {   // a real picture of the sample project (falls bac
 }
 const TEMPLATES = {
   game: [
+    ["blank", "Blank project", "Nothing at all. An empty world where you place every shape, light, character and rule yourself. Start from zero.", ["An empty world", "Add anything from the Add menu", "Write the rules with Script or Flow"]],
     ["empty", "Starter meadow", "A small meadow with a path, pine trees, rocks, glowing gems to collect and a character you can walk and jump with. A good place to start.", ["A meadow with trees, rocks and mountains", "Gems to collect", "A walking, jumping character"]],
     ["coins", "Sky islands", "Hop across floating islands above a lava sea. Collect the coins, dodge the spinners and reach the golden ring.", ["Floating islands and a lava sea", "12 coins and spinning hazards", "A goal ring to reach"]],
     ["world", "Open world", "A hilly valley with a forest, a cabin, a campfire, a pond and standing stones. Walk around it as a character.", ["Terrain with thousands of trees", "A cabin, campfire and pond", "Crates and glowing crystals to find"]],
@@ -92,12 +94,13 @@ const TEMPLATES = {
     ["arena", "Arena survival (shooter)", "Click to shoot waves of zombies in an arena. Take cover, grab health packs, smash crates, and survive until 10 are down. The rules are plain Script or Flow, so you can turn it into any shooter.", ["A gun, health and enemies that chase and bite", "Spawners, health packs and destroyable crates", "Win and lose rules you can edit"]],
     ["heist", "Villa job (stealth)", "A Hitman-style job. Sneak into a villa, take a guard's disguise, find the keycard, eliminate Mr Black and slip away unseen. Everything is made with your chosen system, so you can change the rules.", ["Guards with vision, civilians and a target", "Disguises, a keycard door and hiding places", "Objectives and a Silent Assassin rating"]]],
   movie: [
+    ["blank", "Blank project", "Nothing at all. An empty set with no camera and no lights. Add everything yourself, then animate it on the timeline.", ["An empty set", "Add shapes, lights, cameras and characters", "A timeline to animate on"]],
     ["empty", "Empty studio", "A studio with a backdrop, three lights, an actor and a camera. Add things, animate them, render a video.", ["Studio floor, backdrop and lights", "A character standing on set", "A movie camera"]],
     ["showcase", "Animated showcase", "A product shot: shiny objects spinning under coloured lights, two cameras and music. Great for learning the timeline.", ["Keyframed objects and lights", "Two camera cuts", "Music and depth of field"]],
     ["world", "Open world", "A golden-hour scene: a hero waves, then walks past a campfire to the cabin. An establishing shot, then a follow shot.", ["Terrain, forest, cabin and campfire", "A character that waves and walks", "Two cameras and wind sound"]],
     ["physics", "Physics shot", "A heavy ball rolls down a ramp and smashes a brick wall. The physics is baked into keyframes for you.", ["56 bricks and a wrecking ball", "Physics baked into the timeline", "Two cameras and a boom sound"]]],
 };
-const NP = { kind: "game", tpl: "empty", logic: "script" };
+const NP = { kind: "game", tpl: "blank", logic: "script" };
 function buildSysPicker() {
   const box = $("#np-sys"); if (!box) return; box.innerHTML = ""; box.hidden = NP.kind !== "game"; if (NP.kind !== "game") return;
   const card = (id, title, sub, text, extra) => h("button", { type: "button", class: "sys" + (NP.logic === id ? " on" : ""), role: "radio", "aria-checked": String(NP.logic === id), onclick: () => { NP.logic = id; buildNewPane(); } }, h("b", {}, title, h("i", {}, sub)), h("span", {}, text), extra);
@@ -108,7 +111,7 @@ function buildSysPicker() {
 function buildNewPane() {
   const tiles = $("#np-tiles"), prev = $("#np-prev"), name = $("#np-name"); buildSysPicker();
   $$(".np-cats .kind").forEach(b => b.classList.toggle("on", b.classList.contains(NP.kind)));
-  if (!TEMPLATES[NP.kind].some(t => t[0] === NP.tpl)) NP.tpl = "empty";
+  if (!TEMPLATES[NP.kind].some(t => t[0] === NP.tpl)) NP.tpl = "blank";
   tiles.innerHTML = "";
   TEMPLATES[NP.kind].forEach(t => tiles.append(h("button", { class: "tile" + (t[0] === NP.tpl ? " on" : ""), type: "button", role: "option", "aria-selected": String(t[0] === NP.tpl), ondblclick: createFromGate, onclick: () => { NP.tpl = t[0]; buildNewPane(); } },
     h("span", { class: "th", html: thumb(NP.kind, t[0]) }), h("span", { class: "t" }, t[1]))));
@@ -366,7 +369,7 @@ function buildChrome() {
   const mb = h("div", { class: "menubar" }), tbr = h("div", { class: "toolbar" });
   const viewItems = [{ label: "Reset panel sizes", run: resetLayout }, "-", { label: "Frame everything", key: "Home", run: fitView }, { label: "Front view", run: () => viewFrom([0, 0.2, 1]) }, { label: "Right view", run: () => viewFrom([1, 0.2, 0]) }, { label: "Top view", run: () => viewFrom([0.001, 1, 0.001]) }, "-",
     { label: "Show the grid", check: () => S.showGrid !== false, run: () => setShow("grid", S.showGrid === false) }, { label: "Show the hint bar", check: () => S.showHint !== false, run: () => setShow("hint", S.showHint === false) }, { label: "Show the bottom panel", check: () => !document.body.classList.contains("nobottom"), run: toggleBottom }];
-  const helpItems = [{ label: "Quick tour of Play", run: () => startTour(true) }, { label: "Keyboard shortcuts", run: shortcutsDialog }, "-", { label: "Play guide on the website", run: () => window.open("https://github.com/notsabbir4/HumanLang/blob/main/docs/play.md", "_blank", "noopener") }];
+  const helpItems = [{ label: "Quick tour of Play", run: () => startTour(true) }, { label: "What is in the app and what is coming", run: roadmapDialog }, { label: "Keyboard shortcuts", run: shortcutsDialog }, "-", { label: "Play guide on the website", run: () => window.open("https://github.com/notsabbir4/HumanLang/blob/main/docs/play.md", "_blank", "noopener") }];
   mb.append(
     h("a", { class: "brand", href: desktop ? "#" : "index.html", title: desktop ? "HumanLang Play" : "Back to the HumanLang website", onclick: desktop ? e => e.preventDefault() : null }, h("img", { class: "logo", src: new URL("./play-icon.png", import.meta.url).href, alt: "", width: 26, height: 26 }), h("span", { class: "bt" }, "Play")),
     menu("File", [{ label: "New project…", run: () => { if (confirmLeave()) showGate(); } }, { label: "Open project file…", run: openFileDialog }, { label: "Save to computer", key: "Ctrl+S", run: saveFile }, "-",
@@ -865,6 +868,11 @@ Names of objects must match the Outliner. Put "note: ..." at the start of a line
 
 IN THE GAME: F uses or picks up things, X takes down a nearby character, V takes a disguise from a body, C throws a coin, hold I for instinct.
 Set up characters, items, doors, areas and waypoint markers with the Behaviour tab.`;
+function roadmapDialog() {
+  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles, effects", "Both", "Next"], ["Menus and buttons (UMG)", "Both", "Next"], ["Save games, many levels", "Both", "Next"], ["Reusable Flow functions, arrays", "Both", "Next"], ["Vehicles, navigation, AI trees", "App", "Planned"], ["Landscape sculpting and painting, foliage, water", "App", "Planned"], ["Animation graphs, IK, ragdolls", "App", "Planned"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
+  const t = h("table", { class: "road" }, h("tr", {}, h("th", {}, "Feature"), h("th", {}, "Where"), h("th", {}, "State")), ...rows.map(r => h("tr", {}, h("td", {}, r[0]), h("td", {}, r[1]), h("td", { class: "st-" + r[2].replace(/\s/g, "") }, r[2]))));
+  modal("What is in Play, and what is coming", h("div", {}, h("p", { class: "muted" }, "The desktop app is the full version. The web page is a demo with the features that work well in a browser."), t), [["Close", closeModal]]);
+}
 function logicNames() { return S.project.objects.map(o => o.name).filter((n, i, a) => n && a.indexOf(n) === i); }
 function ensureGraph(p) {
   const L = p.logic; if (!L || !HS()) return; L.graph = L.graph || { nodes: [], wires: [], vars: [] };

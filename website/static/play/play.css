@@ -205,3 +205,5 @@ body.playing .rz,body.nobottom .rz.b{display:none}
 .fl-menu{position:absolute;z-index:10;width:270px;max-height:320px;background:#1b1e27;border:1px solid #3a4052;border-radius:8px;box-shadow:0 8px 24px #000a;display:flex;flex-direction:column;overflow:hidden}.fl-menu input{margin:8px;background:#12141a;border:1px solid #3a4052;border-radius:6px;color:var(--tx);padding:6px 8px}
 .fl-list{overflow:auto;padding:0 6px 8px}.fl-cat{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mu);margin:8px 4px 3px}.fl-list button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--tx);padding:5px 8px;border-radius:5px;cursor:pointer;font-size:12.5px}.fl-list button:hover{background:#2c3242}
 @media (max-width:900px){.sc{grid-template-columns:1fr}.sc-pal,.sc-side{max-height:120px}}
+
+.road{width:100%;border-collapse:collapse;font-size:13px}.road th{text-align:left;color:var(--mu);font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding:4px 8px}.road td{padding:6px 8px;border-top:1px solid var(--ln)}.road .st-InPlay,.road .st-Intheapp{color:#7be08f}.road .st-Next{color:#ffc247}.road .st-Planned{color:var(--mu)}
