@@ -31,6 +31,8 @@ const strip=x=>JSON.stringify(x.handlers.map(h=>({ev:h.ev,body:h.body})),(k,v)=>
 console.log(JSON.stringify({errs:r.errors.length,errs2:r2.errors.length,hand:r.ir.handlers.length,same:strip(r.ir)===strip(r2.ir)}))""" % json.dumps(os.path.join(ROOT, "website", "static", "play", "script.js")))
         d = json.loads(out)
         self.assertEqual(d, {"errs": 0, "errs2": 0, "hand": 7, "same": True})
+        out = node(r"""const S=require(%s);const p=C.newProject("x","game","arena");const r=S.compileScript(p.logic.script,p.objects.map(o=>o.name));console.log(r.errors.length+","+r.ir.handlers.length)""" % json.dumps(os.path.join(ROOT, "website", "static", "play", "script.js")))
+        self.assertEqual(out.strip(), "0,8")
 
     def test_script_reports_mistakes_in_plain_words(self):
         out = node(r"""const S=require(%s);const r=S.compileScript('when the game starts\n    fly away\nwhen the player touches Nothing Here\n    show message "hi"',["Door"]);console.log(JSON.stringify(r.errors))""" % json.dumps(os.path.join(ROOT, "website", "static", "play", "script.js")))
@@ -233,7 +235,7 @@ class Browser(unittest.TestCase):
         pg.goto(f"http://127.0.0.1:{self.srv.server_port}/play.html")
         pg.wait_for_function("window.__studioReady")
         pg.click("#b-new")
-        self.assertEqual(pg.locator(".tile").count(), 5)
+        self.assertEqual(pg.locator(".tile").count(), 6)
         self.assertEqual(pg.locator(".sys").count(), 2)
         pg.click(".kind.movie")
         self.assertEqual(pg.locator(".tile").count(), 4)
@@ -350,7 +352,7 @@ class Browser(unittest.TestCase):
         pg.wait_for_function("window.__studioReady")
         pg.click("#b-new")
         pg.click(".sys:nth-child(2)")
-        pg.click(".tile:nth-child(5)")
+        pg.click(".tile:nth-child(6)")
         self.assertIn("Villa job", pg.inner_text("#np-prev"))
         pg.click("#np-create")
         pg.wait_for_function("document.body.dataset.screen==='editor'")
@@ -358,7 +360,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(pg.evaluate("__studio.project.logic.mode"), "flow")
         self.assertGreater(pg.locator(".fl-node").count(), 20)
         pg.evaluate("__studioApi.togglePlay()")
-        pg.wait_for_timeout(3500)
+        pg.wait_for_function("__studio.stage.logic && __studio.stage.logic.objectives.length > 0", timeout=90000)
         r = pg.evaluate("""async()=>{const L=__studio.stage.logic,st=__studio.stage.play;if(!L)return null;const g1=L.npcs.find(n=>n.name==='Guard 1');g1.state='idle';g1.wp=[];
           st.pos.set(g1.g.position.x-1.2,0,g1.g.position.z);if(st.item)st.item.rb.setTranslation({x:st.pos.x,y:st.pos.y,z:st.pos.z},true);
           await new Promise(r=>setTimeout(r,300));L.key('KeyX');await new Promise(r=>setTimeout(r,200));L.key('KeyV');await new Promise(r=>setTimeout(r,200));
@@ -368,6 +370,19 @@ class Browser(unittest.TestCase):
         self.assertTrue(r["dead"]); self.assertEqual(r["outfit"], "guard"); self.assertEqual(r["kills"], 1)
         pg.evaluate("__studioApi.togglePlay()")
         self.assertEqual(errs, [])
+        pg.close()
+
+    def test_arena_shooter_spawns_enemies_and_the_gun_hurts_them(self):
+        pg = self.open("game", "arena")
+        pg.evaluate("__studioApi.togglePlay()")
+        pg.wait_for_function("__studio.stage.logic && __studio.stage.logic.spawned.length > 0", timeout=120000)
+        r = pg.evaluate("""async()=>{const L=__studio.stage.logic,st=__studio.stage.play;const z=L.npcs.find(n=>n.role==='enemy'&&n.g.visible);const pos=st.pos;z.g.position.set(pos.x,0,pos.z-5);z.state='idle';z.o.behaviour.vision=1;
+          const cam=__studio.stage.camera;cam.position.set(pos.x,pos.y+1.5,pos.z+4);cam.lookAt(pos.x,1,pos.z-5);cam.updateMatrixWorld(true);const b=z.hp;L.gunT=0;L.shoot();return {b,a:z.hp,php:L.php}}""")
+        self.assertLess(r["a"], r["b"]); self.assertEqual(r["php"], 100)
+        pg.evaluate("__studioApi.togglePlay()")
+        n = pg.evaluate("__studio.project.objects.filter(o=>o.name==='Zombie').length")
+        self.assertEqual(n, 1)                                   # the copies made while playing are not kept in the project
+        self.assertEqual(self.errors, [])
         pg.close()
 
     def test_script_editor_shows_problems(self):

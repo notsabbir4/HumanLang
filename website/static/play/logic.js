@@ -3,6 +3,7 @@
 import * as THREE from "three";
 
 const D = Math.PI / 180;
+const uid = () => "s" + Math.random().toString(36).slice(2, 9);
 const keyName = code => code.replace(/^Key|^Digit/, "").toUpperCase();
 const lc = s => String(s == null ? "" : s).toLowerCase();
 
@@ -16,8 +17,11 @@ export class Logic {
     this.carry = null; this.instinct = false; this.cool = {}; this.done = false;
     this.byName = new Map(); this.P.objects.forEach(o => { const g = stage.nodes.get(o.id); if (!g) return; const k = lc(o.name); if (!this.byName.has(k)) this.byName.set(k, []); this.byName.get(k).push({ o, g }); });
     this.npcs = []; this.items = []; this.zones = []; this.containers = []; this.markers = []; this.doors = (this.st.doors || []);
+    this.hp = new Map(); this.spawned = []; this.shown = []; this.tracers = [];
+    const SS = this.P.settings; this.pmax = SS.playerHealth > 0 ? SS.playerHealth : 0; this.php = this.pmax; this.gunT = 0; this.weapon = !!SS.weapon;
+    this.P.objects.forEach(o => { if (o.behaviour && o.behaviour.health > 0 && o.behaviour.kind !== "npc") this.hp.set(o.id, { hp: o.behaviour.health, max: o.behaviour.health }); });
     this.setupKit(); this.buildHud();
-    this.active = this.ir.handlers.length > 0 || this.npcs.length > 0 || this.items.length > 0 || this.doors.length > 0;
+    this.active = this.ir.handlers.length > 0 || this.weapon || this.pmax > 0 || this.npcs.length > 0 || this.items.length > 0 || this.doors.length > 0;
     this.ir.vars.forEach(v => this.vars.set(v.name, this.ev(v.e)));
   }
 
@@ -35,7 +39,7 @@ export class Logic {
     this.hasPlayerRig = !!(this.st.player && this.st.player.g.userData.rig);
   }
   addNpc(o, g, b) {
-    const n = { o, g, role: b.role || "guard", outfit: lc(b.outfit || b.role || "guard"), color: b.color || "", state: "patrol", wp: [], wi: 0, pause: 0, speed: b.speed > 0 && b.speed < 30 ? b.speed : 1.8, vision: b.vision > 0 ? b.vision : 12, fov: b.fov > 0 ? b.fov : 110, susp: 0, dead: false, hidden: false, found: false, home: g.position.clone(), goal: null, waitT: 0, rig: g.userData.rig || null, name: o.name };
+    const n = { o, g, role: b.role || "guard", outfit: lc(b.outfit || b.role || "guard"), color: b.color || "", state: "patrol", wp: [], wi: 0, pause: 0, speed: b.speed > 0 && b.speed < 30 ? b.speed : 1.8, vision: b.vision > 0 ? b.vision : 12, fov: b.fov > 0 ? b.fov : 110, susp: 0, hp: b.health > 0 ? b.health : (b.role === "enemy" ? 60 : 30), dead: false, hidden: false, aggro: 0, cd: 0, attack: b.attack || "melee", dmg: b.damage > 0 ? b.damage : 10, found: false, home: g.position.clone(), goal: null, waitT: 0, rig: g.userData.rig || null, name: o.name };
     if (b.patrol) {
       const pre = lc(b.patrol); const list = this.P.objects.filter(m => lc(m.name).startsWith(pre) && m !== o).sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true }));
       n.wp = list.map(m => new THREE.Vector3(m.position[0], g.position.y, m.position[2]));
@@ -61,11 +65,19 @@ export class Logic {
     this.eAlert = mk("right:16px;top:12px;font-size:16px;font-weight:800;color:#ff5a5a;letter-spacing:.08em");
     this.eBar = mk("left:16px;bottom:44px;font-size:13px");
     this.eEnd = mk("inset:0;display:none;place-items:center;text-align:center;background:#000a;font-size:18px");
-    this.hasKit = this.npcs.length > 0;
+    this.eVars = mk("right:16px;top:44px;font-size:16px;font-weight:700;text-align:right;line-height:1.5");
+    this.eHp = mk("left:16px;bottom:78px;width:190px;display:" + (this.pmax ? "block" : "none"));
+    if (this.weapon) mk("left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border:2px solid #fff;border-radius:50%;opacity:.8;box-shadow:0 0 3px #000");
+    this.hasKit = this.npcs.some(n => n.role !== "enemy");
     const help = hud.querySelector('[data-h="help"]'); if (help && (this.hasKit || this.items.length || this.doors.length)) help.innerHTML += " &middot; F use &middot; " + (this.hasKit ? "X take down &middot; V take disguise &middot; C throw coin &middot; hold I instinct " : "");
   }
   say(text, secs) { this.msgs.push({ text: String(text), t: secs > 0 ? secs : 3 }); if (this.msgs.length > 4) this.msgs.shift(); this.drawMsgs(); }
   drawMsgs() { if (!this.eMsg) return; this.eMsg.innerHTML = ""; this.msgs.forEach(m => { const d = document.createElement("div"); d.textContent = m.text; d.style.cssText = "background:#000b;padding:6px 16px;border-radius:8px;max-width:80%"; this.eMsg.appendChild(d); }); }
+  drawHp() {
+    if (!this.eHp || !this.pmax) return; const v = Math.max(0, Math.round(this.php)); if (v === this._hv) return; this._hv = v;
+    this.eHp.innerHTML = '<div style="font-size:12px;opacity:.85">HEALTH ' + v + '</div><div style="height:10px;background:#0009;border-radius:5px;overflow:hidden"><div style="width:' + Math.round(100 * v / this.pmax) + '%;height:100%;background:' + (v / this.pmax < 0.3 ? "#ff4d4d" : "#4ddc78") + '"></div></div>';
+  }
+  drawVars() { if (!this.eVars) return; const t = this.shown.map(n => esc(n) + ": <b>" + esc(this.vars.has(n) ? this.vars.get(n) : 0) + "</b>").join("<br>"); if (t !== this._vt) { this._vt = t; this.eVars.innerHTML = t; } }
   drawObj() {
     if (!this.eObj) return; const key = this.objectives.map(o => o.state + o.text).join("|") + this.outfit + [...this.inv].join(",") + this.alert + Math.round(this.maxSusp() * 20);
     if (key === this._ok) return; this._ok = key;
@@ -108,6 +120,8 @@ export class Logic {
       case "dist": { const a = this.posOf(f.a), b = this.posOf(f.b); return a && b ? a.distanceTo(b) : 9999; }
       case "dead": { const n = this.npcs.find(x => lc(x.name) === lc(f.obj)); return !!(n && n.dead); }
       case "objdone": { const o = this.objectives.find(x => lc(x.text) === lc(v(f.text))); return !!(o && o.state === "done"); }
+      case "health": { if (lc(f.obj) === "player") return Math.round(this.php); const n = this.npcs.find(x => lc(x.name) === lc(f.obj)); if (n) return Math.max(0, Math.round(n.hp)); const m = this.objs(f.obj)[0]; const h = m && this.hp.get(m.o.id); return h ? Math.max(0, Math.round(h.hp)) : 0; }
+      case "count": { const pre = lc(v(f.name)); let c = 0; this.byName.forEach((list, k) => { if (k.startsWith(pre)) list.forEach(m => { const n = this.npcs.find(x => x.o === m.o); if (m.g.visible && !(n && (n.dead || n.hidden))) c++; }); }); return c; }
       case "alldone": return this.objectives.length > 0 && this.objectives.every(o => o.state === "done" || o.state === "failed");
       case "rand": { const a = v(f.a), b = v(f.b); return Math.round(a + Math.random() * (b - a)); }
       case "pos": return Math.round(st.pos[f.axis || "x"] * 100) / 100;
@@ -156,6 +170,12 @@ export class Logic {
         case "goto": { const p = this.posOf(f.target); const n = this.npcs.find(x => lc(x.name) === lc(f.obj)); if (n && p && !n.dead) { n.state = "goto"; n.goal = p; n.waitT = 0; } break; }
         case "patrol": { const n = this.npcs.find(x => lc(x.name) === lc(f.obj)); if (n && !n.dead) { n.state = "patrol"; } break; }
         case "kill": { const n = this.npcs.find(x => lc(x.name) === lc(f.obj)); if (n && !n.dead) this.kill(n, false); break; }
+        case "damage": this.damage(f.obj, Number(v(f.amount)) || 0); break;
+        case "heal": this.heal(f.obj, Number(v(f.amount)) || 0); break;
+        case "setHealth": this.setHealth(f.obj, Number(v(f.amount)) || 0); break;
+        case "spawn": this.spawnCopy(f.obj, f.target); break;
+        case "showVar": if (this.shown.indexOf(f.name) < 0) this.shown.push(f.name); break;
+        case "respawn": this.php = this.pmax; this.teleport(this.st.start.clone()); break;
         case "send": this.fire("message", h => lc(h.text) === lc(f.text)); break;
         case "timer": this.timers.set(lc(f.name), Number(v(f.secs)) || 0); break;
       }
@@ -203,7 +223,7 @@ export class Logic {
   kill(n, byPlayer) {
     if (n.dead) return; n.dead = true; n.state = "dead"; n.susp = 0; if (n.rig) n.rig.stop(); n.g.rotation.x = -Math.PI / 2; n.g.position.y += 0.2; this.sound("hurt");
     if (byPlayer) { this.stats.kills++; if (n.role === "target") this.stats.targets++; else this.stats.innocents++; }
-    this.fire("eliminated", h => lc(h.obj) === lc(n.name));
+    this.fire("eliminated", h => lc(h.obj) === lc(n.name)); this.fire("destroyed", h => lc(h.obj) === lc(n.name));
     if (this.carry === n) this.carry = null;
   }
   finish(win, text) {
@@ -219,6 +239,59 @@ export class Logic {
     if (this.has("exit")) { this.fire("exit"); return; }
     if (this.objectives.length && !this.objectives.every(o => o.state !== "open")) { this.say("Finish your objectives first.", 2.5); return; }
     this.finish(true, "Mission complete");
+  }
+
+  // ---------------------------------------------------------------- health, guns and spawning (any kind of game)
+  damage(name, amt) {
+    if (amt <= 0) return;
+    if (lc(name) === "player") { this.hurtPlayer(amt); return; }
+    const n = this.npcs.find(x => lc(x.name) === lc(name) && !x.dead);
+    if (n) { this.hitNpc(n, amt, true); return; }
+    this.objs(name).forEach(m => this.hitObj(m, amt));
+  }
+  heal(name, amt) { if (lc(name) === "player") { if (this.pmax) this.php = Math.min(this.pmax, this.php + amt); this.sound("coin"); return; } const n = this.npcs.find(x => lc(x.name) === lc(name) && !x.dead); if (n) n.hp += amt; this.objs(name).forEach(m => { const h = this.hp.get(m.o.id); if (h) h.hp = Math.min(h.max, h.hp + amt); }); }
+  setHealth(name, amt) { if (lc(name) === "player") { this.pmax = Math.max(this.pmax, amt); this.php = amt; return; } const n = this.npcs.find(x => lc(x.name) === lc(name) && !x.dead); if (n) n.hp = amt; this.objs(name).forEach(m => { const h = this.hp.get(m.o.id) || { hp: amt, max: amt }; h.hp = amt; h.max = Math.max(h.max, amt); this.hp.set(m.o.id, h); }); }
+  hurtPlayer(amt) {
+    if (this.ended || this.st.state !== "run") return;
+    if (!this.pmax) { this.caught(); return; }
+    this.php -= amt; this.sound("hurt"); this._ok = null; this.fire("hurt");
+    if (this.php <= 0) { this.php = 0; this.drawHp(); if (this.has("died")) { this.fire("died"); } else this.finish(false, "You died"); }
+  }
+  hitNpc(n, amt, byPlayer) { if (n.dead) return; n.hp -= amt; n.aggro = Math.max(n.aggro, 6); if (n.role === "enemy" && n.state !== "chase") n.state = "chase"; this.flash(n.g); if (n.hp <= 0) this.kill(n, byPlayer); }
+  hitObj(m, amt) { const h = this.hp.get(m.o.id); if (!h || !m.g.visible) return; h.hp -= amt; this.flash(m.g); if (h.hp <= 0) { this.removeObj(m); this.sound("boom"); this.fire("destroyed", q => lc(q.obj) === lc(m.o.name)); } }
+  flash(g) { g.traverse(m => { if (m.isMesh && m.material && m.material.emissive && !m.userData._fl) { m.userData._fl = 1; const old = m.material.emissive.clone(), oi = m.material.emissiveIntensity; m.material.emissive.set("#ff3030"); m.material.emissiveIntensity = 1.5; setTimeout(() => { m.material.emissive.copy(old); m.material.emissiveIntensity = oi; m.userData._fl = 0; }, 90); } }); }
+  tracer(a, b, color) {
+    const geo = new THREE.BufferGeometry().setFromPoints([a, b]), ln = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: color || 0xffe08a })); this.S.scene.add(ln); this.S.dirty = true;
+    setTimeout(() => { this.S.scene.remove(ln); geo.dispose(); }, 70);
+  }
+  rayHit(origin, dir, maxD, skipNpc) {
+    const ray = new THREE.Ray(origin, dir), hitp = new THREE.Vector3(); let best = null, bt = maxD;
+    const test = (box, what) => { if (box.isEmpty()) return; const p = ray.intersectBox(box, hitp); if (p) { const d = origin.distanceTo(p); if (d < bt && d > 0.05) { bt = d; best = what; } } };
+    this.npcs.forEach(n => { if (!n.dead && !n.hidden && n !== skipNpc) test(new THREE.Box3().setFromObject(n.g).expandByScalar(0.15), { npc: n }); });
+    this.P.objects.forEach(o => { const h = this.hp.get(o.id); const m = h && this.S.nodes.get(o.id); if (h && m && m.visible) test(new THREE.Box3().setFromObject(m).expandByScalar(0.1), { obj: { o, g: m } }); });
+    let wall = maxD; this.st.solids.forEach(b => { if (b.isEmpty()) return; const p = ray.intersectBox(b, hitp); if (p) { const d = origin.distanceTo(p); if (d > 0.05 && d < wall) wall = d; } });
+    if (best && bt > wall) best = null;
+    return { hit: best, d: best ? bt : Math.min(wall, maxD) };
+  }
+  shoot() {
+    if (!this.weapon || this.ended || this.st.state !== "run" || this.gunT > 0) return; this.gunT = 0.22; const st = this.st, S = this.S, mode = this.P.settings.cameraMode;
+    let o, d; const pl = st.player.g;
+    if (mode === "top" || mode === "side") { o = st.pos.clone().add(new THREE.Vector3(0, 1.2, 0)); d = new THREE.Vector3(Math.sin(pl.rotation.y), 0, Math.cos(pl.rotation.y)); }
+    else { const cam = S.camera, cd = new THREE.Vector3(); cam.getWorldDirection(cd); o = cam.position.clone(); d = cd; }
+    const r = this.rayHit(o, d.normalize(), 120), end = o.clone().add(d.clone().multiplyScalar(r.d)), muzzle = st.pos.clone().add(new THREE.Vector3(0, 1.3, 0)).add(d.clone().multiplyScalar(0.5));
+    this.tracer(muzzle, end); this.sound("click");
+    if (r.hit && r.hit.npc) { this.hitNpc(r.hit.npc, this.P.settings.weaponDamage || 34, true); if (r.hit.npc.role !== "enemy") this.noise(); } else if (r.hit && r.hit.obj) this.hitObj(r.hit.obj, this.P.settings.weaponDamage || 34);
+    else this.noise(18);
+  }
+  noise(range) { const p = this.st.pos; this.npcs.forEach(n => { if (!n.dead && n.role === "guard" && n.g.position.distanceTo(p) < (range || 30)) { this.raise(); } }); }
+  spawnCopy(srcName, atName) {
+    const src = this.objs(srcName).find(m => !this.spawned.includes(m.o.id)) || this.objs(srcName)[0], at = this.posOf(atName); if (!src || !at) return;
+    const S = this.S, o2 = JSON.parse(JSON.stringify(src.o)); o2.id = uid(); o2.visible = true; o2.position = [at.x, at.y, at.z];
+    const g = S.makeNode(o2); S.updateNode(g, o2); S.nodes.set(o2.id, g); S.scene.add(g); this.P.objects.push(o2); this.spawned.push(o2.id);
+    const k = lc(o2.name); if (!this.byName.has(k)) this.byName.set(k, []); const ent = { o: o2, g }; this.byName.get(k).push(ent);
+    const b = o2.behaviour || {}; if (b.kind === "npc") { this.addNpc(o2, g, b); } else if (b.kind === "item") this.items.push({ o: o2, g, name: lc(b.item || o2.name), taken: false }); else if (b.health > 0) this.hp.set(o2.id, { hp: b.health, max: b.health });
+    if (b.kind === "pickup") S.play.pickups.push({ g, taken: false });
+    g.updateMatrixWorld(true);
   }
 
   // ---------------------------------------------------------------- stealth: seeing, hearing, bodies
@@ -302,6 +375,7 @@ export class Logic {
   }
   updateNpc(n, dt) {
     if (n.dead || n.hidden) return; const p = this.st.pos, g = n.g;
+    if (n.role === "enemy") { this.updateEnemy(n, dt); return; }
     // seeing the player
     if (this.st.state === "run") {
       const illegal = this.trespassing() || !!this.carry; const pc = p.clone(); pc.y += 1;
@@ -316,6 +390,23 @@ export class Logic {
     else if (n.state === "patrol") {
       if (n.pause > 0) n.pause -= dt;
       else if (n.wp.length > 1) { if (this.walkTo(n, n.wp[n.wi], n.speed, dt)) { n.wi = (n.wi + 1) % n.wp.length; n.pause = n.o.behaviour.pause != null ? n.o.behaviour.pause : 2; } else walking = true; }
+    }
+    this.playAnim(n, walking ? "walk" : "idle");
+  }
+  updateEnemy(n, dt) {
+    const p = this.st.pos, g = n.g; n.cd -= dt; let walking = false;
+    if (this.st.state === "run") {
+      const pc = p.clone(); pc.y += 1; const sees = this.canSee(n, pc, 1);
+      if (sees) { n.aggro = 6; if (n.state !== "chase") n.state = "chase"; } else n.aggro -= dt;
+      if (n.state === "chase") {
+        const dist = g.position.distanceTo(p), ranged = n.attack === "ranged", stop = ranged ? 7 : 1.4;
+        if (dist > stop) walking = !this.walkTo(n, p, n.speed * (ranged ? 1 : 1.5), dt); else { const dx = p.x - g.position.x, dz = p.z - g.position.z; g.rotation.y = Math.atan2(dx, dz); }
+        if (n.cd <= 0 && sees) {
+          if (!ranged && dist < 1.8) { n.cd = 0.9; this.hurtPlayer(n.dmg); }
+          else if (ranged && dist < n.vision) { n.cd = 1.3; const from = g.position.clone(); from.y += 1.3; this.tracer(from, pc, 0xff6a5a); this.sound("click"); if (Math.random() < 0.6) this.hurtPlayer(n.dmg); }
+        }
+        if (n.aggro <= 0) { n.state = "patrol"; }
+      } else if (n.wp.length > 1) { if (n.pause > 0) n.pause -= dt; else if (this.walkTo(n, n.wp[n.wi], n.speed, dt)) { n.wi = (n.wi + 1) % n.wp.length; n.pause = 2; } else walking = true; }
     }
     this.playAnim(n, walking ? "walk" : "idle");
   }
@@ -354,17 +445,18 @@ export class Logic {
     if (st.state === "run") {
       this.npcs.forEach(n => this.updateNpc(n, dt));
       // finding bodies
-      this.npcs.forEach(b => { if (!b.dead || b.hidden || b.found) return; const c = b.g.position.clone(); c.y += 0.4; if (this.npcs.some(n => !n.dead && !n.hidden && n.role !== "target" && this.canSee(n, c))) { b.found = true; this.stats.bodies++; this.say("A body was found!", 2.5); this.raise(); this.fire("bodyfound"); } });
+      this.npcs.forEach(b => { if (!b.dead || b.hidden || b.found || b.role === "enemy") return; const c = b.g.position.clone(); c.y += 0.4; if (this.npcs.some(n => !n.dead && !n.hidden && n.role !== "target" && n.role !== "enemy" && this.canSee(n, c))) { b.found = true; this.stats.bodies++; this.say("A body was found!", 2.5); this.raise(); this.fire("bodyfound"); } });
       if (this.alert) { let seen = false; this.npcs.forEach(n => { if (!n.dead && n.state === "chase" && this.canSee(n, st.pos.clone().add(new THREE.Vector3(0, 1, 0)), 1.5)) seen = true; }); if (seen) this.alertT = 12; else { this.alertT -= dt; if (this.alertT <= 0) this.calm(); } }
       // carrying a body
       if (this.carry) { const pl = st.player.g; this.carry.g.position.set(st.pos.x - Math.sin(pl.rotation.y) * 0.6, st.pos.y + 0.5, st.pos.z - Math.cos(pl.rotation.y) * 0.6); }
     }
+    this.gunT -= dt; this.drawHp(); this.drawVars();
     // screen
     this.msgs.forEach(m => { m.t -= dt; }); if (this.msgs.some(m => m.t <= 0)) { this.msgs = this.msgs.filter(m => m.t > 0); this.drawMsgs(); }
     if (st.state === "run" && this.ePrompt) { const c = this.candidates().sort((a, b) => a.d - b.d)[0]; this.ePrompt.textContent = c ? "F — " + c.text : ""; if (!c && this.carry) this.ePrompt.textContent = ""; } else if (this.ePrompt) this.ePrompt.textContent = "";
     this.drawObj();
   }
-  dispose() { if (this.instinct) this.setInstinct(false); }
+  dispose() { if (this.instinct) this.setInstinct(false); if (this.spawned.length) { this.P.objects = this.P.objects.filter(o => this.spawned.indexOf(o.id) < 0); this.S.project.objects = this.P.objects; } }
 }
 const COLORS = { red: "#e5484d", green: "#3fae5a", blue: "#3b82f6", yellow: "#ffd60a", orange: "#ff8a1f", purple: "#8b5cf6", pink: "#ff5fa2", white: "#ffffff", black: "#14161b", grey: "#8b909c", gray: "#8b909c", brown: "#8a5a34", guard: "#2f3a4f", waiter: "#f1f1f1", suit: "#20232b", chef: "#f5f5f0", staff: "#7a8a6a", janitor: "#6a7f8f" };
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }

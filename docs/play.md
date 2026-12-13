@@ -93,3 +93,31 @@ Set these on an object with the **Behaviour** tab:
 In the game: **F** use or pick up, **X** take down a nearby character, **V** take a disguise from a body, **C** throw a coin to distract, hold **I** for instinct (see characters through walls). Guards see you inside a view cone with line of sight. Trespassing, carrying a body or being seen taking someone down raises suspicion; a full bar alerts the guards, who chase you until they lose you. Finding a body also raises the alert. When the mission ends you get a rating, up to *Silent Assassin* for no one spotted, no innocents hurt and no bodies found. The **Villa job** sample is a small mission you can read and change.
 
 Honest limits: the artificial intelligence is simple (guards walk between markers, see in a cone and chase in a straight line, not around corners), there are no gun or inventory screens, and levels are as big as you build them, not Hitman-sized sandboxes. It is a toolkit for making sneaking games, not a copy of Hitman.
+
+## Any kind of game, not only stealth
+
+The Script and Flow rules and the object options are general. The **Arena survival** sample is a shooter: a gun (click), health, enemies that chase and bite or shoot, spawners, health packs and crates you can destroy. Add these to any game:
+
+- **Health** for the player (Game tab: *Player health*) and for any object (Behaviour tab: *Health*). Actions: damage, heal, set health, respawn. Events: the player is hurt, the player dies, something is destroyed. Values: health of, the number of "Name".
+- **A gun** (Game tab: *Player has a gun*): click to shoot, with damage you set. Enemies (Character with the job *Enemy*) hit when close or shoot from a distance.
+- **Spawning:** `spawn Zombie at Spawn 1` makes a copy of a hidden template. Copies made while playing are not saved into your project.
+- **Cameras:** behind the player, through their eyes, from above (top-down) or from the side (platformer).
+- **On screen:** `show kills on the screen` shows a variable; objectives and a health bar show by themselves.
+
+## How much of Unreal Engine 5 is in Play
+
+Honest answer: not all of it, and not everything is possible in a web page. This is where things stand.
+
+| Area | In Play now | Not yet | Not realistic in a browser |
+|---|---|---|---|
+| Visual scripting (Blueprints) | Flow nodes and wires, Script text, events, variables, if / repeat / wait, timers, messages | Reusable functions and macros, arrays, per-object variables, debugging with breakpoints | Compiling to native code |
+| Gameplay | Walk, jump, physics, pickups, hazards, doors, items, health, gun, enemies, spawning, objectives, stealth AI, 4 camera styles | Vehicles, inventory screens, save games, multiplayer, many levels, navigation meshes | Large networked worlds |
+| World building | Shapes, terrain, scatter forests, models (.glb, .obj), lights, sky, fog | Landscape sculpting and painting, foliage painting, water and weather systems, level streaming | Nanite and Lumen (Play has probe-based bounce light) |
+| Characters and animation | Rigged mannequin, clips, bone posing, blend | Animation graphs, IK, retargeting, ragdolls | Motion capture tools |
+| Movies (Sequencer) | Timeline, keyframes, camera cuts, sound, physics baking, video export up to 4K, path-traced stills | Curve editor, camera rigs, sub-sequences | Film-grade offline renderers |
+| Sound | Built-in sounds, your own files, 3D emitters, music | Mixing and effects chains | |
+| Effects (Niagara) | Glow, shadows, fog | Particle systems | |
+| Interface (UMG) | Messages, objectives, variables, health bar | Menus, buttons, custom widgets | |
+| Materials | Colour, metal, roughness, glow, opacity, textures | A node-based material editor | |
+
+Play is built step by step. The "Not yet" column is the plan, in roughly this order: particles, menus and buttons, save games, reusable Flow functions, vehicles, then multiple levels.

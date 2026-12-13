@@ -618,7 +618,7 @@ export class Stage {
     this.camera = cam;
     const st = this.play = {
       solids, pickups, hazards, goals, movers, doors, solidOf, player, t: 0, score: 0, state: "run", yaw: 0.0, pitch: 0.38, dist: 7.5, keys: {}, vy: 0, ground: false, deaths: 0,
-      first: S.cameraMode === "first", minY: -30
+      first: S.cameraMode === "first", mode: S.cameraMode, minY: -30
     };
     solids.forEach(b => { st.minY = Math.min(st.minY, b.min.y - 25); });
     this.hud = document.createElement("div");
@@ -657,10 +657,10 @@ export class Stage {
       if (e.code === "Escape") { if (document.pointerLockElement) document.exitPointerLock(); if (cb.onExit) cb.onExit(); }
     };
     const ku = e => { st.keys[e.code] = false; if (self.logic) self.logic.keyUp(e.code); };
-    const mm = e => { if (document.pointerLockElement === dom || (e.buttons & 1)) { st.yaw -= e.movementX * 0.005; st.pitch = Math.max(-0.2, Math.min(1.35, st.pitch + e.movementY * 0.004)); } };
+    const mm = e => { if (st.mode === "top" || st.mode === "side") return; if (document.pointerLockElement === dom || (e.buttons & 1)) { st.yaw -= e.movementX * 0.005; st.pitch = Math.max(-0.2, Math.min(1.35, st.pitch + e.movementY * 0.004)); } };
     const wh = e => { st.dist = Math.max(2.5, Math.min(22, st.dist * (1 + Math.sign(e.deltaY) * 0.1))); e.preventDefault(); };
     const dom = this.renderer.domElement;
-    const md = () => { if (dom.requestPointerLock && !document.pointerLockElement) { try { dom.requestPointerLock(); } catch (e) {} } };
+    const md = e => { if (st.mode !== "top" && st.mode !== "side" && dom.requestPointerLock && !document.pointerLockElement) { try { dom.requestPointerLock(); } catch (e) {} } if (self.logic && e && e.button === 0) self.logic.shoot(); };
     window.addEventListener("keydown", kd); window.addEventListener("keyup", ku); window.addEventListener("mousemove", mm); dom.addEventListener("wheel", wh, { passive: false }); dom.addEventListener("mousedown", md);
     this._playOff = () => { window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku); window.removeEventListener("mousemove", mm); dom.removeEventListener("wheel", wh); dom.removeEventListener("mousedown", md); if (document.pointerLockElement === dom) document.exitPointerLock(); };
     let last = performance.now();
@@ -695,8 +695,8 @@ export class Stage {
     if (st.state === "nop") { if (st.W) st.W.step(dt); this.camera.position.set(0, 8, 14); this.camera.lookAt(0, 0, 0); return; }
     const k = st.keys, pl = st.player;
     if (st.state === "run") {
-      if (k.KeyQ) st.yaw += 1.8 * dt; if (k.KeyE) st.yaw -= 1.8 * dt;
-      const f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), r = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
+      if (st.mode !== "top" && st.mode !== "side") { if (k.KeyQ) st.yaw += 1.8 * dt; if (k.KeyE) st.yaw -= 1.8 * dt; }
+      const f = st.mode === "side" ? 0 : (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), r = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
       let mx = -Math.sin(st.yaw) * f + Math.cos(st.yaw) * r, mz = -Math.cos(st.yaw) * f - Math.sin(st.yaw) * r;
       const len = Math.hypot(mx, mz); if (len > 0) { mx /= len; mz /= len; const want = Math.atan2(mx, mz); let d = want - pl.g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); pl.g.rotation.y += d * Math.min(1, dt * 14); }
       if (!st.W && k.Space && st.ground) { st.vy = S.jump; st.ground = false; this.emit("jump"); }
@@ -728,6 +728,8 @@ export class Stage {
     // camera
     const tgt = st.pos.clone().add(st.off); const c = this.camera;
     if (st.first) { pl.g.visible = false; c.position.copy(tgt).add(new THREE.Vector3(0, st.half.y * 0.7, 0)); const lp = Math.cos(st.pitch - 0.38); c.lookAt(c.position.x - Math.sin(st.yaw) * lp, c.position.y - Math.sin(st.pitch - 0.38), c.position.z - Math.cos(st.yaw) * lp); }
+    else if (st.mode === "top") { pl.g.visible = true; st.yaw = 0; c.position.set(tgt.x, tgt.y + st.dist * 1.9 + 4, tgt.z + st.dist * 0.5 + 1); c.lookAt(tgt); }
+    else if (st.mode === "side") { pl.g.visible = true; st.yaw = 0; c.position.set(tgt.x, tgt.y + 1.8, tgt.z + st.dist * 1.7 + 3); c.lookAt(tgt.x, tgt.y + 1, tgt.z); }
     else { pl.g.visible = true; tgt.y += st.half.y * 0.4; c.position.set(tgt.x + Math.sin(st.yaw) * Math.cos(st.pitch) * st.dist, tgt.y + Math.sin(st.pitch) * st.dist, tgt.z + Math.cos(st.yaw) * Math.cos(st.pitch) * st.dist); c.lookAt(tgt); }
   }
 

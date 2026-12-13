@@ -42,7 +42,7 @@
       fog: 0.0, bloom: 0.25, shadows: true, ground: true,
       // game
       audio: { music: "", musicVolume: 0.5, master: 1, events: { jump: "builtin:jump", pickup: "builtin:coin", hurt: "builtin:hurt", win: "builtin:win" } },
-      gravity: 24, jump: 9, speed: 6, cameraMode: "third", title: "My game",
+      gravity: 24, jump: 9, speed: 6, cameraMode: "third", weapon: false, playerHealth: 0, weaponDamage: 34, title: "My game",
       // movie
       fps: 30, duration: 8, width: 1280, height: 720
     };
@@ -50,6 +50,39 @@
 
   function emptyAnim(settings) { return { tracks: {}, cuts: [], audio: [], clips: [] }; }
 
+  var ARENA_SCRIPT = [
+    'note: Arena survival. A shooter made with Play Script. Click to shoot, WASD to move.',
+    'note: "Zombie" is a hidden template. "spawn Zombie at Spawn 1" makes a copy at that marker.',
+    'set kills to 0', '',
+    'when the game starts',
+    '    add objective "Defeat 10 zombies"',
+    '    show kills on the screen',
+    '    show message "Survive! Click to shoot. Grab the red health packs." for 5 seconds', '',
+    'every 3 seconds',
+    '    if the number of "Zombie" is less than 6',
+    '        spawn Zombie at Spawn 1',
+    '        spawn Zombie at Spawn 2',
+    '        spawn Zombie at Spawn 3',
+    '        spawn Zombie at Spawn 4', '',
+    'when Zombie is destroyed',
+    '    add 1 to kills',
+    '    if kills is at least 10',
+    '        complete objective "Defeat 10 zombies"',
+    '        win the mission with "You survived the arena!"', '',
+    'when the player touches Health Pack 1',
+    '    heal the player by 40',
+    '    remove Health Pack 1', '',
+    'when the player touches Health Pack 2',
+    '    heal the player by 40',
+    '    remove Health Pack 2', '',
+    'when the player touches Health Pack 3',
+    '    heal the player by 40',
+    '    remove Health Pack 3', '',
+    'when the player is hurt',
+    '    play sound hurt', '',
+    'when the player dies',
+    '    fail the mission with "You were overrun"', ''
+  ].join("\n");
   var HEIST_SCRIPT = [
     'note: Villa job. A Hitman-style sample made with Play Script.',
     'note: Everything here is plain English. Change it, or use "Convert to Flow" to see it as nodes.',
@@ -264,6 +297,21 @@
       npc("Mr Black", "target", "suit", "#6a1f2a", [11, 0, -5.5], 180, "Black Path", { pause: 4, speed: 1.4 });
       p.objects.push(makeObject("model", { name: "Agent", asset: "builtin:mannequin", position: [-22, 0, 18], rotation: [0, 90, 0], behaviour: beh("player"), anim: Object.assign({}, HERO_ANIM) }));
       p.logic = { mode: "script", script: HEIST_SCRIPT, graph: { nodes: [], wires: [], vars: [] }, ir: null };
+    },
+
+    "game:arena": function (p) {   // Arena survival: a shooter. Waves of zombies, a gun, health packs, destroyable crates. Rules are written in Script or Flow.
+      p.settings.title = "Arena survival"; p.settings.weapon = true; p.settings.playerHealth = 100; p.settings.speed = 6.5; p.settings.jump = 9; p.settings.fog = 0.05; p.settings.bloom = 0.3; p.settings.sunElevation = 24; p.settings.skyColor = "#27324a"; p.settings.audio.music = "builtin:music_calm"; p.settings.audio.musicVolume = 0.15;
+      put(p, "plane", "Arena floor", [0, 0, 0], [70, 1, 70], "#6f7684", { beh: "solid", mat: { roughness: 0.85 } });
+      sun(p, "#ffd7a8", 2.4, [-20, 22, 14]);
+      function wall(n, x, z, lx, lz) { put(p, "cube", n, [x, 1.6, z], [lx, 3.2, lz], "#454c5a", { beh: "solid" }); }
+      wall("North wall", 0, -30, 60, 1); wall("South wall", 0, 30, 60, 1); wall("West wall", -30, 0, 1, 60); wall("East wall", 30, 0, 1, 60);
+      [[-10, -6], [10, -6], [-10, 8], [10, 8], [0, 0], [-18, 16], [18, -16], [0, -16]].forEach(function (q, i) { put(p, "cube", "Cover " + (i + 1), [q[0], 0.9, q[1]], [2.6, 1.8, 2.6], "#8b6a42", { beh: "solid" }); });
+      [[-20, -10], [20, 10], [-4, 18], [6, -22], [-24, 22]].forEach(function (q, i) { put(p, "cube", "Crate " + (i + 1), [q[0], 0.6, q[1]], [1.2, 1.2, 1.2], "#b0803c", { beh: beh("none", { health: 40 }) }); });
+      [[-14, 20], [14, -22], [24, 0]].forEach(function (q, i) { put(p, "cube", "Health Pack " + (i + 1), [q[0], 0.5, q[1]], [0.9, 0.9, 0.9], "#e5484d", { mat: { emissive: "#c01c28", emissiveIntensity: 1 }, beh: "spin" }); });
+      [[-26, -26], [26, -26], [-26, 26], [26, 26]].forEach(function (q, i) { put(p, "sphere", "Spawn " + (i + 1), [q[0], 0.4, q[1]], [0.5, 0.5, 0.5], "#9b6bff", { beh: "marker", shadow: false }); lamp(p, "Arena light " + (i + 1), "point", "#ffb070", 70, 26, [q[0] * 0.8, 4, q[1] * 0.8]); });
+      p.objects.push(makeObject("model", { name: "Zombie", asset: "builtin:mannequin", position: [0, 0, -45], visible: false, behaviour: beh("npc", { role: "enemy", outfit: "zombie", color: "#6a9a4a", attack: "melee", damage: 10, health: 60, vision: 24, fov: 360, speed: 2.3 }), anim: { clip: "", speed: 1, loop: true, idle: "Idle", walk: "Walk", run: "Run", jump: "", fall: "" } }));
+      p.objects.push(makeObject("model", { name: "Soldier", asset: "builtin:mannequin", position: [0, 0, 20], rotation: [0, 180, 0], behaviour: beh("player"), anim: Object.assign({}, HERO_ANIM) }));
+      p.logic = { mode: "script", script: ARENA_SCRIPT, graph: { nodes: [], wires: [], vars: [] }, ir: null };
     },
     "movie:empty": function (p) {   // Studio: a soft backdrop, key and fill lights, and a camera
       p.settings.background = "color"; p.settings.skyColor = "#2a2d36"; p.settings.fog = 0; p.settings.bloom = 0.25; p.settings.environment = 0.5; p.settings.duration = 8;

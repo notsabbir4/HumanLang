@@ -23,6 +23,9 @@
     objectives: { title: "When all objectives are done", f: [] },
     exit: { title: "When the player reaches the exit", f: [] },
     timer: { title: "When a timer ends", f: [["name", "Timer", "lit", "alarm"]] },
+    hurt: { title: "When the player is hurt", f: [] },
+    died: { title: "When the player dies", f: [] },
+    destroyed: { title: "When this is destroyed", f: [["obj", "Who", "obj", ""]] },
     message: { title: "When a message arrives", f: [["text", "Message", "lit", "go"]] }
   };
   var STMTS = {
@@ -59,6 +62,12 @@
     goto: { title: "Send a character to", cat: "Guards", f: [["obj", "Who", "obj", ""], ["target", "To", "obj", ""]] },
     patrol: { title: "Let a character patrol", cat: "Guards", f: [["obj", "Who", "obj", ""]] },
     kill: { title: "Eliminate a character", cat: "Guards", f: [["obj", "Who", "obj", ""]] },
+    damage: { title: "Damage", cat: "Health", f: [["obj", "Who", "obj", ""], ["amount", "Amount", "num", 25]] },
+    heal: { title: "Heal", cat: "Health", f: [["obj", "Who", "obj", "player"], ["amount", "Amount", "num", 25]] },
+    setHealth: { title: "Set health", cat: "Health", f: [["obj", "Who", "obj", "player"], ["amount", "Health", "num", 100]] },
+    spawn: { title: "Spawn a copy", cat: "Objects", f: [["obj", "Copy of", "obj", ""], ["target", "At", "obj", ""]] },
+    showVar: { title: "Show a variable on screen", cat: "Screen", f: [["name", "Variable", "name", "score"]] },
+    respawn: { title: "Respawn the player", cat: "Player", f: [] },
     send: { title: "Send a message", cat: "Flow", f: [["text", "Message", "name", "go"]] },
     timer: { title: "Start a timer", cat: "Flow", f: [["name", "Timer", "name", "alarm"], ["secs", "Seconds", "num", 10]] }
   };
@@ -69,6 +78,8 @@
     dist: { title: "Distance between", f: [["a", "From", "obj", "player"], ["b", "To", "obj", ""]], type: "num" },
     dead: { title: "Is eliminated", f: [["obj", "Who", "obj", ""]], type: "bool" },
     objdone: { title: "Objective is done", f: [["text", "Objective", "str", ""]], type: "bool" },
+    health: { title: "Health of", f: [["obj", "Who", "obj", "player"]], type: "num" },
+    count: { title: "Number of (name starts with)", f: [["name", "Name", "str", "Enemy"]], type: "num" },
     alldone: { title: "All objectives done", f: [], type: "bool" },
     rand: { title: "Random number", f: [["a", "From", "num", 1], ["b", "To", "num", 10]], type: "num" },
     pos: { title: "Player position", f: [["axis", "Axis", "name", "x"]], type: "num" },
@@ -119,6 +130,8 @@
       take(new RegExp("\\bthe player is (?:in|inside) (" + O + ")", "gi"), function (a) { return { t: "fn", k: "inzone", f: { obj: objVal(a[1], m, n) } }; });
       take(new RegExp("\\b(" + O + ") is (?:eliminated|dead|killed)", "gi"), function (a) { return { t: "fn", k: "dead", f: { obj: objVal(a[1], m, n) } }; });
       take(/\bobjective (¶\d+¶) is (?:done|complete|completed)/gi, function (a) { return { t: "fn", k: "objdone", f: { text: itemExpr(a[1], m) } }; });
+      take(new RegExp("\\bhealth of (the player|" + O + ")", "gi"), function (a) { return { t: "fn", k: "health", f: { obj: objVal(a[1].replace(/^the player$/i, "player"), m, n) } }; });
+      take(/\bthe number of (¶\d+¶)/gi, function (a) { return { t: "fn", k: "count", f: { name: itemExpr(a[1], m) } }; });
       take(/\ball objectives are (?:done|complete|completed)/gi, function () { return { t: "fn", k: "alldone", f: {} }; });
       take(/\bthe guards are alerted/gi, function () { return { t: "fn", k: "alerted", f: {} }; });
       take(/\brandom from (\S+) to (\S+)/gi, function (a) { return { t: "fn", k: "rand", f: { a: parseValue(a[1], m, n), b: parseValue(a[2], m, n) } }; });
@@ -167,6 +180,12 @@
       function secs(x) { return x ? V(x) : N(1); }
       var OV = "(?: (?:over|in|for) (.+?) seconds?)?$";
       if ((r = s.match(/^set (\w+) to (.+)$/i))) return { k: "set", f: { name: r[1], value: V(r[2]) } };
+      if ((r = s.match(new RegExp("^(?:damage|hurt) (the player|" + O + ") by (.+)$", "i")))) return { k: "damage", f: { obj: OB(r[1]), amount: V(r[2]) } };
+      if ((r = s.match(new RegExp("^heal (the player|" + O + ") by (.+)$", "i")))) return { k: "heal", f: { obj: OB(r[1]), amount: V(r[2]) } };
+      if ((r = s.match(new RegExp("^set health of (the player|" + O + ") to (.+)$", "i")))) return { k: "setHealth", f: { obj: OB(r[1]), amount: V(r[2]) } };
+      if ((r = s.match(new RegExp("^spawn (?:a copy of )?(" + O + ") at (" + O + ")$", "i")))) return { k: "spawn", f: { obj: OB(r[1]), target: OB(r[2]) } };
+      if ((r = s.match(/^show (\w+) on the screen$/i))) return { k: "showVar", f: { name: r[1] } };
+      if (/^respawn the player$/i.test(s)) return { k: "respawn", f: {} };
       if ((r = s.match(/^add objective (.+)$/i))) return { k: "objAdd", f: { text: V(r[1]) } };
       if ((r = s.match(/^(?:complete|finish) objective (.+)$/i))) return { k: "objDone", f: { text: V(r[1]) } };
       if ((r = s.match(/^fail objective (.+)$/i))) return { k: "objFail", f: { text: V(r[1]) } };
@@ -242,6 +261,9 @@
       if ((r = s.match(new RegExp("^(" + O + ") (?:is eliminated|dies|is killed)$", "i")))) return { k: "eliminated", f: { obj: OB(r[1]) } };
       if (/^(?:a guard sees the player|the player is spotted|a guard spots the player)$/i.test(s)) return { k: "spotted", f: {} };
       if (/^(?:a body is found|a guard finds a body)$/i.test(s)) return { k: "bodyfound", f: {} };
+      if (/^the player is (?:hurt|hit)$/i.test(s)) return { k: "hurt", f: {} };
+      if (/^the player (?:dies|is dead|is killed)$/i.test(s)) return { k: "died", f: {} };
+      if ((r = s.match(new RegExp("^(" + O + ") is (?:destroyed|defeated)$", "i")))) return { k: "destroyed", f: { obj: OB(r[1]) } };
       if (/^the player is caught$/i.test(s)) return { k: "caught", f: {} };
       if (/^the guards calm down$/i.test(s)) return { k: "calm", f: {} };
       if (/^all objectives are (?:done|complete|completed)$/i.test(s)) return { k: "objectives", f: {} };

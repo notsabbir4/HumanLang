@@ -89,6 +89,7 @@ const TEMPLATES = {
     ["coins", "Sky islands", "Hop across floating islands above a lava sea. Collect the coins, dodge the spinners and reach the golden ring.", ["Floating islands and a lava sea", "12 coins and spinning hazards", "A goal ring to reach"]],
     ["world", "Open world", "A hilly valley with a forest, a cabin, a campfire, a pond and standing stones. Walk around it as a character.", ["Terrain with thousands of trees", "A cabin, campfire and pond", "Crates and glowing crystals to find"]],
     ["physics", "Physics toys", "A bowling lane, a row of dominoes and a pyramid of crates. Roll, push and knock everything over.", ["Real rigid-body physics", "A bowling lane with 10 pins", "Dominoes and a crate pyramid"]],
+    ["arena", "Arena survival (shooter)", "Click to shoot waves of zombies in an arena. Take cover, grab health packs, smash crates, and survive until 10 are down. The rules are plain Script or Flow, so you can turn it into any shooter.", ["A gun, health and enemies that chase and bite", "Spawners, health packs and destroyable crates", "Win and lose rules you can edit"]],
     ["heist", "Villa job (stealth)", "A Hitman-style job. Sneak into a villa, take a guard's disguise, find the keycard, eliminate Mr Black and slip away unseen. Everything is made with your chosen system, so you can change the rules.", ["Guards with vision, civilians and a target", "Disguises, a keycard door and hiding places", "Objectives and a Silent Assassin rating"]]],
   movie: [
     ["empty", "Empty studio", "A studio with a backdrop, three lights, an actor and a camera. Add things, animate them, render a video.", ["Studio floor, backdrop and lights", "A character standing on set", "A movie camera"]],
@@ -547,13 +548,16 @@ function panelBehaviour(ins) {
   ins.append(sect("What does it do in the game?", selField("Behaviour", BEH, () => b.kind, v => { if (v === "player") S.project.objects.forEach(x => { if (x !== o && x.behaviour.kind === "player") x.behaviour.kind = "none"; }); b.kind = v; changed("beh"); refreshInspector(); }),
     ["spinner", "spin"].includes(b.kind) ? numField("Turn speed (degrees a second)", () => b.speed, v => { b.speed = v; commit("beh"); }, { step: 10 }) : null,
     b.kind === "spinner" || b.kind === "spin" ? selField("Turns around", [["x", "X"], ["y", "Up (Y)"], ["z", "Z"]], () => b.axis, v => { b.axis = v; commit("beh"); }) : null,
-    b.kind === "npc" ? selField("Job", [["guard", "Guard (chases you when alerted)"], ["civilian", "Civilian"], ["target", "Target (the one to eliminate)"]], () => b.role || "guard", v => { b.role = v; commit("beh"); }) : null,
+    b.kind === "npc" ? selField("Job", [["guard", "Guard (chases you when alerted)"], ["civilian", "Civilian"], ["target", "Target (the one to eliminate)"], ["enemy", "Enemy (attacks you on sight)"]], () => b.role || "guard", v => { b.role = v; commit("beh"); }) : null,
     b.kind === "npc" ? txtField("Outfit name", () => b.outfit || "", v => { b.outfit = v; commit("beh"); }, "guard") : null,
     b.kind === "npc" ? colorField("Outfit colour", () => b.color || "#2f3a4f", v => { b.color = v; commit("beh"); }) : null,
     b.kind === "npc" ? txtField("Walks along markers named", () => b.patrol || "", v => { b.patrol = v; commit("beh"); }, "Lobby Path") : null,
     b.kind === "npc" ? numField("Walk speed", () => b.speed > 0 && b.speed < 30 ? b.speed : 1.8, v => { b.speed = v; commit("beh"); }, { step: 0.2, min: 0.2, max: 8 }) : null,
     b.kind === "npc" ? numField("Sees up to (metres)", () => b.vision || 12, v => { b.vision = v; commit("beh"); }, { step: 1, min: 2, max: 40 }) : null,
     b.kind === "npc" ? numField("Field of view (degrees)", () => b.fov || 110, v => { b.fov = v; commit("beh"); }, { step: 5, min: 30, max: 180 }) : null,
+    b.kind === "npc" && b.role === "enemy" ? selField("Attack", [["melee", "Hits when close"], ["ranged", "Shoots from a distance"]], () => b.attack || "melee", v => { b.attack = v; commit("beh"); }) : null,
+    b.kind === "npc" && b.role === "enemy" ? numField("Damage each hit", () => b.damage || 10, v => { b.damage = v; commit("beh"); }, { step: 1, min: 1, max: 500 }) : null,
+    b.kind === "npc" ? numField("Health", () => b.health || (b.role === "enemy" ? 60 : 30), v => { b.health = v; commit("beh"); }, { step: 10, min: 1, max: 10000 }) : (b.kind !== "player" ? numField("Health (0 = cannot be destroyed)", () => b.health || 0, v => { b.health = Math.max(0, v); commit("beh"); }, { step: 10, min: 0, max: 10000 }) : null),
     b.kind === "item" ? txtField("Item name", () => b.item || "", v => { b.item = v; commit("beh"); }, "keycard") : null,
     b.kind === "door" ? txtField("Needs this item (blank = unlocked)", () => b.requires || "", v => { b.requires = v; commit("beh"); }, "keycard") : null,
     b.kind === "zone" ? txtField("Allowed outfits (comma list)", () => b.allow || "", v => { b.allow = v; commit("beh"); }, "guard, waiter") : null,
@@ -691,7 +695,8 @@ function projectSoundSection() {
 function panelProjectBase(ins) {
   const s = S.project.settings, movie = S.project.kind === "movie";
   if (!movie) ins.append(sect("Game", h("label", { class: "f" }, h("span", {}, "Title"), h("input", { type: "text", maxlength: 40, value: s.title, onchange: e => { s.title = e.target.value; commit("proj"); } })),
-    selField("Camera", [["third", "Behind the player"], ["first", "Through the player's eyes"]], () => s.cameraMode, v => { s.cameraMode = v; commit("proj"); }),
+    selField("Camera", [["third", "Behind the player"], ["first", "Through the player's eyes"], ["top", "From above (top-down)"], ["side", "From the side (platformer)"]], () => s.cameraMode, v => { s.cameraMode = v; commit("proj"); }),
+    checkField("Player has a gun (click to shoot)", () => !!s.weapon, v => { s.weapon = v; commit("proj"); }), numField("Gun damage", () => s.weaponDamage || 34, v => { s.weaponDamage = v; commit("proj"); }, { step: 5, min: 1, max: 1000 }), numField("Player health (0 = off)", () => s.playerHealth || 0, v => { s.playerHealth = Math.max(0, v); commit("proj"); }, { step: 10, min: 0, max: 10000 }),
     rangeField("Walk speed", () => s.speed, v => { s.speed = v; commit("proj"); }, 1, 20, 0.5), rangeField("Jump power", () => s.jump, v => { s.jump = v; commit("proj"); }, 3, 20, 0.5), rangeField("Gravity", () => s.gravity, v => { s.gravity = v; commit("proj"); }, 5, 60, 1)));
   else {
     const res = [["1280x720", "HD 720p"], ["1920x1080", "Full HD 1080p"], ["2560x1440", "2K 1440p"], ["3840x2160", "4K 2160p"], ["1080x1920", "Vertical 1080x1920"], ["1080x1080", "Square 1080x1080"]];
@@ -829,8 +834,8 @@ function buildBottom() {
 }
 // ---------------------------------------------------------------- game rules: Script and Flow
 const SNIPS = [
-  ["When…", [["The game starts", 'when the game starts\n    show message "Go!" for 3 seconds'], ["The player touches…", 'when the player touches {obj}\n    show message "Touched!" for 2 seconds'], ["The player uses… (F)", 'when the player uses {obj}\n    show message "You used it." for 2 seconds'], ["A character is eliminated", 'when {obj} is eliminated\n    show message "Down!" for 2 seconds'], ["A guard sees the player", 'when a guard sees the player\n    show message "Spotted!" for 2 seconds'], ["The player enters an area", 'when the player enters {obj}\n    show message "You are in the area." for 2 seconds'], ["Every few seconds", 'every 5 seconds\n    show message "Tick" for 1 seconds'], ["A key is pressed", 'when the key G is pressed\n    show message "You pressed G." for 1 seconds'], ["A timer ends", 'when timer "alarm" ends\n    show message "Time is up!" for 2 seconds'], ["The player reaches the exit", 'when the player reaches the exit\n    win the mission']]],
-  ["Do…", [["Show a message", 'show message "Hello!" for 3 seconds'], ["Add an objective", 'add objective "Do something"'], ["Complete an objective", 'complete objective "Do something"'], ["Give an item", 'give the player "keycard"'], ["Open a door", 'open {obj}'], ["Move something", 'move {obj} by 0, 2, 0 over 1 seconds'], ["Hide / remove something", 'remove {obj}'], ["Teleport the player", 'teleport the player to {obj}'], ["Change the outfit", 'change the player\'s outfit to guard'], ["Alert the guards", 'alert the guards'], ["Send a guard", 'send {obj} to {obj}'], ["Start a timer", 'start timer "alarm" for 10 seconds'], ["Set a variable", 'set score to 0'], ["Add to a variable", 'add 1 to score'], ["If … otherwise", 'if the player has "keycard"\n    show message "You have it."\notherwise\n    show message "You need the keycard."'], ["Repeat", 'repeat 3 times\n    wait 1 seconds'], ["Wait", 'wait 2 seconds'], ["Win the mission", 'win the mission with "Well done!"'], ["Fail the mission", 'fail the mission with "Mission failed"']]]
+  ["When…", [["The game starts", 'when the game starts\n    show message "Go!" for 3 seconds'], ["The player touches…", 'when the player touches {obj}\n    show message "Touched!" for 2 seconds'], ["The player uses… (F)", 'when the player uses {obj}\n    show message "You used it." for 2 seconds'], ["A character is eliminated", 'when {obj} is eliminated\n    show message "Down!" for 2 seconds'], ["A guard sees the player", 'when a guard sees the player\n    show message "Spotted!" for 2 seconds'], ["The player enters an area", 'when the player enters {obj}\n    show message "You are in the area." for 2 seconds'], ["Every few seconds", 'every 5 seconds\n    show message "Tick" for 1 seconds'], ["A key is pressed", 'when the key G is pressed\n    show message "You pressed G." for 1 seconds'], ["A timer ends", 'when timer "alarm" ends\n    show message "Time is up!" for 2 seconds'], ["The player reaches the exit", 'when the player reaches the exit\n    win the mission'], ["Something is destroyed", 'when {obj} is destroyed\n    add 1 to score'], ["The player is hurt", 'when the player is hurt\n    play sound hurt'], ["The player dies", 'when the player dies\n    fail the mission with "You died"']]],
+  ["Do…", [["Show a message", 'show message "Hello!" for 3 seconds'], ["Add an objective", 'add objective "Do something"'], ["Complete an objective", 'complete objective "Do something"'], ["Give an item", 'give the player "keycard"'], ["Open a door", 'open {obj}'], ["Move something", 'move {obj} by 0, 2, 0 over 1 seconds'], ["Hide / remove something", 'remove {obj}'], ["Teleport the player", 'teleport the player to {obj}'], ["Change the outfit", 'change the player\'s outfit to guard'], ["Alert the guards", 'alert the guards'], ["Send a guard", 'send {obj} to {obj}'], ["Start a timer", 'start timer "alarm" for 10 seconds'], ["Set a variable", 'set score to 0'], ["Add to a variable", 'add 1 to score'], ["If … otherwise", 'if the player has "keycard"\n    show message "You have it."\notherwise\n    show message "You need the keycard."'], ["Repeat", 'repeat 3 times\n    wait 1 seconds'], ["Wait", 'wait 2 seconds'], ["Damage something", 'damage {obj} by 25'], ["Heal the player", 'heal the player by 30'], ["Spawn a copy", 'spawn {obj} at {obj}'], ["Show a variable", 'show score on the screen'], ["Win the mission", 'win the mission with "Well done!"'], ["Fail the mission", 'fail the mission with "Mission failed"']]]
 ];
 const SCRIPT_HELP = `PLAY SCRIPT: write what should happen, in plain English.
 
@@ -840,9 +845,10 @@ BLOCKS. A line that starts with "when" (or "every N seconds") begins a block. Th
 
 WHEN:  the game starts | the player touches X | the player uses X (press F) | the player enters X | the player leaves X
        X is eliminated | a guard sees the player | a body is found | the player is caught | the guards calm down
-       the key G is pressed | timer "name" ends | message "name" arrives | the player reaches the exit | every 5 seconds | all objectives are done
+       X is destroyed | the player is hurt | the player dies | the key G is pressed | timer "name" ends | message "name" arrives | the player reaches the exit | every 5 seconds | all objectives are done
 
-DO:    show message "text" for 3 seconds          add objective "text" / complete objective "text" / fail objective "text"
+DO:    damage X by 25 / heal the player by 30 / set health of X to 100 / spawn X at Y (a copy) / show score on the screen / respawn the player
+       show message "text" for 3 seconds          add objective "text" / complete objective "text" / fail objective "text"
        give the player "item" / take "item" from the player     open X / close X / show X / hide X / remove X
        move X by 0, 2, 0 over 1 seconds / move X to Y over 2 seconds / turn X by 90 degrees over 1 seconds
        teleport the player to X       paint X red       play sound coin (coin, jump, hurt, win, click, boom)
@@ -853,7 +859,7 @@ DO:    show message "text" for 3 seconds          add objective "text" / complet
 
 VALUES: numbers, "text", true / false, variables, + - * /, is / is not / is more than / is less than / is at least / is at most, and, or, not
        the player has "item"    the player is wearing "outfit"    the player is in X    distance from the player to X    X is eliminated
-       objective "text" is done    all objectives are done    the guards are alerted    suspicion    time    random from 1 to 6    the player x
+       objective "text" is done    all objectives are done    health of X    health of the player    the number of "Zombie" (how many objects have a name starting like that)    the guards are alerted    suspicion    time    random from 1 to 6    the player x
 
 Names of objects must match the Outliner. Put "note: ..." at the start of a line for a comment.
 
