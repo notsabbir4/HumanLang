@@ -26,6 +26,7 @@
     hurt: { title: "When the player is hurt", f: [] },
     died: { title: "When the player dies", f: [] },
     destroyed: { title: "When this is destroyed", f: [["obj", "Who", "obj", ""]] },
+    click: { title: "When a button is clicked", f: [["name", "Button", "lit", "Play"]] },
     message: { title: "When a message arrives", f: [["text", "Message", "lit", "go"]] }
   };
   var STMTS = {
@@ -70,6 +71,11 @@
     fxOn: { title: "Start an effect", cat: "Effects", f: [["obj", "Effect", "obj", ""]] },
     fxOff: { title: "Stop an effect", cat: "Effects", f: [["obj", "Effect", "obj", ""]] },
     fxBurst: { title: "Fire an effect once (burst)", cat: "Effects", f: [["obj", "Effect", "obj", ""]] },
+    uiShow: { title: "Show a screen", cat: "Menus", f: [["name", "Screen", "name", "Pause"]] },
+    uiHide: { title: "Hide a screen", cat: "Menus", f: [["name", "Screen", "name", "Pause"]] },
+    uiText: { title: "Change the text of a menu item", cat: "Menus", f: [["name", "Item", "name", "Label"], ["text", "Text", "str", "Hello"]] },
+    restartGame: { title: "Restart the game", cat: "Menus", f: [] },
+    quitGame: { title: "Leave the game", cat: "Menus", f: [] },
     respawn: { title: "Respawn the player", cat: "Player", f: [] },
     send: { title: "Send a message", cat: "Flow", f: [["text", "Message", "name", "go"]] },
     timer: { title: "Start a timer", cat: "Flow", f: [["name", "Timer", "name", "alarm"], ["secs", "Seconds", "num", 10]] }
@@ -186,6 +192,11 @@
       if ((r = s.match(new RegExp("^(?:damage|hurt) (the player|" + O + ") by (.+)$", "i")))) return { k: "damage", f: { obj: OB(r[1]), amount: V(r[2]) } };
       if ((r = s.match(new RegExp("^heal (the player|" + O + ") by (.+)$", "i")))) return { k: "heal", f: { obj: OB(r[1]), amount: V(r[2]) } };
       if ((r = s.match(new RegExp("^set health of (the player|" + O + ") to (.+)$", "i")))) return { k: "setHealth", f: { obj: OB(r[1]), amount: V(r[2]) } };
+      if ((r = s.match(/^show screen (¶\d+¶|\w+)$/i))) return { k: "uiShow", f: { name: plain(r[1], m) } };
+      if ((r = s.match(/^hide screen (¶\d+¶|\w+)$/i))) return { k: "uiHide", f: { name: plain(r[1], m) } };
+      if ((r = s.match(/^set text of (¶\d+¶|\w+) to (.+)$/i))) return { k: "uiText", f: { name: plain(r[1], m), text: V(r[2]) } };
+      if (/^restart the game$/i.test(s)) return { k: "restartGame", f: {} };
+      if (/^(?:quit|leave) the game$/i.test(s)) return { k: "quitGame", f: {} };
       if ((r = s.match(new RegExp("^spawn (?:a copy of )?(" + O + ") at (" + O + ")$", "i")))) return { k: "spawn", f: { obj: OB(r[1]), target: OB(r[2]) } };
       if ((r = s.match(/^show (\w+) on the screen$/i))) return { k: "showVar", f: { name: r[1] } };
       if ((r = s.match(new RegExp("^(start|stop|burst) (?:the )?effect (" + O + ")$", "i")))) return { k: { start: "fxOn", stop: "fxOff", burst: "fxBurst" }[r[1].toLowerCase()], f: { obj: OB(r[2]) } };
@@ -273,6 +284,7 @@
       if (/^all objectives are (?:done|complete|completed)$/i.test(s)) return { k: "objectives", f: {} };
       if (/^the player reaches the exit$/i.test(s)) return { k: "exit", f: {} };
       if ((r = s.match(/^(?:the )?timer (¶\d+¶|\w+) ends$/i))) return { k: "timer", f: { name: plain(r[1], m) } };
+      if ((r = s.match(/^(?:the )?button (¶\d+¶|\w+) is (?:clicked|pressed)$/i))) return { k: "click", f: { name: plain(r[1], m) } };
       if ((r = s.match(/^(?:the )?message (¶\d+¶|\w+) (?:arrives|is sent)$/i))) return { k: "message", f: { text: plain(r[1], m) } };
       return undefined;
     }

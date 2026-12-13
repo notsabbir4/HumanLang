@@ -176,6 +176,11 @@ export class Logic {
         case "spawn": this.spawnCopy(f.obj, f.target); break;
         case "showVar": if (this.shown.indexOf(f.name) < 0) this.shown.push(f.name); break;
         case "fxOn": case "fxOff": case "fxBurst": { const fx = this.S.fxByName(f.obj); if (fx) { if (s.k === "fxBurst") fx.burstNow(); else fx.c.playing = s.k === "fxOn"; } break; }
+        case "uiShow": this.S.ui && this.S.ui.show(f.name); break;
+        case "uiHide": this.S.ui && this.S.ui.hide(f.name); break;
+        case "uiText": this.S.ui && this.S.ui.setText(f.name, v(f.text)); break;
+        case "restartGame": this.S.playCb && this.S.restartPlay && this.S.restartPlay(); break;
+        case "quitGame": this.S.quitPlay && this.S.quitPlay(); break;
         case "respawn": this.php = this.pmax; this.teleport(this.st.start.clone()); break;
         case "send": this.fire("message", h => lc(h.text) === lc(f.text)); break;
         case "timer": this.timers.set(lc(f.name), Number(v(f.secs)) || 0); break;

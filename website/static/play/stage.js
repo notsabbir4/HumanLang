@@ -12,6 +12,7 @@ import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { Sky } from "three/addons/objects/Sky.js";
 import { Sound } from "./audio.js";
 import { Logic } from "./logic.js";
+import { GameUI } from "./ui.js";
 import { Particles } from "./particles.js";
 import { makeMannequin, Rig } from "./anim.js";
 import { makeTerrain, makeScatter, updateTerrainLOD, updateScatterLOD, autoLOD } from "./world.js";
@@ -669,6 +670,15 @@ export class Stage {
     this.host.appendChild(this.hud);
     this.hudEl = k => this.hud.querySelector('[data-h="' + k + '"]');
     this.hudEl("title").textContent = S.title || p.name;
+    if (p.ui && p.ui.screens && p.ui.screens.length) {
+      this.ui = new GameUI(p.ui, this.host, {
+        image: id => (p.assets[id] && p.assets[id].data) || null,
+        get: k => { const L = self.logic; if (L && L.vars.has(k)) return L.vars.get(k); if (k === "health") return L ? Math.round(L.php) : null; if (k === "score") return st.score; if (k === "time") return Math.floor(st.t); return null; },
+        health: () => { const L = self.logic; return L && L.pmax ? [Math.max(0, L.php), L.pmax] : null; },
+        click: name => { const L = self.logic; if (L) L.fire("click", h => String(h.name || "").toLowerCase() === String(name).toLowerCase()); },
+        restart: () => self.restartPlay(), quit: () => self.quitPlay()
+      });
+    }
     this.updateHud();
     if (!player) { this.hudEl("msg").textContent = "Give one object the behaviour \"Player\" to play."; st.state = "nop"; }
     else { st.start = player.g.position.clone(); const b = new THREE.Box3().setFromObject(player.g), sz = new THREE.Vector3(); b.getSize(sz); st.half = sz.multiplyScalar(0.5); st.off = b.getCenter(new THREE.Vector3()).sub(player.g.position); st.pos = player.g.position.clone(); }
@@ -697,10 +707,10 @@ export class Stage {
       if (e.code === "Escape") { if (document.pointerLockElement) document.exitPointerLock(); if (cb.onExit) cb.onExit(); }
     };
     const ku = e => { st.keys[e.code] = false; if (self.logic) self.logic.keyUp(e.code); };
-    const mm = e => { if (st.mode === "top" || st.mode === "side") return; if (document.pointerLockElement === dom || (e.buttons & 1)) { st.yaw -= e.movementX * 0.005; st.pitch = Math.max(-0.2, Math.min(1.35, st.pitch + e.movementY * 0.004)); } };
+    const mm = e => { if (self.ui && self.ui.paused) return; if (st.mode === "top" || st.mode === "side") return; if (document.pointerLockElement === dom || (e.buttons & 1)) { st.yaw -= e.movementX * 0.005; st.pitch = Math.max(-0.2, Math.min(1.35, st.pitch + e.movementY * 0.004)); } };
     const wh = e => { st.dist = Math.max(2.5, Math.min(22, st.dist * (1 + Math.sign(e.deltaY) * 0.1))); e.preventDefault(); };
     const dom = this.renderer.domElement;
-    const md = e => { if (st.mode !== "top" && st.mode !== "side" && dom.requestPointerLock && !document.pointerLockElement) { try { dom.requestPointerLock(); } catch (e) {} } if (self.logic && e && e.button === 0) self.logic.shoot(); };
+    const md = e => { if (self.ui && self.ui.paused) return; if (st.mode !== "top" && st.mode !== "side" && dom.requestPointerLock && !document.pointerLockElement) { try { dom.requestPointerLock(); } catch (e) {} } if (self.logic && e && e.button === 0) self.logic.shoot(); };
     window.addEventListener("keydown", kd); window.addEventListener("keyup", ku); window.addEventListener("mousemove", mm); dom.addEventListener("wheel", wh, { passive: false }); dom.addEventListener("mousedown", md);
     this._playOff = () => { window.removeEventListener("keydown", kd); window.removeEventListener("keyup", ku); window.removeEventListener("mousemove", mm); dom.removeEventListener("wheel", wh); dom.removeEventListener("mousedown", md); if (document.pointerLockElement === dom) document.exitPointerLock(); };
     let last = performance.now();
@@ -725,6 +735,7 @@ export class Stage {
 
   stepPlay(dt) {
     const st = this.play, S = this.project.settings; if (!st) return;
+    if (this.ui) { this.ui.update(); if (this.ui.paused) dt = 0; }
     this.tickFx(dt); st.t += dt; if (this.snd) this.snd.listen(this.camera);
     const D = Math.PI / 180;
     st.movers.forEach(m => {
@@ -793,8 +804,10 @@ export class Stage {
     this.hudEl("msg").textContent = msg; clearTimeout(this._mt); this._mt = setTimeout(() => { if (this.play && this.play.state === "run") this.hudEl("msg").textContent = ""; }, 900);
   }
 
+  restartPlay() { const cb = this.playCb; if (cb) this.startPlay(cb); }
+  quitPlay() { const cb = this.playCb || {}; if (cb.onExit) cb.onExit(); else if (typeof location !== "undefined") location.reload(); }
   stopPlay() {
-    this._tok = (this._tok || 0) + 1;
+    this._tok = (this._tok || 0) + 1; if (this.ui) { this.ui.dispose(); this.ui = null; }
     if (this._playOff) { this._playOff(); this._playOff = null; }
     if (this.logic) { this.logic.dispose(); this.logic = null; }
     if (this.snd) { this.snd.stop(); this.snd = null; }

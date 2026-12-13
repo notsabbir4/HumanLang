@@ -124,7 +124,7 @@
   function newProject(name, kind, template, logicMode) {
     var p = {
       format: "hl-studio", version: VERSION, name: name || "Untitled", kind: kind === "movie" ? "movie" : "game",
-      created: new Date().toISOString(), template: template || "empty", settings: defaultSettings(kind), objects: [], assets: {}, anim: emptyAnim()
+      created: new Date().toISOString(), ui: kind === "movie" ? undefined : { screens: [] }, template: template || "empty", settings: defaultSettings(kind), objects: [], assets: {}, anim: emptyAnim()
     };
     var tpl = TEMPLATES[(kind === "movie" ? "movie:" : "game:") + (template || "empty")];
     if (tpl) tpl(p);
@@ -720,6 +720,7 @@
     var p = clone(data);
     p.kind = p.kind === "movie" ? "movie" : "game";
     if (p.kind === "game") p.logic = Object.assign({ mode: "script", script: "", graph: { nodes: [], wires: [], vars: [] }, ir: null }, p.logic || {});
+    if (p.kind === "game") p.ui = p.ui && p.ui.screens ? p.ui : { screens: [] };
     p.settings = Object.assign(defaultSettings(p.kind), p.settings || {});
     p.objects = (p.objects || []).map(function (o) {
       var base = makeObject(o.type || "cube");

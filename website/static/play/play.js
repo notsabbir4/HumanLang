@@ -4,6 +4,7 @@ import { PRESETS as FXP, PRESET_LIST, TEXTURES, defaults, normalize } from "./pa
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { Stage } from "./stage.js";
+import { openUIDesigner } from "./uidesign.js";
 import { mountFlow } from "./flow.js";
 const HS = () => self.HLScript;
 
@@ -387,6 +388,7 @@ function buildChrome() {
     h("button", { id: "b-undo", class: "tbtn", title: "Undo (Ctrl+Z)", "aria-label": "Undo", html: icon('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>', 19) + "<span>Undo</span>", onclick: undo }),
     h("button", { id: "b-redo", class: "tbtn", title: "Redo (Ctrl+Y)", "aria-label": "Redo", html: icon('<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>', 19) + "<span>Redo</span>", onclick: redo }), tsep(),
     menu("", addItems, { cls: "tmenu", title: "Add shapes, lights, characters, terrain and more", html: icon(ICO.plus, 19) + "<span>Add <i class=\"caret\">▼</i></span>" }),
+    movie ? null : h("button", { class: "tbtn", id: "b-ui", title: "Menus, buttons and the on-screen display", html: icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h10"/>', 19) + "<span>Menus</span>", onclick: () => openUIDesigner({ S, h, commit, pickFile, readDataURL, uid: C.uid }) }),
     movie ? null : h("button", { class: "tbtn", id: "b-logic", title: "Write the rules of your game", html: icon('<path d="M8 6l-6 6 6 6M16 6l6 6-6 6"/>', 19) + "<span>" + (p.logic && p.logic.mode === "flow" ? "Flow" : "Script") + "</span>", onclick: () => { S.lgTab = "logic"; if (document.body.classList.contains("nobottom")) toggleBottom(); else buildBottom(); } }),
     h("span", { class: "kindbadge " + p.kind }, movie ? "Movie" : "Game"),
     h("span", { class: "grow" }),
@@ -912,7 +914,7 @@ Names of objects must match the Outliner. Put "note: ..." at the start of a line
 IN THE GAME: F uses or picks up things, X takes down a nearby character, V takes a disguise from a body, C throws a coin, hold I for instinct.
 Set up characters, items, doors, areas and waypoint markers with the Behaviour tab.`;
 function roadmapDialog() {
-  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons (UMG)", "Both", "Next"], ["Save games, many levels", "Both", "Next"], ["Reusable Flow functions, arrays", "Both", "Next"], ["Vehicles, navigation, AI trees", "App", "Planned"], ["Landscape sculpting and painting, foliage, water", "App", "Planned"], ["Animation graphs, IK, ragdolls", "App", "Planned"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
+  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels", "Both", "Next"], ["Reusable Flow functions, arrays", "Both", "Next"], ["Vehicles, navigation, AI trees", "App", "Planned"], ["Landscape sculpting and painting, foliage, water", "App", "Planned"], ["Animation graphs, IK, ragdolls", "App", "Planned"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
   const t = h("table", { class: "road" }, h("tr", {}, h("th", {}, "Feature"), h("th", {}, "Where"), h("th", {}, "State")), ...rows.map(r => h("tr", {}, h("td", {}, r[0]), h("td", {}, r[1]), h("td", { class: "st-" + r[2].replace(/\s/g, "") }, r[2]))));
   modal("What is in Play, and what is coming", h("div", {}, h("p", { class: "muted" }, "The desktop app is the full version. The web page is a demo with the features that work well in a browser."), t), [["Close", closeModal]]);
 }
@@ -1147,7 +1149,7 @@ async function renderMovie(fmt, cancelled, progress, opt) {
 // ---------------------------------------------------------------- exporting a game as one web page
 const THREE_FILES = ["three.module.min.js", "addons/postprocessing/EffectComposer.js", "addons/postprocessing/RenderPass.js", "addons/postprocessing/UnrealBloomPass.js", "addons/postprocessing/OutputPass.js", "addons/postprocessing/Pass.js", "addons/postprocessing/MaskPass.js", "addons/postprocessing/ShaderPass.js",
   "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js", "addons/postprocessing/GTAOPass.js", "addons/shaders/GTAOShader.js", "addons/shaders/PoissonDenoiseShader.js", "addons/math/SimplexNoise.js", "addons/utils/SkeletonUtils.js", "addons/libs/meshopt_decoder.module.js"];
-const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js"];
+const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js"];
 function resolveRel(from, rel) { const parts = from.split("/").slice(0, -1); rel.split("/").forEach(p => { if (p === "..") parts.pop(); else if (p !== ".") parts.push(p); }); return parts.join("/"); }
 const specOf = f => f === "three.module.min.js" ? "three" : "three/" + f;
 async function buildGameHTML() {

@@ -232,6 +232,25 @@ class Browser(unittest.TestCase):
         self.assertTrue(out.startswith("0 "), out)
         for k in ("fxOn", "fxBurst", "fxOff"): self.assertIn(k, out)
 
+    def test_menus_title_pause_and_buttons(self):
+        pg = self.open("game", "coins")
+        pg.click("#b-ui"); pg.wait_for_selector(".ud")
+        pg.select_option(".ud-left select", "title"); pg.select_option(".ud-left select", "pause")
+        self.assertEqual(pg.evaluate("__studio.project.ui.screens.map(s=>s.name).join()"), "Title,Pause")
+        pg.click(".ud-top .btn.primary")
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(1500)
+        self.assertTrue(pg.evaluate("__studio.stage.ui.paused"))
+        pg.click("[data-screen=Title] [data-type=button]"); pg.wait_for_timeout(300)
+        self.assertFalse(pg.evaluate("__studio.stage.ui.paused"))
+        pg.keyboard.press("KeyP"); pg.wait_for_timeout(200)
+        self.assertTrue(pg.evaluate("__studio.stage.ui.paused"))
+        pg.close()
+
+    def test_script_has_menu_actions(self):
+        out = node(r"""const S=require(%s);const r=S.compileScript('when the button Play is clicked\n    show screen Pause\n    hide screen Title\n    set text of Label to "Hi"\n    restart the game\n    quit the game',['Box']);console.log(r.errors.length+" "+JSON.stringify(r.ir))""" % json.dumps(os.path.join(ROOT, "website", "static", "play", "script.js")))
+        self.assertTrue(out.startswith("0 "), out)
+        for k in ("click", "uiShow", "uiHide", "uiText", "restartGame", "quitGame"): self.assertIn(k, out)
+
     def test_panels_resize_and_objects_drag(self):
         pg = self.open("game", "empty")
         w0 = pg.evaluate("document.getElementById('side').getBoundingClientRect().width")

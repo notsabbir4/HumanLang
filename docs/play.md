@@ -23,6 +23,9 @@ Add > Effects gives ten ready effects (fire, smoke, sparks, explosion, debris, s
 
 Honest limits: simulated on the CPU (up to 20,000 particles, plenty for most scenes, not the millions of Niagara on a GPU). Objects are hit as boxes, balls, terrain and models' bounding boxes, not triangle by triangle. Not yet: ribbons and trails, soft fade where particles meet surfaces, flipbook animation and your own pictures. The live path tracer does not draw particles.
 
+## Menus and buttons
+Games have a **Menus** button in the toolbar. A project holds any number of *screens*; each screen holds text, buttons, boxes, pictures and bars placed by an anchor (a corner, an edge or the centre) plus an offset, so they stay put on any window shape. A screen is shown at the start with the game waiting (title screen), always (health and score), or hidden until a button, a key or a script opens it. Buttons can close their screen, open another, restart or leave the game with no code, and fire *the button X is clicked* for scripts. Honest limits: no scrolling lists, sliders, tick boxes or text entry yet, no animations between screens, no gamepad navigation; text is drawn by the browser, so it uses system fonts.
+
 ## Common to both
 - Shapes (cube, sphere, plane, cylinder, cone, torus), lights (sun, point, spot), cameras, and imported models (`.glb`, `.obj`).
 - Move / Rotate / Scale gizmos (G, R, S), snapping, undo and redo, duplicate (Shift+D), delete (X), frame (F), front / right / top views.
