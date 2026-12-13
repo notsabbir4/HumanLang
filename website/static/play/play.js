@@ -361,7 +361,9 @@ function buildChrome() {
   const addItems = [{ head: "Shapes" }, ...["cube", "sphere", "plane", "cylinder", "cone", "torus"].map(t => ({ label: t[0].toUpperCase() + t.slice(1), run: () => addObject(t) })), "-", { head: "Lights and cameras" },
     { label: "Sun light", run: () => addObject("light", { name: "Sun", light: { kind: "sun", color: "#fff4e0", intensity: 3, distance: 0, angle: 45 }, position: [8, 14, 6] }) },
     { label: "Point light", run: () => addObject("light") }, { label: "Spot light", run: () => addObject("light", { name: "Spot", light: { kind: "spot", color: "#ffffff", intensity: 120, distance: 0, angle: 35 }, position: [0, 8, 0] }) },
-    { label: "Camera", run: () => addObject("camera") }, "-", { head: "Worlds and characters" },
+    { label: "Camera", run: () => addObject("camera") }, "-", { head: "Effects" },
+    ...[["fire", "Fire"], ["smoke", "Smoke"], ["sparks", "Sparks"], ["snow", "Snow"], ["rain", "Rain"], ["magic", "Magic dust"]].map(([k, n]) => ({ label: n + " (particles)", run: () => { const o = addObject("particles", { name: n, particles: Object.assign({ preset: k, max: 1500, playing: true }, C.PARTICLE_PRESETS[k]) }); S.tab = "fx"; refreshInspector(); } })),
+    "-", { head: "Worlds and characters" },
     { label: "Terrain (hills, any size)", run: () => { const o = addObject("terrain", { position: [0, 0, 0] }); S.tab = "terrain"; refreshInspector(); } },
     { label: "Forest, rocks, grass (scatter)", run: () => { const o = addObject("scatter", { position: [0, 0, 0] }); S.tab = "scatter"; refreshInspector(); } },
     { label: "Character (rigged, with animations)", run: () => { const o = addObject("model", { name: "Character", asset: "builtin:mannequin", position: [S.orbit.target.x, 0, S.orbit.target.z] }); o.anim.clip = "Idle"; S.stage.sync(); changed("anim"); } },
@@ -432,7 +434,7 @@ const ICON = { cube: "■", sphere: "●", plane: "▬", cylinder: "▮", cone: 
 function refreshLists() {
   setTimeout(refreshLogicNames, 0);
   const ol = $("#outliner"); if (!ol) return; ol.innerHTML = "";
-  const flt = S.filter || "", TYPE = { cube: "Cube", sphere: "Sphere", plane: "Plane", cylinder: "Cylinder", cone: "Cone", torus: "Torus", light: "Light", camera: "Camera", model: "Model", terrain: "Terrain", scatter: "Scatter" };
+  const flt = S.filter || "", TYPE = { particles: "Particles", cube: "Cube", sphere: "Sphere", plane: "Plane", cylinder: "Cylinder", cone: "Cone", torus: "Torus", light: "Light", camera: "Camera", model: "Model", terrain: "Terrain", scatter: "Scatter" };
   S.project.objects.forEach(o => {
     if (flt && o.name.toLowerCase().indexOf(flt) < 0 && (TYPE[o.type] || "").toLowerCase().indexOf(flt) < 0) return;
     const row = h("div", { class: "orow" + (o.id === S.sel ? " on" : ""), role: "option", "aria-selected": String(o.id === S.sel), tabindex: 0, onclick: () => select(o.id), onkeydown: e => { if (e.key === "Enter") select(o.id); }, ondblclick: () => rename(o) },
@@ -452,10 +454,11 @@ function rename(o) {
 function tabsFor() {
   const o = obj(), movie = S.project.kind === "movie", t = [["object", "Object"]];
   if (o && o.material) t.push(["material", "Material"]);
-  if (!movie && o && o.type !== "light" && o.type !== "camera") t.push(["game", "Behaviour"]);
+  if (!movie && o && o.type !== "light" && o.type !== "camera" && o.type !== "particles") t.push(["game", "Behaviour"]);
   if (o && o.type === "model") t.push(["rig", "Rig"]);
   if (o && o.type === "terrain") t.push(["terrain", "Terrain"]);
   if (o && o.type === "scatter") t.push(["scatter", "Scatter"]);
+  if (o && o.type === "particles") t.push(["fx", "Particles"]);
   if (movie && o) t.push(["keys", "Keys"]);
   t.push(["world", "World"], ["project", movie ? "Movie" : "Game"]);
   return t;
@@ -465,7 +468,7 @@ function refreshInspector() {
   const list = tabsFor(); if (!list.some(x => x[0] === S.tab)) S.tab = list[0][0];
   tabs.innerHTML = ""; list.forEach(([k, l]) => tabs.append(h("button", { role: "tab", class: k === S.tab ? "on" : "", "aria-selected": String(k === S.tab), onclick: () => { S.tab = k; refreshInspector(); } }, l)));
   ins.innerHTML = ""; S.updaters = [];
-  ({ object: panelObject, material: panelMaterial, game: panelBehaviour, keys: panelKeys, world: panelWorld, project: panelProject, rig: panelRig, terrain: panelTerrain, scatter: panelScatter }[S.tab])(ins);
+  ({ object: panelObject, material: panelMaterial, game: panelBehaviour, keys: panelKeys, world: panelWorld, project: panelProject, rig: panelRig, terrain: panelTerrain, scatter: panelScatter, fx: panelFx }[S.tab])(ins);
 }
 function refreshValues() { S.updaters.forEach(f => f()); }
 function refreshAll() { refreshLists(); refreshInspector(); refreshTimeline(); updPlayBtn(); S.stage && S.stage.invalidate(); }
@@ -648,6 +651,19 @@ function panelTerrain(ins) {
     rangeField("Detail", () => t.octaves, v => { t.octaves = v; ch(); }, 1, 8, 1), numField("Seed (a different land)", () => t.seed, v => { t.seed = Math.round(v); ch(); }, { step: 1 }),
     rangeField("Flat area in the middle", () => t.flat, v => { t.flat = v; ch(); }, 0, 80, 1),
     h("p", { class: "muted" }, "Big lands are cut into pieces that become simpler with distance, so even 4 km stays smooth. Colours follow height and slope; the Material tab tints them. Heavy lands need a strong graphics card.")));
+}
+function panelFx(ins) {
+  const o = obj(); if (!o || o.type !== "particles") return; const t = o.particles, ch = () => { S.stage.sync(); commit("fx"); };
+  ins.append(sect("Effect", selField("Kind", [["fire", "Fire"], ["smoke", "Smoke"], ["sparks", "Sparks"], ["snow", "Snow"], ["rain", "Rain"], ["magic", "Magic dust"]], () => t.preset, v => { o.particles = Object.assign({ preset: v, max: t.max, playing: true }, C.PARTICLE_PRESETS[v]); S.stage.sync(); commit("fx"); refreshInspector(); }),
+    checkField("Running", () => t.playing !== false, v => { t.playing = v; ch(); }),
+    numField("How many per second", () => t.rate, v => { t.rate = clamp(v, 0, 3000); ch(); }, { step: 5, min: 0, max: 3000 }),
+    rangeField("Life (seconds)", () => t.life, v => { t.life = v; ch(); }, 0.2, 12, 0.1), rangeField("Size", () => t.size, v => { t.size = v; ch(); }, 0.02, 4, 0.02),
+    rangeField("Speed", () => t.speed, v => { t.speed = v; ch(); }, 0, 12, 0.1), rangeField("Spread", () => t.spread, v => { t.spread = v; ch(); }, 0, 2, 0.05),
+    rangeField("Gravity (negative floats up)", () => t.gravity, v => { t.gravity = v; ch(); }, -8, 25, 0.1),
+    rangeField("Area (radius)", () => t.radius, v => { t.radius = v; ch(); }, 0, 40, 0.1),
+    colorField("Colour at birth", () => t.color, v => { t.color = v; ch(); }), colorField("Colour at the end", () => t.color2, v => { t.color2 = v; ch(); }),
+    checkField("Glow (bright, adds light)", () => !!t.additive, v => { t.additive = v; ch(); }),
+    h("p", { class: "muted" }, "Rain and snow fall from a box above the object; move the object to move the weather. In a movie the effect follows the timeline.")));
 }
 function panelScatter(ins) {
   const o = obj(); if (!o || o.type !== "scatter") return; const t = o.scatter, ch = () => { S.stage.sync(); commit("scatter"); };
@@ -869,7 +885,7 @@ Names of objects must match the Outliner. Put "note: ..." at the start of a line
 IN THE GAME: F uses or picks up things, X takes down a nearby character, V takes a disguise from a body, C throws a coin, hold I for instinct.
 Set up characters, items, doors, areas and waypoint markers with the Behaviour tab.`;
 function roadmapDialog() {
-  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles, effects", "Both", "Next"], ["Menus and buttons (UMG)", "Both", "Next"], ["Save games, many levels", "Both", "Next"], ["Reusable Flow functions, arrays", "Both", "Next"], ["Vehicles, navigation, AI trees", "App", "Planned"], ["Landscape sculpting and painting, foliage, water", "App", "Planned"], ["Animation graphs, IK, ragdolls", "App", "Planned"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
+  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons (UMG)", "Both", "Next"], ["Save games, many levels", "Both", "Next"], ["Reusable Flow functions, arrays", "Both", "Next"], ["Vehicles, navigation, AI trees", "App", "Planned"], ["Landscape sculpting and painting, foliage, water", "App", "Planned"], ["Animation graphs, IK, ragdolls", "App", "Planned"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
   const t = h("table", { class: "road" }, h("tr", {}, h("th", {}, "Feature"), h("th", {}, "Where"), h("th", {}, "State")), ...rows.map(r => h("tr", {}, h("td", {}, r[0]), h("td", {}, r[1]), h("td", { class: "st-" + r[2].replace(/\s/g, "") }, r[2]))));
   modal("What is in Play, and what is coming", h("div", {}, h("p", { class: "muted" }, "The desktop app is the full version. The web page is a demo with the features that work well in a browser."), t), [["Close", closeModal]]);
 }
@@ -1104,7 +1120,7 @@ async function renderMovie(fmt, cancelled, progress, opt) {
 // ---------------------------------------------------------------- exporting a game as one web page
 const THREE_FILES = ["three.module.min.js", "addons/postprocessing/EffectComposer.js", "addons/postprocessing/RenderPass.js", "addons/postprocessing/UnrealBloomPass.js", "addons/postprocessing/OutputPass.js", "addons/postprocessing/Pass.js", "addons/postprocessing/MaskPass.js", "addons/postprocessing/ShaderPass.js",
   "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js", "addons/postprocessing/GTAOPass.js", "addons/shaders/GTAOShader.js", "addons/shaders/PoissonDenoiseShader.js", "addons/math/SimplexNoise.js", "addons/utils/SkeletonUtils.js", "addons/libs/meshopt_decoder.module.js"];
-const PLAY_FILES = ["stage.js","logic.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js"];
+const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js"];
 function resolveRel(from, rel) { const parts = from.split("/").slice(0, -1); rel.split("/").forEach(p => { if (p === "..") parts.pop(); else if (p !== ".") parts.push(p); }); return parts.join("/"); }
 const specOf = f => f === "three.module.min.js" ? "three" : "three/" + f;
 async function buildGameHTML() {

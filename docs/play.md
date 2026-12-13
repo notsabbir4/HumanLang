@@ -18,6 +18,9 @@ The New project screen offers a **Blank project** first (an empty world: add eve
 
 **App and web:** the desktop app is the full version of Play. The website is a demo: it gets the features that are realistic in a browser, and bigger features may be app-only. Help > "What is in the app and what is coming" lists them.
 
+## Particles
+Add > Effects gives fire, smoke, sparks, snow, rain and magic dust. Rain and snow fall from a box above the object. Honest limit: these are simple soft-point particles simulated on the CPU (up to 20,000), not Niagara: no collisions, meshes or GPU simulation yet.
+
 ## Common to both
 - Shapes (cube, sphere, plane, cylinder, cone, torus), lights (sun, point, spot), cameras, and imported models (`.glb`, `.obj`).
 - Move / Rotate / Scale gizmos (G, R, S), snapping, undo and redo, duplicate (Shift+D), delete (X), frame (F), front / right / top views.

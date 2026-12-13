@@ -212,6 +212,14 @@ class Browser(unittest.TestCase):
         self.assertTrue(pg.is_visible(".kind.game") and pg.is_visible(".kind.movie"))
         pg.close()
 
+    def test_particles_add_and_move(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addObject('particles')")
+        pg.wait_for_timeout(1500)
+        r = pg.evaluate("""()=>{const o=__studio.project.objects[0],g=__studio.stage.nodes.get(o.id),f=g.userData.fx;let n=0;for(let i=0;i<f.max;i++)if(f.age[i]>=0)n++;return {type:o.type,n:n,tab:!!o.particles}}""")
+        self.assertEqual(r["type"], "particles"); self.assertTrue(r["tab"]); self.assertGreater(r["n"], 3)
+        pg.close()
+
     def test_panels_resize_and_objects_drag(self):
         pg = self.open("game", "empty")
         w0 = pg.evaluate("document.getElementById('side').getBoundingClientRect().width")

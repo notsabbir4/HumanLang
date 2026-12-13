@@ -12,6 +12,7 @@ import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { Sky } from "three/addons/objects/Sky.js";
 import { Sound } from "./audio.js";
 import { Logic } from "./logic.js";
+import { Particles } from "./particles.js";
 import { makeMannequin, Rig } from "./anim.js";
 import { makeTerrain, makeScatter, updateTerrainLOD, updateScatterLOD, autoLOD } from "./world.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
@@ -158,6 +159,10 @@ export class Stage {
       body.userData.helper = true; g.add(body); g.userData.gizmo = body;
       g.add(helper);
       helper.matrixAutoUpdate = true;
+    } else if (o.type === "particles") {
+      const pick = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25, 0), new THREE.MeshBasicMaterial({ color: 0xffb02e, wireframe: true }));
+      pick.userData.helper = true; pick.castShadow = false; g.add(pick); g.userData.gizmo = pick;
+      const ps = new Particles(); g.add(ps.group); g.userData.fx = ps;
     } else if (o.type === "terrain" || o.type === "scatter") {
       const holder = new THREE.Group(); g.add(holder); g.userData.holder = holder;
     } else if (o.type === "model") {
@@ -195,6 +200,10 @@ export class Stage {
     if (o.type === "camera") {
       g.userData.cam.fov = o.camera.fov; g.userData.cam.updateProjectionMatrix(); g.userData.camHelper.update();
       g.scale.set(1, 1, 1);
+      return;
+    }
+    if (o.type === "particles") {
+      const k = JSON.stringify(o.particles || {}); if (g.userData.fkey !== k) { g.userData.fkey = k; g.userData.fx.configure(o.particles); if (this.project.kind === "movie") g.userData.fx.seek(this.curT || 0); }
       return;
     }
     if (o.type === "terrain") {
@@ -339,15 +348,23 @@ export class Stage {
     }
     this.dirty = true;
   }
+  /** advance particle effects (editor and play); movies use seek instead */
+  tickFx(dt) {
+    if (this.project.kind === "movie") return false; let any = false;
+    this.nodes.forEach(g => { const f = g.userData.fx; if (f && g.visible) { f.step(dt); any = true; } });
+    if (any) this.dirty = true; return any;
+  }
+  fxSeek(t) { this.nodes.forEach(g => { const f = g.userData.fx; if (f && g.visible && f.cfg) f.seek(t); }); }
   tickAnim(dt) {
     if (this.project.kind === "movie" || this.playing) return false;
-    let any = false;
+    let any = this.tickFx(dt);
     this.project.objects.forEach(o => { const g = this.nodes.get(o.id), r = g && g.userData.rig; if (r && r.cur && g.visible && this.previewAnim !== false) { r.update(dt); any = true; } });
     if (any) this.dirty = true; return any;
   }
 
   // ---- animation (movies) -------------------------------------------------------------------------------------
   applyPose(t) {
+    this.curT = t; this.fxSeek && this.fxSeek(t);
     this.curT = t;
     this.project.objects.forEach(o => {
       const g = this.nodes.get(o.id); if (!g) return;
@@ -685,7 +702,7 @@ export class Stage {
 
   stepPlay(dt) {
     const st = this.play, S = this.project.settings; if (!st) return;
-    st.t += dt; if (this.snd) this.snd.listen(this.camera);
+    this.tickFx(dt); st.t += dt; if (this.snd) this.snd.listen(this.camera);
     const D = Math.PI / 180;
     st.movers.forEach(m => {
       if (m.spin) { const ax = m.axis || "y"; m.g.rotation[ax] += m.spin * D * dt; }
