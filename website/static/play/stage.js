@@ -350,7 +350,7 @@ export class Stage {
     this.dirty = true;
   }
   fxCtx() {
-    return { scene: this.scene, dirty: () => { this.dirty = true; }, colliders: self => this.fxColliders(self), mesh: name => { const o = this.project.objects.find(x => x.name === name && x.type !== "particles"); return o ? this.nodes.get(o.id) : null; } };
+    return { scene: this.scene, dirty: () => { this.dirty = true; }, colliders: self => this.fxColliders(self), texture: id => this.project.assets[id] ? this.loadTexture(id) : Promise.resolve(null), mesh: name => { const o = this.project.objects.find(x => x.name === name && x.type !== "particles"); return o ? this.nodes.get(o.id) : null; } };
   }
   /** things particles can bounce off: terrain, shapes (boxes/spheres) and models (their bounding box) */
   fxColliders(self) {
@@ -370,7 +370,22 @@ export class Stage {
     }
     return out;
   }
-  fxPrepare() { this.nodes.forEach(g => { const f = g.userData.fx; if (f && g.visible) f.prepare(this.camera); }); }
+  fxPrepare() {
+    let soft = false; this.nodes.forEach(g => { const f = g.userData.fx; if (f && g.visible && f.c.soft > 0) soft = true; });
+    const depth = soft ? this.fxDepthPass() : null;
+    this.nodes.forEach(g => { const f = g.userData.fx; if (f && g.visible) f.prepare(this.camera, depth); });
+  }
+  /** a depth picture of the scene (without effects), so particles can fade out where they touch surfaces */
+  fxDepthPass() {
+    const r = this.renderer, sz = r.getDrawingBufferSize(new THREE.Vector2()), w = Math.max(2, sz.x >> 1), h = Math.max(2, sz.y >> 1);
+    if (!this._dRT || this._dRT.width !== w || this._dRT.height !== h) { if (this._dRT) this._dRT.dispose(); this._dRT = new THREE.WebGLRenderTarget(w, h, { depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); }
+    if (!this._dMat) this._dMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    const hid = []; this.scene.traverse(o => { if ((o.userData.helper || o.userData.fxRoot || o.isLight || o === this.sky) && o.visible) { hid.push(o); o.visible = false; } });
+    const oc = new THREE.Color(); r.getClearColor(oc); const oa = r.getClearAlpha(), ob = this.scene.background, bg = this.scene.background; this.scene.background = null; const ofog = this.scene.fog; this.scene.fog = null;
+    r.setClearColor(0xffffff, 1); this.scene.overrideMaterial = this._dMat; const rt = r.getRenderTarget(); r.setRenderTarget(this._dRT); r.clear(); r.render(this.scene, this.camera); r.setRenderTarget(rt);
+    this.scene.overrideMaterial = null; r.setClearColor(oc, oa); this.scene.background = ob; this.scene.fog = ofog; hid.forEach(o => { o.visible = true; });
+    return { tex: this._dRT.texture, w: sz.x, h: sz.y };
+  }
   fxByName(name) { const o = this.project.objects.find(x => x.type === "particles" && x.name === name); const g = o && this.nodes.get(o.id); return g && g.userData.fx; }
   /** advance particle effects (editor and play); movies use seek instead */
   tickFx(dt) {
@@ -676,6 +691,10 @@ export class Stage {
         get: k => { const L = self.logic; if (L && L.vars.has(k)) return L.vars.get(k); if (k === "health") return L ? Math.round(L.php) : null; if (k === "score") return st.score; if (k === "time") return Math.floor(st.t); return null; },
         health: () => { const L = self.logic; return L && L.pmax ? [Math.max(0, L.php), L.pmax] : null; },
         click: name => { const L = self.logic; if (L) L.fire("click", h => String(h.name || "").toLowerCase() === String(name).toLowerCase()); },
+        asset: id => p.assets[id] || null,
+        set: (k, v) => { const L = self.logic; if (L) { L.vars.set(k, v); return true; } return false; },
+        sound: n => { try { if (self.snd) self.snd.play(String(n).indexOf(":") >= 0 ? n : "builtin:" + n, { volume: 1, pos: null }); } catch (e) { } },
+        change: name => { const L = self.logic; if (L) L.fire("change", h => String(h.name || "").toLowerCase() === String(name).toLowerCase()); },
         restart: () => self.restartPlay(), quit: () => self.quitPlay()
       });
     }

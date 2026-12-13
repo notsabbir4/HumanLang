@@ -251,6 +251,38 @@ class Browser(unittest.TestCase):
         self.assertTrue(out.startswith("0 "), out)
         for k in ("click", "uiShow", "uiHide", "uiText", "restartGame", "quitGame"): self.assertIn(k, out)
 
+    def test_particles_trails_gpu_soft_and_sheets(self):
+        pg = self.open("game", "blank")
+        errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.evaluate("__studioApi.addObject('plane',{scale:[40,1,40]})")
+        pg.evaluate("(()=>{const o=__studioApi.addEffect('sparks');Object.assign(o.particles,{trail:12,soft:1,sheetX:2,sheetY:2,sheetMode:'loop'});__studio.stage.sync()})()")
+        pg.wait_for_timeout(2500)
+        r = pg.evaluate("(()=>{const o=__studio.project.objects.find(o=>o.type==='particles'),f=__studio.stage.nodes.get(o.id).userData.fx;return {t:f.trailObj.geometry.drawRange.count,a:f.alive,s:f.mat.uniforms.uSheet.value.x}})()")
+        self.assertGreater(r["t"], 0); self.assertEqual(r["s"], 2)
+        pg.evaluate("(()=>{const o=__studio.project.objects.find(o=>o.type==='particles');Object.assign(o.particles,{gpu:true,gpuCount:150000,trail:0});__studio.stage.sync()})()")
+        pg.wait_for_timeout(1500)
+        self.assertEqual(pg.evaluate("(()=>{const o=__studio.project.objects.find(o=>o.type==='particles');return __studio.stage.nodes.get(o.id).userData.fx.alive})()"), 150000)
+        self.assertEqual(errs, [])
+        pg.close()
+
+    def test_menu_widgets_sliders_toggles_lists_and_keys(self):
+        pg = self.open("game", "coins")
+        pg.evaluate("""(()=>{const P=__studio.project;P.ui={screens:[{id:'s1',name:'Options',mode:'title',pause:true,key:'',anim:'fade',ms:50,widgets:[
+          {id:'a',type:'slider',name:'Vol',ax:.5,ay:.5,x:0,y:-100,w:360,h:40,text:'Volume',bind:'volume',min:0,max:100,step:1,value:50,fill:'#2f7bff',size:22,color:'#fff',font:'system',align:'center',opacity:1},
+          {id:'b',type:'toggle',name:'Mus',ax:.5,ay:.5,x:0,y:-30,w:280,h:44,text:'Music',bind:'music',value:true,fill:'#2f7bff',size:24,color:'#fff',font:'system',align:'left',opacity:1},
+          {id:'c',type:'list',name:'Pick',ax:.5,ay:.5,x:0,y:60,w:300,h:120,items:'One\\nTwo\\nThree',bind:'choice',bg:'#10151c',radius:8,size:22,fill:'#2f7bff',color:'#fff',font:'system',align:'left',opacity:1},
+          {id:'d',type:'button',name:'Go',ax:.5,ay:.5,x:0,y:200,w:200,h:50,text:'Go',action:'close',bg:'#2f7bff',color:'#fff',size:24,radius:8,font:'system',align:'center',opacity:1,sound:'none'}]}]}})()""")
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(1500)
+        ui = "__studio.stage.ui"
+        self.assertTrue(pg.evaluate(ui + ".paused"))
+        pg.evaluate("(()=>{const r=document.querySelector('[data-type=slider] input');r.value=77;r.dispatchEvent(new Event('input'))})()")
+        self.assertEqual(pg.evaluate(ui + ".get('volume')"), 77)
+        pg.click("[data-type=toggle]"); self.assertEqual(pg.evaluate(ui + ".get('music')"), False)
+        pg.click(".ui-item:nth-child(2)"); self.assertEqual(pg.evaluate(ui + ".get('choice')"), "Two")
+        pg.keyboard.press("ArrowDown"); pg.keyboard.press("ArrowDown"); pg.keyboard.press("ArrowDown"); pg.keyboard.press("Enter"); pg.wait_for_timeout(400)
+        self.assertFalse(pg.evaluate(ui + ".paused"))
+        pg.close()
+
     def test_panels_resize_and_objects_drag(self):
         pg = self.open("game", "empty")
         w0 = pg.evaluate("document.getElementById('side').getBoundingClientRect().width")

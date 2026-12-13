@@ -14,7 +14,8 @@ export const DEFAULT = {
   collide: "none", groundY: 0, bounce: 0.4, friction: 0.2, hitLife: 0,
   sub: "none", subOn: "collide", subCount: 3, subSpeed: 2, subSize: 0.05, subLife: 0.5, subColor: "#ffffff",
   render: "sprite", tex: "soft", blend: "add", meshShape: "cube", lit: true, sort: true,
-  light: 0, lightColor: "#ffb060", flicker: 0.4
+  light: 0, lightColor: "#ffb060", flicker: 0.4,
+  trail: 0, trailWidth: 0.6, soft: 0, image: "", sheetX: 1, sheetY: 1, sheetMode: "life", sheetFps: 12, gpu: false, gpuCount: 200000
 };
 
 const J = (o) => Object.assign({}, DEFAULT, o);
@@ -62,15 +63,48 @@ function meshGeom(k) {
   }
 }
 
-const VS = `attribute vec3 iPos; attribute float iSize; attribute float iRot; attribute vec4 iCol; attribute vec3 iVel; uniform float uStretch; varying vec2 vUv; varying vec4 vCol;
-void main(){ vUv=uv; vCol=iCol; vec4 mv=viewMatrix*vec4(iPos,1.0); vec2 c=position.xy;
+const FS = `#include <packing>
+uniform sampler2D map; uniform float uAdd; uniform sampler2D uDepth; uniform vec2 uRes; uniform vec3 uCam; uniform vec2 uSheet; varying vec2 vUv; varying vec4 vCol; varying float vZ; varying float vFr;
+void main(){ vec2 uv=vUv; if(uSheet.x*uSheet.y>1.0){ float n=uSheet.x*uSheet.y; float fr=floor(mod(vFr,n)); float cx=mod(fr,uSheet.x); float cy=floor(fr/uSheet.x); uv=(vec2(cx,uSheet.y-1.0-cy)+vUv)/uSheet; }
+ vec4 t=texture2D(map,uv); float a=t.a*vCol.a;
+ if(uCam.z>0.0){ float d=unpackRGBAToDepth(texture2D(uDepth,gl_FragCoord.xy/uRes)); float sz=-perspectiveDepthToViewZ(d,uCam.x,uCam.y); a*=clamp((sz+vZ)/uCam.z,0.0,1.0); }
+ if(a<0.004) discard; vec3 col=vCol.rgb*t.rgb; gl_FragColor=vec4(uAdd>0.5? col*a : col, a); }`;
+const VS = `attribute vec3 iPos; attribute float iSize; attribute float iRot; attribute vec4 iCol; attribute vec3 iVel; attribute float iFr; uniform float uStretch; varying vec2 vUv; varying vec4 vCol; varying float vZ; varying float vFr;
+void main(){ vUv=uv; vCol=iCol; vFr=iFr; vec4 mv=viewMatrix*vec4(iPos,1.0); vec2 c=position.xy;
  if(uStretch>0.0){ vec2 d=(viewMatrix*vec4(iVel,0.0)).xy; float L=length(d); vec2 ax=L>1e-4? d/L : vec2(0.0,1.0); vec2 pe=vec2(-ax.y,ax.x); float len=iSize*(1.0+uStretch*length(iVel)*0.18); mv.xy+=pe*c.x*iSize+ax*c.y*len; }
  else { float cs=cos(iRot), sn=sin(iRot); mv.xy+=vec2(c.x*cs-c.y*sn,c.x*sn+c.y*cs)*iSize; }
- gl_Position=projectionMatrix*mv; }`;
-const FS = `uniform sampler2D map; uniform float uAdd; varying vec2 vUv; varying vec4 vCol;
-void main(){ vec4 t=texture2D(map,vUv); float a=t.a*vCol.a; if(a<0.004) discard; vec3 col=vCol.rgb*t.rgb; gl_FragColor=vec4(uAdd>0.5? col*a : col, uAdd>0.5? a : a); }`;
+ vZ=mv.z; gl_Position=projectionMatrix*mv; }`;
+// GPU particles: every particle is worked out from its number and the time, so a million cost the CPU nothing
+const GVS = `attribute float iDummy; uniform mat4 uM; uniform float uT, uLife, uLifeVar, uSpeed, uSpeedVar, uSize, uSizeEnd, uSizeVar, uDrag, uStretch, uSpin, uTurb, uTurbScale, uGroundOn, uGroundY, uBounce, uHitKill, uBoxX, uBoxY, uBoxZ, uRadius, uAngle, uEdge, uPreset; uniform vec3 uGrav, uWind; uniform int uShape; uniform vec3 uC0, uC1, uC2; uniform vec3 uA; uniform float uSheetN, uFps, uSheetLife; uniform float uCount;
+varying vec2 vUv; varying vec4 vCol; varying float vZ; varying float vFr;
+float h1(float n){ return fract(sin(n*12.9898)*43758.5453); }
+void main(){ float id=float(gl_InstanceID); float r1=h1(id+1.0), r2=h1(id*1.7+2.0), r3=h1(id*2.3+3.0), r4=h1(id*3.1+4.0), r5=h1(id*4.7+5.0), r6=h1(id*5.3+6.0), r7=h1(id*6.1+7.0);
+ float life=max(0.05,uLife*(1.0+(r1*2.0-1.0)*uLifeVar)); float cyc=floor((uT+r2*life)/life); float age=mod(uT+r2*life,life); float f=age/life;
+ // each particle gets a new random start every cycle
+ float rs=h1(id+cyc*0.37); float q1=h1(rs*91.0+1.0), q2=h1(rs*57.0+2.0), q3=h1(rs*33.0+3.0), q4=h1(rs*17.0+4.0), q5=h1(rs*13.0+5.0);
+ float ang=6.2831853*q1; vec3 p0=vec3(0.0), d=vec3(0.0,1.0,0.0);
+ if(uShape==1){ float u=q2*2.0-1.0, s=sqrt(1.0-u*u); d=vec3(s*cos(ang),u,s*sin(ang)); float k=uEdge>0.5?1.0:pow(q3,0.3333); p0=d*uRadius*k; }
+ else if(uShape==2){ p0=vec3((q2-0.5)*uBoxX,(q3-0.5)*uBoxY,(q4-0.5)*uBoxZ); }
+ else if(uShape==3){ float k=sqrt(q2)*uRadius, t=uAngle*q3; p0=vec3(cos(ang)*k,0.0,sin(ang)*k); d=vec3(sin(t)*cos(ang),cos(t),sin(t)*sin(ang)); }
+ else if(uShape==4){ float k=(uEdge>0.5?1.0:sqrt(q2))*uRadius; p0=vec3(cos(ang)*k,0.0,sin(ang)*k); }
+ else if(uShape==5){ p0=vec3(cos(ang)*uRadius,0.0,sin(ang)*uRadius); d=normalize(vec3(cos(ang)*0.6,0.5,sin(ang)*0.6)); }
+ else if(uShape==0){ float u=q2*2.0-1.0, s=sqrt(1.0-u*u); d=vec3(s*cos(ang),u,s*sin(ang)); }
+ float sp=uSpeed*(1.0+(q4*2.0-1.0)*uSpeedVar); vec3 wp0=(uM*vec4(p0,1.0)).xyz; vec3 v0=normalize(mat3(uM)*d)*sp;
+ float dr=max(uDrag,0.0001); float kd=(1.0-exp(-dr*age))/dr; vec3 pos=wp0+v0*kd; float gk=(age-kd)/dr; pos+=uGrav*gk+uWind*gk;
+ if(uTurb>0.0){ float s=uTurbScale, ph=r3*50.0; pos+=uTurb*0.25*vec3(sin(pos.y*s+age*0.9+ph)+cos(pos.z*s*1.3-age),sin(pos.z*s+age*0.7+ph)*0.6,sin(pos.x*s+age*0.8+ph)+cos(pos.y*s*1.1-age)); }
+ float alive=1.0; if(uGroundOn>0.5 && pos.y<uGroundY){ if(uHitKill>0.5){ alive=0.0; } else pos.y=uGroundY+(uGroundY-pos.y)*uBounce; }
+ float sz=uSize*(1.0+(q5*2.0-1.0)*uSizeVar); sz=mix(sz,sz*uSizeEnd/max(uSize,0.0001),f);
+ vec3 col; float al; if(f<0.5){ float u=f*2.0; col=mix(uC0,uC1,u); al=mix(uA.x,uA.y,u); } else { float u=f*2.0-1.0; col=mix(uC1,uC2,u); al=mix(uA.y,uA.z,u); }
+ vUv=uv; vCol=vec4(col,al*alive); vFr=uSheetLife>0.5? f*uSheetN : age*uFps;
+ vec4 mv=viewMatrix*vec4(pos,1.0); vec2 c=position.xy;
+ if(uStretch>0.0){ vec3 vel=v0*exp(-dr*age)+(uGrav+uWind)*kd; vec2 vd=(viewMatrix*vec4(vel,0.0)).xy; float L=length(vd); vec2 ax=L>1e-4? vd/L : vec2(0.0,1.0); vec2 pe=vec2(-ax.y,ax.x); float len=sz*(1.0+uStretch*length(vel)*0.18); mv.xy+=pe*c.x*sz+ax*c.y*len; }
+ else { float rot=r6*6.28+age*uSpin; float cs=cos(rot), sn=sin(rot); mv.xy+=vec2(c.x*cs-c.y*sn,c.x*sn+c.y*cs)*sz; }
+ vZ=mv.z; gl_Position=projectionMatrix*mv; }`;
+const TVS = `attribute vec4 aCol; varying vec4 vCol; void main(){ vCol=aCol; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.0); }`;
+const TFS = `uniform float uAdd; varying vec4 vCol; void main(){ float a=vCol.a; if(a<0.004) discard; gl_FragColor=vec4(uAdd>0.5? vCol.rgb*a : vCol.rgb, a); }`;
 
-const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _c = new THREE.Color();
+let _white = null; const WHITE = () => _white || (_white = (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })());
+const _cam = new THREE.Vector3(), _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _c = new THREE.Color();
 const STEP = 1 / 45;
 
 export class Particles {
@@ -82,31 +116,70 @@ export class Particles {
   }
   rnd() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
   configure(cfg) {
-    const c = this.c = normalize(cfg), m = Math.max(10, Math.min(20000, c.max | 0));
-    if (m !== this.max) {
+    const c = this.c = normalize(cfg), m = Math.max(10, Math.min(c.gpu ? 10 : 20000, c.max | 0));
+    if (!c.gpu && m !== this.max) {
       this.max = m; this.pos = new Float32Array(m * 3); this.vel = new Float32Array(m * 3); this.age = new Float32Array(m).fill(-1); this.life = new Float32Array(m); this.sz = new Float32Array(m); this.rot = new Float32Array(m); this.spn = new Float32Array(m); this.kind = new Uint8Array(m); this.rv = new Float32Array(m);
-      this.iPos = new Float32Array(m * 3); this.iVel = new Float32Array(m * 3); this.iSize = new Float32Array(m); this.iRot = new Float32Array(m); this.iCol = new Float32Array(m * 4); this.order = new Uint32Array(m); this.dist = new Float32Array(m);
-      this.kindOfRender = "";
+      this.iPos = new Float32Array(m * 3); this.iVel = new Float32Array(m * 3); this.iSize = new Float32Array(m); this.iRot = new Float32Array(m); this.iCol = new Float32Array(m * 4); this.iFr = new Float32Array(m); this.order = new Uint32Array(m); this.dist = new Float32Array(m);
+      this.hcnt = new Uint8Array(m); this.head = new Uint8Array(m); this.kindOfRender = ""; this.T = -1;
     }
-    const rk = c.render === "mesh" ? "mesh:" + c.meshShape + c.lit : "sprite";
+    if (c.gpu && !this.max) this.max = 10;
+    const T = c.gpu ? 0 : Math.max(0, Math.min(30, c.trail | 0)), tm = Math.min(this.max, 3000);
+    if (T !== this.T || tm !== this.tm) { this.T = T; this.tm = tm; this.hist = T ? new Float32Array(tm * T * 3) : null; if (this.hcnt) this.hcnt.fill(0); this.buildTrail(); }
+    const rk = c.gpu ? "gpu" : c.render === "mesh" ? "mesh:" + c.meshShape + c.lit : "sprite";
     if (rk !== this.kindOfRender) { this.buildRender(rk); this.kindOfRender = rk; }
     this.c0 = new THREE.Color(c.c0); this.c1 = new THREE.Color(c.c1); this.c2 = new THREE.Color(c.c2); this.cs = new THREE.Color(c.subColor);
-    if (this.mat) { this.mat.uniforms.map.value = tex(c.tex); this.mat.uniforms.uStretch.value = c.render === "stretch" ? Math.max(0.01, c.stretch) : 0; this.mat.uniforms.uAdd.value = c.blend === "add" ? 1 : 0; this.mat.blending = c.blend === "add" ? THREE.AdditiveBlending : THREE.NormalBlending; this.mat.needsUpdate = true; }
+    if (this.mat) {
+      const u = this.mat.uniforms; this.setTexture();
+      u.uStretch.value = c.render === "stretch" ? Math.max(0.01, c.stretch) : 0; u.uAdd.value = c.blend === "add" ? 1 : 0; u.uSheet.value.set(Math.max(1, c.sheetX | 0), Math.max(1, c.sheetY | 0));
+      this.mat.blending = c.blend === "add" ? THREE.AdditiveBlending : THREE.NormalBlending; this.mat.needsUpdate = true;
+      if (c.gpu) this.gpuUniforms();
+    }
+    if (this.trailMat) { this.trailMat.uniforms.uAdd.value = c.blend === "add" ? 1 : 0; this.trailMat.blending = c.blend === "add" ? THREE.AdditiveBlending : THREE.NormalBlending; this.trailMat.needsUpdate = true; }
     if (c.light > 0) { if (!this.light) { this.light = new THREE.PointLight(0xffb060, 0, 0, 2); this.root.add(this.light); } this.light.color.set(c.lightColor); } else if (this.light) { this.root.remove(this.light); this.light.dispose(); this.light = null; }
-    if (c.prewarm && !this.warmed) { this.warmed = true; this.warm(); }
+    if (c.prewarm && !this.warmed && !c.gpu) { this.warmed = true; this.warm(); }
     this.ctx.dirty && this.ctx.dirty();
+  }
+  setTexture() {
+    const c = this.c, u = this.mat.uniforms, want = c.tex === "image" && c.image ? "img:" + c.image : c.tex;
+    if (this._texKey === want) return; this._texKey = want;
+    if (c.tex === "image" && c.image && this.ctx.texture) { u.map.value = tex("soft"); this.ctx.texture(c.image).then(t => { if (this._texKey === want && t) { u.map.value = t; this.ctx.dirty && this.ctx.dirty(); } }); } else u.map.value = tex(c.tex);
+  }
+  gpuUniforms() {
+    const c = this.c, u = this.mat.uniforms, SH = { point: 0, sphere: 1, box: 2, cone: 3, disc: 4, ring: 5, mesh: 1 };
+    const set = (k, v) => { u[k].value = v; };
+    set("uLife", c.life); set("uLifeVar", c.lifeVar); set("uSpeed", c.speed); set("uSpeedVar", c.speedVar); set("uSize", c.size); set("uSizeEnd", c.sizeEnd); set("uSizeVar", c.sizeVar); set("uDrag", c.drag); set("uSpin", c.spin * Math.PI / 180);
+    set("uTurb", c.turb); set("uTurbScale", c.turbScale); set("uGroundOn", c.collide === "ground" || c.collide === "both" || c.collide === "world" ? 1 : 0); set("uGroundY", c.groundY); set("uBounce", c.bounce); set("uHitKill", c.hitLife >= 1 ? 1 : 0);
+    set("uBoxX", c.boxX); set("uBoxY", c.boxY); set("uBoxZ", c.boxZ); set("uRadius", c.radius); set("uAngle", c.angle * Math.PI / 180); set("uEdge", c.edge ? 1 : 0); set("uShape", SH[c.shape] || 0);
+    u.uGrav.value.set(0, -c.gravity, 0); u.uWind.value.set(c.windX, c.windY, c.windZ); u.uC0.value.set(this.c0.r, this.c0.g, this.c0.b); u.uC1.value.set(this.c1.r, this.c1.g, this.c1.b); u.uC2.value.set(this.c2.r, this.c2.g, this.c2.b); u.uA.value.set(c.a0, c.a1, c.a2);
+    set("uSheetN", Math.max(1, c.sheetX | 0) * Math.max(1, c.sheetY | 0)); set("uFps", c.sheetFps); set("uSheetLife", c.sheetMode === "life" ? 1 : 0);
+    this.obj.geometry.instanceCount = Math.max(100, Math.min(2000000, c.gpuCount | 0)); this.obj.visible = c.playing !== false;
+  }
+  buildTrail() {
+    if (this.trailObj) { this.root.remove(this.trailObj); this.trailObj.geometry.dispose(); this.trailObj = null; }
+    if (!this.T) return; const n = this.tm * (this.T + 1) * 2;
+    this.tPos = new Float32Array(n * 3); this.tCol = new Float32Array(n * 4); this.tIdx = new Uint32Array(this.tm * this.T * 6);
+    const g = new THREE.BufferGeometry(); this.tPosA = new THREE.BufferAttribute(this.tPos, 3).setUsage(THREE.DynamicDrawUsage); this.tColA = new THREE.BufferAttribute(this.tCol, 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute("position", this.tPosA); g.setAttribute("aCol", this.tColA); g.setIndex(new THREE.BufferAttribute(this.tIdx, 1).setUsage(THREE.DynamicDrawUsage)); g.setDrawRange(0, 0);
+    this.trailMat = new THREE.ShaderMaterial({ vertexShader: TVS, fragmentShader: TFS, uniforms: { uAdd: { value: 1 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    this.trailObj = new THREE.Mesh(g, this.trailMat); this.trailObj.raycast = () => {}; this.trailObj.frustumCulled = false; this.trailObj.renderOrder = 4; this.root.add(this.trailObj);
   }
   buildRender(rk) {
     if (this.obj) { this.root.remove(this.obj); this.obj.geometry && this.obj.geometry.dispose(); this.obj = null; }
-    if (rk === "sprite") {
+    if (rk === "sprite" || rk === "gpu") {
       const base = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.index = base.index; g.setAttribute("position", base.attributes.position); g.setAttribute("uv", base.attributes.uv);
-      this.aPos = new THREE.InstancedBufferAttribute(this.iPos, 3).setUsage(THREE.DynamicDrawUsage); this.aSize = new THREE.InstancedBufferAttribute(this.iSize, 1).setUsage(THREE.DynamicDrawUsage); this.aRot = new THREE.InstancedBufferAttribute(this.iRot, 1).setUsage(THREE.DynamicDrawUsage);
-      this.aCol = new THREE.InstancedBufferAttribute(this.iCol, 4).setUsage(THREE.DynamicDrawUsage); this.aVel = new THREE.InstancedBufferAttribute(this.iVel, 3).setUsage(THREE.DynamicDrawUsage);
-      g.setAttribute("iPos", this.aPos); g.setAttribute("iSize", this.aSize); g.setAttribute("iRot", this.aRot); g.setAttribute("iCol", this.aCol); g.setAttribute("iVel", this.aVel); g.instanceCount = 0;
-      this.mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { map: { value: tex("soft") }, uStretch: { value: 0 }, uAdd: { value: 1 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-      this.obj = new THREE.Mesh(g, this.mat); this.obj.raycast = () => {}; this.obj.frustumCulled = false; this.obj.renderOrder = 5; this.meshMode = false;
+      const U = { map: { value: tex("soft") }, uStretch: { value: 0 }, uAdd: { value: 1 }, uDepth: { value: WHITE() }, uRes: { value: new THREE.Vector2(1, 1) }, uCam: { value: new THREE.Vector3(0.1, 100, 0) }, uSheet: { value: new THREE.Vector2(1, 1) } };
+      if (rk === "gpu") {
+        g.instanceCount = 1000; const f = () => ({ value: 0 }); Object.assign(U, { uM: { value: new THREE.Matrix4() }, uT: f(), uLife: f(), uLifeVar: f(), uSpeed: f(), uSpeedVar: f(), uSize: f(), uSizeEnd: f(), uSizeVar: f(), uDrag: f(), uSpin: f(), uTurb: f(), uTurbScale: f(), uGroundOn: f(), uGroundY: f(), uBounce: f(), uHitKill: f(), uBoxX: f(), uBoxY: f(), uBoxZ: f(), uRadius: f(), uAngle: f(), uEdge: f(), uShape: { value: 0 }, uGrav: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector3() }, uC0: { value: new THREE.Vector3() }, uC1: { value: new THREE.Vector3() }, uC2: { value: new THREE.Vector3() }, uA: { value: new THREE.Vector3(1, 1, 0) }, uSheetN: { value: 1 }, uFps: { value: 12 }, uSheetLife: { value: 1 }, uCount: f() });
+        this.mat = new THREE.ShaderMaterial({ vertexShader: GVS, fragmentShader: FS, uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide }); this.meshMode = false; this.gpuMode = true;
+      } else {
+        this.aPos = new THREE.InstancedBufferAttribute(this.iPos, 3).setUsage(THREE.DynamicDrawUsage); this.aSize = new THREE.InstancedBufferAttribute(this.iSize, 1).setUsage(THREE.DynamicDrawUsage); this.aRot = new THREE.InstancedBufferAttribute(this.iRot, 1).setUsage(THREE.DynamicDrawUsage);
+        this.aCol = new THREE.InstancedBufferAttribute(this.iCol, 4).setUsage(THREE.DynamicDrawUsage); this.aVel = new THREE.InstancedBufferAttribute(this.iVel, 3).setUsage(THREE.DynamicDrawUsage); this.aFr = new THREE.InstancedBufferAttribute(this.iFr, 1).setUsage(THREE.DynamicDrawUsage);
+        g.setAttribute("iPos", this.aPos); g.setAttribute("iSize", this.aSize); g.setAttribute("iRot", this.aRot); g.setAttribute("iCol", this.aCol); g.setAttribute("iVel", this.aVel); g.setAttribute("iFr", this.aFr); g.instanceCount = 0;
+        this.mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide }); this.meshMode = false; this.gpuMode = false;
+      }
+      this._texKey = "";
+      this.obj = new THREE.Mesh(g, this.mat); this.obj.raycast = () => {}; this.obj.frustumCulled = false; this.obj.renderOrder = 5;
     } else {
-      const c = this.c; this.mat = null;
+      const c = this.c; this.mat = null; this.gpuMode = false;
       const im = new THREE.InstancedMesh(meshGeom(c.meshShape), c.lit ? new THREE.MeshStandardMaterial({ roughness: 0.65, metalness: 0.05, side: THREE.DoubleSide }) : new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), this.max);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, _c.set("#fff")); im.instanceColor.setUsage(THREE.DynamicDrawUsage); im.count = 0; im.raycast = () => {}; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true; this.obj = im; this.meshMode = true;
     }
@@ -158,15 +231,15 @@ export class Particles {
       this.life[i] = Math.max(0.05, c.life * (1 + (r() * 2 - 1) * c.lifeVar)); this.sz[i] = c.size * (1 + (r() * 2 - 1) * c.sizeVar); this.kind[i] = 0;
     }
     this.pos[i * 3] = px; this.pos[i * 3 + 1] = py; this.pos[i * 3 + 2] = pz; this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
-    this.age[i] = 0; this.rot[i] = r() * 6.2832; this.spn[i] = (c.spin + (r() * 2 - 1) * c.spinVar) * Math.PI / 180; this.rv[i] = r() * 100;
+    this.hcnt[i] = 0; this.head[i] = 0; this.age[i] = 0; this.rot[i] = r() * 6.2832; this.spn[i] = (c.spin + (r() * 2 - 1) * c.spinVar) * Math.PI / 180; this.rv[i] = r() * 100;
   }
   emit(n, sub, at, hn) { let k = 0; for (let i = this.free || 0; i < this.max && k < n; i++) if (this.age[i] < 0) { this.spawn(i, sub, at, hn); k++; this.free = i + 1; } if (k < n) this.free = 0; return k; }
   burstNow(n) { this.placement(); this.free = 0; this.emit(n || this.c.burst || 30); }
   restart() { this.reset(); }
   // ---- simulation ----
-  update(dt) { dt = Math.min(dt, 0.1); this._dt = dt; this.placement(); const n = Math.max(1, Math.ceil(dt / STEP)), h = dt / n; this.colls = this.c.collide !== "none" ? this.ctx.colliders(this) : []; for (let i = 0; i < n; i++) this.step(h); this.updateLight(); }
+  update(dt) { dt = Math.min(dt, 0.1); this._dt = dt; this.placement(); if (this.c.gpu) { if (this.c.playing !== false) this.t += dt; return; } const n = Math.max(1, Math.ceil(dt / STEP)), h = dt / n; this.colls = this.c.collide !== "none" ? this.ctx.colliders(this) : []; for (let i = 0; i < n; i++) this.step(h); this.updateLight(); }
   step(dt) {
-    const c = this.c, N = this.max, t = this.t; this.free = 0;
+    const c = this.c, N = this.max, t = this.t; this.free = 0; this.sc = (this.sc || 0) + 1;
     if (c.playing !== false && (!(c.duration > 0) || c.loop || t < c.duration)) {
       this.acc += c.rate * dt; const k = Math.floor(this.acc); if (k > 0) { this.acc -= k; this.emit(k); } if (this.acc > 8) this.acc = 0;
       if (c.burst > 0 && t >= this.nextBurst) { this.emit(c.burst); this.nextBurst = c.burstEvery > 0 ? (this.nextBurst < t - 1 ? t : this.nextBurst) + c.burstEvery : 1e9; }
@@ -195,6 +268,7 @@ export class Particles {
           } else { A[i] += L[i] * 0.5; }
         }
       }
+      if (this.T && i < this.tm && (this.sc & 1) === 0 && this.kind[i] === 0) { const T = this.T, hh = this.head[i], o = (i * T + hh) * 3; this.hist[o] = px; this.hist[o + 1] = py; this.hist[o + 2] = pz; this.head[i] = (hh + 1) % T; if (this.hcnt[i] < T) this.hcnt[i]++; }
       P[j] = x; P[j + 1] = y; P[j + 2] = z; V[j] = vx; V[j + 1] = vy; V[j + 2] = vz;
     }
     this.t += dt;
@@ -224,27 +298,30 @@ export class Particles {
     return best;
   }
   updateLight() {
-    if (!this.light) return; let n = 0; for (let i = 0; i < this.max; i++) if (this.age[i] >= 0) n++;
+    if (!this.light || this.c.gpu) return; let n = 0; for (let i = 0; i < this.max; i++) if (this.age[i] >= 0) n++;
     const f = Math.min(1, n / Math.max(3, this.c.rate * this.c.life * 0.5 + this.c.burst * 0.3)), fl = 1 - this.c.flicker * (0.5 + 0.5 * Math.sin(this.t * 31 + Math.sin(this.t * 13) * 3));
     this.light.position.copy(this.ep).add(_v.set(0, 0.4, 0)); this.light.intensity = this.c.light * 1.2 * f * fl;
   }
-  warm() { this.placement(); this.evel.set(0, 0, 0); const T = Math.min(this.c.life * 1.1, 12), n = Math.ceil(T / STEP); this.colls = this.c.collide !== "none" ? this.ctx.colliders(this) : []; for (let i = 0; i < n; i++) this.step(STEP); }
-  reset() { if (this.age) this.age.fill(-1); this.acc = 0; this.seed = 1; this.t = 0; this.nextBurst = 0; this.last = null; this.free = 0; if (this.c.prewarm) this.warm(); }
+  warm() { if (this.c.gpu) return; this.placement(); this.evel.set(0, 0, 0); const T = Math.min(this.c.life * 1.1, 12), n = Math.ceil(T / STEP); this.colls = this.c.collide !== "none" ? this.ctx.colliders(this) : []; for (let i = 0; i < n; i++) this.step(STEP); }
+  reset() { if (this.c.gpu) { this.t = 0; return; } if (this.age) this.age.fill(-1); this.acc = 0; this.seed = 1; this.t = 0; this.nextBurst = 0; this.last = null; this.free = 0; if (this.c.prewarm) this.warm(); }
   /** movies: the picture at time t (the same every time) */
   seek(t) {
-    t = Math.max(0, Math.min(t, 60)); const cur = this.t - (this.c.prewarm ? 0 : 0);
+    t = Math.max(0, Math.min(t, 600)); if (this.c.gpu) { this.t = t; this.placement(); return; } t = Math.min(t, 60); const cur = this.t - (this.c.prewarm ? 0 : 0);
     if (t < this.sT || this.sT === undefined || t - this.sT > 2) { this.reset(); this.sT = 0; }
     this.placement(); this.colls = this.c.collide !== "none" ? this.ctx.colliders(this) : [];
     while (this.sT < t - 1e-6) { const h = Math.min(STEP, t - this.sT); this._dt = h; this.step(h); this.sT += h; }
     this.sT = t; this.updateLight();
   }
   // ---- drawing ----
-  prepare(camera) {
-    const N = this.max; let n = 0, mx = 0, my = 0, mz = 0;
-    camera.getWorldPosition(_v); const cx = _v.x, cy = _v.y, cz = _v.z, sortIt = this.c.sort && this.c.blend !== "add" && !this.meshMode;
+  prepare(camera, depth) {
+    const c = this.c;
+    if (this.mat) { const u = this.mat.uniforms; if (c.soft > 0 && depth) { u.uDepth.value = depth.tex; u.uRes.value.set(depth.w, depth.h); u.uCam.value.set(camera.near, camera.far, c.soft); } else u.uCam.value.z = 0; }
+    if (this.gpuMode) { const u = this.mat.uniforms; this.node.updateWorldMatrix(true, false); u.uM.value.copy(this.node.matrixWorld); u.uT.value = this.t; this.alive = c.gpuCount; return c.gpuCount; }
+    const N = this.max; let n = 0;
+    camera.getWorldPosition(_v); const cx = _v.x, cy = _v.y, cz = _v.z, sortIt = c.sort && c.blend !== "add" && !this.meshMode;
     for (let i = 0; i < N; i++) if (this.age[i] >= 0) { this.order[n++] = i; if (sortIt) { const dx = this.pos[i * 3] - cx, dy = this.pos[i * 3 + 1] - cy, dz = this.pos[i * 3 + 2] - cz; this.dist[i] = dx * dx + dy * dy + dz * dz; } }
     if (sortIt && n > 1) { const o = Array.prototype.slice.call(this.order, 0, n).sort((a, b) => this.dist[b] - this.dist[a]); for (let k = 0; k < n; k++) this.order[k] = o[k]; }
-    const c = this.c, t0 = this.c0, t1 = this.c1, t2 = this.c2, sA = c.size > 0 ? c.sizeEnd / c.size : 1;
+    const t0 = this.c0, t1 = this.c1, t2 = this.c2, sA = c.size > 0 ? c.sizeEnd / c.size : 1, NS = Math.max(1, c.sheetX | 0) * Math.max(1, c.sheetY | 0), byLife = c.sheetMode === "life";
     for (let k = 0; k < n; k++) {
       const i = this.order[k], f = this.age[i] / this.life[i], j = i * 3; let r, g, b, a, s;
       if (this.kind[i] === 1) { const cc = this.cs; r = cc.r; g = cc.g; b = cc.b; a = 1 - f; s = this.sz[i] * (1 - f * 0.5); }
@@ -257,12 +334,33 @@ export class Particles {
         _e.set(this.rot[i], this.rot[i] * 0.7 + this.rv[i], this.rot[i] * 1.3); _q.setFromEuler(_e); const fs = s * (a < 0.5 ? Math.max(0.01, a * 2) : 1); _m.compose(_v.set(this.pos[j], this.pos[j + 1], this.pos[j + 2]), _q, _s.set(fs, fs, fs)); this.obj.setMatrixAt(k, _m); _c.setRGB(r, g, b); this.obj.setColorAt(k, _c);
       } else {
         this.iPos[k * 3] = this.pos[j]; this.iPos[k * 3 + 1] = this.pos[j + 1]; this.iPos[k * 3 + 2] = this.pos[j + 2]; this.iVel[k * 3] = this.vel[j]; this.iVel[k * 3 + 1] = this.vel[j + 1]; this.iVel[k * 3 + 2] = this.vel[j + 2];
-        this.iSize[k] = s; this.iRot[k] = this.rot[i]; this.iCol[k * 4] = r; this.iCol[k * 4 + 1] = g; this.iCol[k * 4 + 2] = b; this.iCol[k * 4 + 3] = a;
+        this.iSize[k] = s; this.iRot[k] = this.rot[i]; this.iCol[k * 4] = r; this.iCol[k * 4 + 1] = g; this.iCol[k * 4 + 2] = b; this.iCol[k * 4 + 3] = a; this.iFr[k] = byLife ? f * NS : this.age[i] * c.sheetFps;
       }
     }
     if (this.meshMode) { this.obj.count = n; this.obj.instanceMatrix.needsUpdate = true; if (this.obj.instanceColor) this.obj.instanceColor.needsUpdate = true; }
-    else { this.obj.geometry.instanceCount = n; this.aPos.needsUpdate = this.aSize.needsUpdate = this.aRot.needsUpdate = this.aCol.needsUpdate = this.aVel.needsUpdate = true; }
+    else { this.obj.geometry.instanceCount = n; this.aPos.needsUpdate = this.aSize.needsUpdate = this.aRot.needsUpdate = this.aCol.needsUpdate = this.aVel.needsUpdate = this.aFr.needsUpdate = true; }
+    if (this.T) this.buildRibbons(camera);
     this.alive = n; return n;
   }
-  dispose() { this.ctx.scene.remove(this.root); if (this.obj) { this.obj.geometry.dispose(); if (this.obj.material && this.obj.material.dispose) this.obj.material.dispose(); } if (this.light) this.light.dispose(); }
+  buildRibbons(camera) {
+    const T = this.T, c = this.c, tp = this.tPos, tc = this.tCol, ti = this.tIdx; let vi = 0, ii = 0; camera.getWorldPosition(_cam);
+    const t0 = this.c0, t1 = this.c1, t2 = this.c2, sA = c.size > 0 ? c.sizeEnd / c.size : 1;
+    for (let i = 0; i < this.tm; i++) {
+      if (this.age[i] < 0 || this.kind[i] !== 0 || this.hcnt[i] < 1) continue; const f = this.age[i] / this.life[i], n = this.hcnt[i] + 1;
+      let r, g, b, a; if (f < 0.5) { const u = f * 2; r = t0.r + (t1.r - t0.r) * u; g = t0.g + (t1.g - t0.g) * u; b = t0.b + (t1.b - t0.b) * u; a = c.a0 + (c.a1 - c.a0) * u; } else { const u = f * 2 - 1; r = t1.r + (t2.r - t1.r) * u; g = t1.g + (t2.g - t1.g) * u; b = t1.b + (t2.b - t1.b) * u; a = c.a1 + (c.a2 - c.a1) * u; }
+      const w0 = this.sz[i] * (1 + (sA - 1) * f) * c.trailWidth, base = vi;
+      const pts = this.tmpPts || (this.tmpPts = new Float32Array(33 * 3)); pts[0] = this.pos[i * 3]; pts[1] = this.pos[i * 3 + 1]; pts[2] = this.pos[i * 3 + 2];
+      for (let k = 1; k < n; k++) { const idx = (this.head[i] - k + T * 2) % T, o = (i * T + idx) * 3; pts[k * 3] = this.hist[o]; pts[k * 3 + 1] = this.hist[o + 1]; pts[k * 3 + 2] = this.hist[o + 2]; }
+      for (let k = 0; k < n; k++) {
+        const x = pts[k * 3], y = pts[k * 3 + 1], z = pts[k * 3 + 2], kp = Math.max(0, k - 1), kn = Math.min(n - 1, k + 1), nx = pts[kp * 3] - pts[kn * 3], ny = pts[kp * 3 + 1] - pts[kn * 3 + 1], nz = pts[kp * 3 + 2] - pts[kn * 3 + 2];
+        const vx = _cam.x - x, vy = _cam.y - y, vz = _cam.z - z; let sx = ny * vz - nz * vy, sy = nz * vx - nx * vz, sz = nx * vy - ny * vx; const l = Math.hypot(sx, sy, sz) || 1, wd = w0 * (1 - k / n) * 0.5 / l; sx *= wd; sy *= wd; sz *= wd;
+        const fa = a * (1 - k / n); const p = vi * 3, q = vi * 4;
+        tp[p] = x + sx; tp[p + 1] = y + sy; tp[p + 2] = z + sz; tc[q] = r; tc[q + 1] = g; tc[q + 2] = b; tc[q + 3] = fa; vi++;
+        tp[p + 3] = x - sx; tp[p + 4] = y - sy; tp[p + 5] = z - sz; tc[q + 4] = r; tc[q + 5] = g; tc[q + 6] = b; tc[q + 7] = fa; vi++;
+        if (k > 0) { const a0 = base + (k - 1) * 2; ti[ii++] = a0; ti[ii++] = a0 + 1; ti[ii++] = a0 + 2; ti[ii++] = a0 + 1; ti[ii++] = a0 + 3; ti[ii++] = a0 + 2; }
+      }
+    }
+    this.tPosA.needsUpdate = true; this.tColA.needsUpdate = true; this.trailObj.geometry.index.needsUpdate = true; this.trailObj.geometry.setDrawRange(0, ii);
+  }
+  dispose() { this.ctx.scene.remove(this.root); if (this.trailObj) this.trailObj.geometry.dispose(); if (this.obj) { this.obj.geometry.dispose(); if (this.obj.material && this.obj.material.dispose) this.obj.material.dispose(); } if (this.light) this.light.dispose(); }
 }

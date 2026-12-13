@@ -26,6 +26,7 @@
     hurt: { title: "When the player is hurt", f: [] },
     died: { title: "When the player dies", f: [] },
     destroyed: { title: "When this is destroyed", f: [["obj", "Who", "obj", ""]] },
+    change: { title: "When a slider, switch or choice changes", f: [["name", "Item", "lit", "Volume"]] },
     click: { title: "When a button is clicked", f: [["name", "Button", "lit", "Play"]] },
     message: { title: "When a message arrives", f: [["text", "Message", "lit", "go"]] }
   };
@@ -284,6 +285,7 @@
       if (/^all objectives are (?:done|complete|completed)$/i.test(s)) return { k: "objectives", f: {} };
       if (/^the player reaches the exit$/i.test(s)) return { k: "exit", f: {} };
       if ((r = s.match(/^(?:the )?timer (¶\d+¶|\w+) ends$/i))) return { k: "timer", f: { name: plain(r[1], m) } };
+      if ((r = s.match(/^(?:the )?(?:slider|switch|choice|setting|menu item) (¶\d+¶|\w+) (?:changes|is changed)$/i))) return { k: "change", f: { name: plain(r[1], m) } };
       if ((r = s.match(/^(?:the )?button (¶\d+¶|\w+) is (?:clicked|pressed)$/i))) return { k: "click", f: { name: plain(r[1], m) } };
       if ((r = s.match(/^(?:the )?message (¶\d+¶|\w+) (?:arrives|is sent)$/i))) return { k: "message", f: { text: plain(r[1], m) } };
       return undefined;
