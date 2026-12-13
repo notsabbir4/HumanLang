@@ -175,6 +175,7 @@ export class Logic {
         case "setHealth": this.setHealth(f.obj, Number(v(f.amount)) || 0); break;
         case "spawn": this.spawnCopy(f.obj, f.target); break;
         case "showVar": if (this.shown.indexOf(f.name) < 0) this.shown.push(f.name); break;
+        case "fxOn": case "fxOff": case "fxBurst": { const fx = this.S.fxByName(f.obj); if (fx) { if (s.k === "fxBurst") fx.burstNow(); else fx.c.playing = s.k === "fxOn"; } break; }
         case "respawn": this.php = this.pmax; this.teleport(this.st.start.clone()); break;
         case "send": this.fire("message", h => lc(h.text) === lc(f.text)); break;
         case "timer": this.timers.set(lc(f.name), Number(v(f.secs)) || 0); break;

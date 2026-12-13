@@ -1,5 +1,6 @@
 /* HumanLang Play: the editor. Pick Movie or Game, build a 3D scene with the mouse, then play it, render it or export it. */
 import * as THREE from "three";
+import { PRESETS as FXP, PRESET_LIST, TEXTURES, defaults, normalize } from "./particles.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { Stage } from "./stage.js";
@@ -362,7 +363,7 @@ function buildChrome() {
     { label: "Sun light", run: () => addObject("light", { name: "Sun", light: { kind: "sun", color: "#fff4e0", intensity: 3, distance: 0, angle: 45 }, position: [8, 14, 6] }) },
     { label: "Point light", run: () => addObject("light") }, { label: "Spot light", run: () => addObject("light", { name: "Spot", light: { kind: "spot", color: "#ffffff", intensity: 120, distance: 0, angle: 35 }, position: [0, 8, 0] }) },
     { label: "Camera", run: () => addObject("camera") }, "-", { head: "Effects" },
-    ...[["fire", "Fire"], ["smoke", "Smoke"], ["sparks", "Sparks"], ["snow", "Snow"], ["rain", "Rain"], ["magic", "Magic dust"]].map(([k, n]) => ({ label: n + " (particles)", run: () => { const o = addObject("particles", { name: n, particles: Object.assign({ preset: k, max: 1500, playing: true }, C.PARTICLE_PRESETS[k]) }); S.tab = "fx"; refreshInspector(); } })),
+    ...PRESET_LIST.map(([k, n]) => ({ label: n, run: () => addEffect(k) })),
     "-", { head: "Worlds and characters" },
     { label: "Terrain (hills, any size)", run: () => { const o = addObject("terrain", { position: [0, 0, 0] }); S.tab = "terrain"; refreshInspector(); } },
     { label: "Forest, rocks, grass (scatter)", run: () => { const o = addObject("scatter", { position: [0, 0, 0] }); S.tab = "scatter"; refreshInspector(); } },
@@ -652,18 +653,44 @@ function panelTerrain(ins) {
     rangeField("Flat area in the middle", () => t.flat, v => { t.flat = v; ch(); }, 0, 80, 1),
     h("p", { class: "muted" }, "Big lands are cut into pieces that become simpler with distance, so even 4 km stays smooth. Colours follow height and slope; the Material tab tints them. Heavy lands need a strong graphics card.")));
 }
+function addEffect(k) {
+  const hi = ["snow", "rain", "leaves"].includes(k), t = S.orbit.target;
+  const o = addObject("particles", { name: FXP[k].name.replace(/ \(.*/, ""), particles: defaults(k), position: [r3(t.x), hi ? 10 : (k === "fireflies" ? 1.5 : 0.05), r3(t.z)] });
+  S.tab = "fx"; refreshInspector(); return o;
+}
 function panelFx(ins) {
-  const o = obj(); if (!o || o.type !== "particles") return; const t = o.particles, ch = () => { S.stage.sync(); commit("fx"); };
-  ins.append(sect("Effect", selField("Kind", [["fire", "Fire"], ["smoke", "Smoke"], ["sparks", "Sparks"], ["snow", "Snow"], ["rain", "Rain"], ["magic", "Magic dust"]], () => t.preset, v => { o.particles = Object.assign({ preset: v, max: t.max, playing: true }, C.PARTICLE_PRESETS[v]); S.stage.sync(); commit("fx"); refreshInspector(); }),
-    checkField("Running", () => t.playing !== false, v => { t.playing = v; ch(); }),
-    numField("How many per second", () => t.rate, v => { t.rate = clamp(v, 0, 3000); ch(); }, { step: 5, min: 0, max: 3000 }),
-    rangeField("Life (seconds)", () => t.life, v => { t.life = v; ch(); }, 0.2, 12, 0.1), rangeField("Size", () => t.size, v => { t.size = v; ch(); }, 0.02, 4, 0.02),
-    rangeField("Speed", () => t.speed, v => { t.speed = v; ch(); }, 0, 12, 0.1), rangeField("Spread", () => t.spread, v => { t.spread = v; ch(); }, 0, 2, 0.05),
-    rangeField("Gravity (negative floats up)", () => t.gravity, v => { t.gravity = v; ch(); }, -8, 25, 0.1),
-    rangeField("Area (radius)", () => t.radius, v => { t.radius = v; ch(); }, 0, 40, 0.1),
-    colorField("Colour at birth", () => t.color, v => { t.color = v; ch(); }), colorField("Colour at the end", () => t.color2, v => { t.color2 = v; ch(); }),
-    checkField("Glow (bright, adds light)", () => !!t.additive, v => { t.additive = v; ch(); }),
-    h("p", { class: "muted" }, "Rain and snow fall from a box above the object; move the object to move the weather. In a movie the effect follows the timeline.")));
+  const o = obj(); if (!o || o.type !== "particles") return; o.particles = normalize(o.particles); const t = o.particles, ch = () => { S.stage.sync(); commit("fx"); };
+  const N = (label, key, min, max, step) => rangeField(label, () => t[key], v => { t[key] = v; ch(); }, min, max, step), K = (label, key) => colorField(label, () => t[key], v => { t[key] = v; ch(); });
+  const Sel = (label, key, opts, re) => selField(label, opts, () => t[key], v => { t[key] = v; ch(); if (re) refreshInspector(); }), Chk = (label, key) => checkField(label, () => !!t[key], v => { t[key] = v; ch(); });
+  const fxo = () => { const g = S.stage.nodes.get(o.id); return g && g.userData.fx; };
+  ins.append(sect("Effect",
+    selField("Start from", PRESET_LIST, () => t.preset, v => { o.particles = defaults(v); S.stage.sync(); commit("fx"); refreshInspector(); }),
+    Chk("Running", "playing"),
+    h("div", { class: "row2" }, h("button", { class: "btn", onclick: () => { const f = fxo(); if (f) { f.restart(); S.stage.invalidate(); } } }, "Restart"), h("button", { class: "btn", onclick: () => { const f = fxo(); if (f) { f.burstNow(); S.stage.invalidate(); } } }, "Burst now")),
+    numField("Most particles at once", () => t.max, v => { t.max = clamp(Math.round(v), 10, 20000); ch(); }, { step: 100, min: 10, max: 20000 }), Chk("Already running when it starts", "prewarm")));
+  ins.append(sect("Where it comes from",
+    Sel("Shape", "shape", [["point", "A point (every direction)"], ["sphere", "Sphere"], ["box", "Box"], ["cone", "Cone"], ["disc", "Disc"], ["ring", "Ring"], ["mesh", "The surface of an object"]], true),
+    ...(t.shape === "box" ? [N("Width", "boxX", 0.1, 80, 0.1), N("Height", "boxY", 0, 40, 0.1), N("Depth", "boxZ", 0.1, 80, 0.1)] : t.shape === "mesh" ? [selField("Object", [["", "(pick one)"]].concat(S.project.objects.filter(x => x !== o && x.type !== "particles" && x.type !== "light" && x.type !== "camera").map(x => [x.name, x.name])), () => t.meshOf, v => { t.meshOf = v; ch(); })] : t.shape === "point" ? [] : [N("Size (radius)", "radius", 0, 40, 0.05)]),
+    ...(t.shape === "cone" ? [N("Opening angle", "angle", 0, 90, 1)] : []), ...(t.shape === "sphere" || t.shape === "disc" ? [Chk("Only the edge", "edge")] : [])));
+  ins.append(sect("How many and how long",
+    N("Per second", "rate", 0, 1500, 1), N("Burst: all at once", "burst", 0, 2000, 1), N("Repeat the burst every (s, 0 = once)", "burstEvery", 0, 20, 0.1),
+    N("Lives for (s)", "life", 0.1, 20, 0.1), N("Life varies", "lifeVar", 0, 1, 0.05), N("Stops after (s, 0 = never)", "duration", 0, 60, 0.5), Chk("Starts again after that", "loop")));
+  ins.append(sect("Movement",
+    N("Start speed", "speed", 0, 30, 0.1), N("Speed varies", "speedVar", 0, 1, 0.05), N("Pulled down (gravity; negative floats up)", "gravity", -10, 30, 0.1), N("Air drag", "drag", 0, 6, 0.05),
+    N("Wind left/right", "windX", -10, 10, 0.1), N("Wind up/down", "windY", -10, 10, 0.1), N("Wind forward/back", "windZ", -10, 10, 0.1),
+    N("Turbulence (wobble)", "turb", 0, 8, 0.05), N("Turbulence size", "turbScale", 0.1, 4, 0.05), N("Pull to the centre (negative pushes away)", "attract", -8, 8, 0.1), N("Swirl around", "swirl", -8, 8, 0.1), N("Carry the object's own speed", "inherit", 0, 1, 0.05)));
+  ins.append(sect("Bouncing off things",
+    Sel("Hits", "collide", [["none", "Nothing"], ["ground", "A flat ground (height below)"], ["world", "Objects and terrain"], ["both", "Objects, terrain and the flat ground"]], true),
+    ...(t.collide === "none" ? [] : [...(t.collide === "ground" || t.collide === "both" ? [N("Ground height", "groundY", -50, 100, 0.1)] : []), N("Bounciness", "bounce", 0, 1, 0.05), N("Rubbing (friction)", "friction", 0, 1, 0.05), N("Life lost on a hit (1 = disappears)", "hitLife", 0, 1, 0.05),
+      Sel("On a hit or on death, also make", "sub", [["none", "Nothing"], ["sparks", "A small spray"], ["splash", "A splash"]], true),
+      ...(t.sub === "none" ? [] : [Sel("When", "subOn", [["collide", "It hits something"], ["death", "It dies"]]), N("How many", "subCount", 1, 40, 1), N("Speed", "subSpeed", 0, 12, 0.1), N("Size", "subSize", 0.01, 0.6, 0.01), N("Lives for (s)", "subLife", 0.1, 3, 0.05), K("Colour", "subColor")])])));
+  ins.append(sect("Look",
+    Sel("Drawn as", "render", [["sprite", "Flat pictures facing you"], ["stretch", "Streaks (stretched along the way they move)"], ["mesh", "Small 3D shapes"]], true),
+    ...(t.render === "mesh" ? [Sel("Shape", "meshShape", [["cube", "Cube"], ["sphere", "Ball"], ["shard", "Shard"], ["leaf", "Leaf"], ["cone", "Cone"]]), Chk("Lit by the scene's lights", "lit")] : [Sel("Picture", "tex", TEXTURES), Sel("Blend", "blend", [["add", "Glow (adds light)"], ["alpha", "Solid (smoke, snow)"]]), ...(t.render === "stretch" ? [N("Streak length", "stretch", 0.1, 8, 0.1)] : []), Chk("Draw far ones first (no flicker)", "sort")]),
+    N("Size at the start", "size", 0.01, 6, 0.01), N("Size at the end", "sizeEnd", 0, 8, 0.01), N("Size varies", "sizeVar", 0, 1, 0.05), N("Turning speed (deg/s)", "spin", -720, 720, 5), N("Turning varies", "spinVar", 0, 720, 5)));
+  ins.append(sect("Colour over its life", K("At birth", "c0"), N("See-through at birth", "a0", 0, 1, 0.05), K("In the middle", "c1"), N("Opacity in the middle", "a1", 0, 1, 0.05), K("At the end", "c2"), N("Opacity at the end", "a2", 0, 1, 0.05)));
+  ins.append(sect("Light", N("Light it gives off (0 = none)", "light", 0, 60, 0.5), K("Light colour", "lightColor"), N("Flicker", "flicker", 0, 1, 0.05),
+    h("p", { class: "muted" }, "Effects are drawn live; in a movie they follow the timeline and look the same on every render. Particles hit objects as boxes, balls, terrain and models' bounding boxes.")));
 }
 function panelScatter(ins) {
   const o = obj(); if (!o || o.type !== "scatter") return; const t = o.scatter, ch = () => { S.stage.sync(); commit("scatter"); };
@@ -1271,4 +1298,4 @@ function boot() {
   window.__studioReady = true;
 }
 boot();
-window.__studioApi = { togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
+window.__studioApi = { addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };

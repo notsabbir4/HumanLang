@@ -12,14 +12,6 @@
     return Object.assign({ color: "#cfd3dc", metalness: 0.1, roughness: 0.55, emissive: "#000000", emissiveIntensity: 1, opacity: 1, texture: null }, over || {});
   }
 
-  var PARTICLE_PRESETS = {
-    fire: { rate: 70, life: 0.8, size: 0.6, speed: 1.0, spread: 0.2, gravity: -1.2, color: "#ffb02e", color2: "#d02000", additive: true, radius: 0.2, fade: 1 },
-    smoke: { rate: 25, life: 3.5, size: 1.4, speed: 0.9, spread: 0.2, gravity: -0.6, color: "#8a8f99", color2: "#2a2d33", additive: false, radius: 0.2, fade: 1 },
-    sparks: { rate: 40, life: 0.9, size: 0.12, speed: 5, spread: 0.9, gravity: 9, color: "#fff1a0", color2: "#ff7a1a", additive: true, radius: 0.05, fade: 1 },
-    snow: { rate: 120, life: 8, size: 0.14, speed: 0.4, spread: 0.3, gravity: 0.8, color: "#ffffff", color2: "#dfe9ff", additive: false, radius: 12, fade: 0, box: 1, height: 12 },
-    rain: { rate: 500, life: 1.2, size: 0.07, speed: 0, spread: 0, gravity: 22, color: "#a8c4ff", color2: "#7fa0e8", additive: false, radius: 12, fade: 0, box: 1, height: 14 },
-    magic: { rate: 50, life: 1.8, size: 0.25, speed: 1.2, spread: 0.8, gravity: -0.6, color: "#a98bff", color2: "#4ee1ff", additive: true, radius: 0.4, fade: 1 }
-  };
   function makeObject(type, over) {
     var o = {
       id: uid(), name: cap(type), type: type, visible: true,
@@ -33,7 +25,7 @@
       o.position = [4, 6, 4]; o.castShadow = true; o.material = null;
     }
     if (type === "camera") { o.name = "Camera"; o.camera = { fov: 45 }; o.position = [8, 5, 10]; o.material = null; o.castShadow = false; }
-    if (type === "particles") { o.name = "Particles"; o.particles = Object.assign({ preset: "fire", max: 1500, playing: true }, PARTICLE_PRESETS.fire); o.material = null; o.castShadow = false; o.receiveShadow = false; o.position = [0, 0, 0]; }
+    if (type === "particles") { o.name = "Particles"; o.particles = { preset: "fire" }; o.material = null; o.castShadow = false; o.receiveShadow = false; o.position = [0, 0, 0]; }
     if (type === "model") { o.name = "Model"; o.asset = null; }
     if (type === "terrain") { o.name = "Terrain"; o.terrain = { size: 240, height: 16, scale: 0.012, octaves: 5, seed: 1, flat: 14 }; o.material = material({ color: "#ffffff", roughness: 0.95, metalness: 0 }); o.castShadow = true; }
     if (type === "scatter") { o.name = "Forest"; o.scatter = { shape: "pine", count: 2500, radius: 90, seed: 3, scaleMin: 0.8, scaleMax: 1.6, terrain: "", maxSlope: 0.6, cell: 24, distance: 160, avoid: 6, tint: "#ffffff" }; o.material = null; o.castShadow = false; }
@@ -747,7 +739,7 @@
   }
 
   var api = {
-    VERSION: VERSION, SHAPES: SHAPES, PARTICLE_PRESETS: PARTICLE_PRESETS, uid: uid, clone: clone, material: material, makeObject: makeObject, newProject: newProject,
+    VERSION: VERSION, SHAPES: SHAPES, uid: uid, clone: clone, material: material, makeObject: makeObject, newProject: newProject,
     defaultSettings: defaultSettings, sampleTrack: sampleTrack, setKey: setKey, removeKey: removeKey, poseAt: poseAt, cameraAt: cameraAt,
     rotateXYZ: rotateXYZ, exportHL: exportHL, makeZip: makeZip, muxWebM: muxWebM, SOUNDS: SOUNDS, synthSound: synthSound, mixTracks: mixTracks, makeWav: makeWav, opusHead: opusHead, crc32: crc32, validate: validate, TEMPLATES: Object.keys(TEMPLATES)
   };

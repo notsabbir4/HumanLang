@@ -212,13 +212,25 @@ class Browser(unittest.TestCase):
         self.assertTrue(pg.is_visible(".kind.game") and pg.is_visible(".kind.movie"))
         pg.close()
 
-    def test_particles_add_and_move(self):
+    def test_particles_collide_and_mesh_and_script(self):
         pg = self.open("game", "blank")
-        pg.evaluate("__studioApi.addObject('particles')")
-        pg.wait_for_timeout(1500)
-        r = pg.evaluate("""()=>{const o=__studio.project.objects[0],g=__studio.stage.nodes.get(o.id),f=g.userData.fx;let n=0;for(let i=0;i<f.max;i++)if(f.age[i]>=0)n++;return {type:o.type,n:n,tab:!!o.particles}}""")
-        self.assertEqual(r["type"], "particles"); self.assertTrue(r["tab"]); self.assertGreater(r["n"], 3)
+        pg.evaluate("__studioApi.addObject('plane',{scale:[400,1,400]})")
+        pg.evaluate("__studioApi.addEffect('debris')")
+        pg.wait_for_timeout(300)
+        r = pg.evaluate("""()=>{const o=__studio.project.objects.find(o=>o.type==='particles'),f=__studio.stage.nodes.get(o.id).userData.fx;o.particles.burstEvery=0;o.position[1]=1;__studio.stage.sync();f.reset();f.c.rate=0;f.burstNow(60);
+          for(let i=0;i<45;i++)f.update(1/30);let n=0,low=1e9,under=0;for(let i=0;i<f.max;i++)if(f.age[i]>=0){n++;low=Math.min(low,f.pos[i*3+1]);if(f.pos[i*3+1]<-0.05)under++}
+          return {n:n,under:under,mesh:f.meshMode}}""")
+        self.assertTrue(r["mesh"]); self.assertGreater(r["n"], 10); self.assertEqual(r["under"], 0)
+        pg.evaluate("__studioApi.addEffect('rain')")
+        pg.wait_for_timeout(300)
+        r = pg.evaluate("""()=>{const o=__studio.project.objects.filter(o=>o.type==='particles')[1],f=__studio.stage.nodes.get(o.id).userData.fx;for(let i=0;i<60;i++)f.update(1/30);return {n:f.alive===undefined?0:1,hits:f.c.collide,cnt:Array.from(f.age).filter(a=>a>=0).length}}""")
+        self.assertEqual(r["hits"], "ground"); self.assertGreater(r["cnt"], 50)
         pg.close()
+
+    def test_script_has_effect_actions(self):
+        out = node(r"""const S=require(%s);const r=S.compileScript('when the game starts\n    start effect Fire\n    burst effect Fire\n    stop effect Fire',['Fire']);console.log(r.errors.length+" "+JSON.stringify(r.ir))""" % json.dumps(os.path.join(ROOT, "website", "static", "play", "script.js")))
+        self.assertTrue(out.startswith("0 "), out)
+        for k in ("fxOn", "fxBurst", "fxOff"): self.assertIn(k, out)
 
     def test_panels_resize_and_objects_drag(self):
         pg = self.open("game", "empty")

@@ -207,3 +207,4 @@ body.playing .rz,body.nobottom .rz.b{display:none}
 @media (max-width:900px){.sc{grid-template-columns:1fr}.sc-pal,.sc-side{max-height:120px}}
 
 .road{width:100%;border-collapse:collapse;font-size:13px}.road th{text-align:left;color:var(--mu);font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding:4px 8px}.road td{padding:6px 8px;border-top:1px solid var(--ln)}.road .st-InPlay,.road .st-Intheapp{color:#7be08f}.road .st-Next{color:#ffc247}.road .st-Planned{color:var(--mu)}
+.row2{display:flex;gap:8px;margin:6px 0}.row2 .btn{flex:1}

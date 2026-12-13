@@ -67,6 +67,9 @@
     setHealth: { title: "Set health", cat: "Health", f: [["obj", "Who", "obj", "player"], ["amount", "Health", "num", 100]] },
     spawn: { title: "Spawn a copy", cat: "Objects", f: [["obj", "Copy of", "obj", ""], ["target", "At", "obj", ""]] },
     showVar: { title: "Show a variable on screen", cat: "Screen", f: [["name", "Variable", "name", "score"]] },
+    fxOn: { title: "Start an effect", cat: "Effects", f: [["obj", "Effect", "obj", ""]] },
+    fxOff: { title: "Stop an effect", cat: "Effects", f: [["obj", "Effect", "obj", ""]] },
+    fxBurst: { title: "Fire an effect once (burst)", cat: "Effects", f: [["obj", "Effect", "obj", ""]] },
     respawn: { title: "Respawn the player", cat: "Player", f: [] },
     send: { title: "Send a message", cat: "Flow", f: [["text", "Message", "name", "go"]] },
     timer: { title: "Start a timer", cat: "Flow", f: [["name", "Timer", "name", "alarm"], ["secs", "Seconds", "num", 10]] }
@@ -185,6 +188,7 @@
       if ((r = s.match(new RegExp("^set health of (the player|" + O + ") to (.+)$", "i")))) return { k: "setHealth", f: { obj: OB(r[1]), amount: V(r[2]) } };
       if ((r = s.match(new RegExp("^spawn (?:a copy of )?(" + O + ") at (" + O + ")$", "i")))) return { k: "spawn", f: { obj: OB(r[1]), target: OB(r[2]) } };
       if ((r = s.match(/^show (\w+) on the screen$/i))) return { k: "showVar", f: { name: r[1] } };
+      if ((r = s.match(new RegExp("^(start|stop|burst) (?:the )?effect (" + O + ")$", "i")))) return { k: { start: "fxOn", stop: "fxOff", burst: "fxBurst" }[r[1].toLowerCase()], f: { obj: OB(r[2]) } };
       if (/^respawn the player$/i.test(s)) return { k: "respawn", f: {} };
       if ((r = s.match(/^add objective (.+)$/i))) return { k: "objAdd", f: { text: V(r[1]) } };
       if ((r = s.match(/^(?:complete|finish) objective (.+)$/i))) return { k: "objDone", f: { text: V(r[1]) } };

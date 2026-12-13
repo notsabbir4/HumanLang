@@ -133,7 +133,7 @@ export class Stage {
   }
 
   removeNode(id) {
-    const n = this.nodes.get(id); if (!n) return;
+    const n = this.nodes.get(id); if (!n) return; if (n.userData.fx) n.userData.fx.dispose();
     if (n.userData.light && n.userData.light.shadow && n.userData.light.shadow.map) n.userData.light.shadow.map.dispose();
     this.scene.remove(n); this.nodes.delete(id);
   }
@@ -162,7 +162,7 @@ export class Stage {
     } else if (o.type === "particles") {
       const pick = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25, 0), new THREE.MeshBasicMaterial({ color: 0xffb02e, wireframe: true }));
       pick.userData.helper = true; pick.castShadow = false; g.add(pick); g.userData.gizmo = pick;
-      const ps = new Particles(); g.add(ps.group); g.userData.fx = ps;
+      g.userData.fx = new Particles(g, this.fxCtx());
     } else if (o.type === "terrain" || o.type === "scatter") {
       const holder = new THREE.Group(); g.add(holder); g.userData.holder = holder;
     } else if (o.type === "model") {
@@ -203,8 +203,8 @@ export class Stage {
       return;
     }
     if (o.type === "particles") {
-      const k = JSON.stringify(o.particles || {}); if (g.userData.fkey !== k) { g.userData.fkey = k; g.userData.fx.configure(o.particles); if (this.project.kind === "movie") g.userData.fx.seek(this.curT || 0); }
-      return;
+      const k = JSON.stringify(o.particles || {}), f = g.userData.fx; f.root.visible = g.visible; f.ownerName = o.name; if (g.userData.fkey !== k) { g.userData.fkey = k; f.configure(o.particles); f.sT = undefined; if (this.project.kind === "movie") f.seek(this.curT || 0); }
+      this.dirty = true; return;
     }
     if (o.type === "terrain") {
       const key = JSON.stringify(o.terrain || {});
@@ -348,10 +348,33 @@ export class Stage {
     }
     this.dirty = true;
   }
+  fxCtx() {
+    return { scene: this.scene, dirty: () => { this.dirty = true; }, colliders: self => this.fxColliders(self), mesh: name => { const o = this.project.objects.find(x => x.name === name && x.type !== "particles"); return o ? this.nodes.get(o.id) : null; } };
+  }
+  /** things particles can bounce off: terrain, shapes (boxes/spheres) and models (their bounding box) */
+  fxColliders(self) {
+    const out = [], box = new THREE.Box3(), inv = new THREE.Matrix4();
+    for (const o of this.project.objects) {
+      if (o.visible === false || o.type === "particles" || o.type === "light" || o.type === "camera" || o.type === "scatter") continue;
+      const k = o.behaviour && o.behaviour.kind; if (k === "player" || k === "zone" || k === "marker" || k === "goal" || k === "pickup" || k === "npc") continue;
+      const g = this.nodes.get(o.id); if (!g) continue; g.updateWorldMatrix(true, false);
+      if (o.type === "terrain") { if (g.userData.heightAt) { const px = o.position[0], py = o.position[1], pz = o.position[2], half = ((o.terrain && o.terrain.size) || 100) / 2; out.push({ k: "terrain", fn: (x, z) => (Math.abs(x - px) > half || Math.abs(z - pz) > half) ? null : g.userData.heightAt(x - px, z - pz) + py }); } continue; }
+      if (o.type === "model") { box.setFromObject(g); if (box.isEmpty()) continue; const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()); out.push({ k: "box", inv: new THREE.Matrix4(), nm: new THREE.Matrix3(), cx: c.x, cy: c.y, cz: c.z, hx: sz.x / 2, hy: sz.y / 2, hz: sz.z / 2 }); continue; }
+      inv.copy(g.matrixWorld).invert(); const nm = new THREE.Matrix3().getNormalMatrix(g.matrixWorld);
+      if (o.type === "sphere") out.push({ k: "sphere", inv: inv.clone(), nm, cx: 0, cy: 0, cz: 0 });
+      else if (o.type === "plane") out.push({ k: "box", inv: inv.clone(), nm, cx: 0, cy: 0, cz: 0, hx: 0.5, hy: 0.03, hz: 0.5 });
+      else if (o.type === "torus") out.push({ k: "box", inv: inv.clone(), nm, cx: 0, cy: 0, cz: 0, hx: 0.52, hy: 0.12, hz: 0.52 });
+      else out.push({ k: "box", inv: inv.clone(), nm, cx: 0, cy: 0, cz: 0, hx: 0.5, hy: 0.5, hz: 0.5 });
+      if (out.length > 60) break;
+    }
+    return out;
+  }
+  fxPrepare() { this.nodes.forEach(g => { const f = g.userData.fx; if (f && g.visible) f.prepare(this.camera); }); }
+  fxByName(name) { const o = this.project.objects.find(x => x.type === "particles" && x.name === name); const g = o && this.nodes.get(o.id); return g && g.userData.fx; }
   /** advance particle effects (editor and play); movies use seek instead */
   tickFx(dt) {
     if (this.project.kind === "movie") return false; let any = false;
-    this.nodes.forEach(g => { const f = g.userData.fx; if (f && g.visible) { f.step(dt); any = true; } });
+    this.nodes.forEach(g => { const f = g.userData.fx; if (f && g.visible) { f.update(dt); any = true; } });
     if (any) this.dirty = true; return any;
   }
   fxSeek(t) { this.nodes.forEach(g => { const f = g.userData.fx; if (f && g.visible && f.cfg) f.seek(t); }); }
@@ -435,7 +458,7 @@ export class Stage {
     if (this.gtao) this.gtao.camera = this.camera;
     if (this.gi && this.gi.enabled) this.giTick();
     if (this.box) this.box.update();
-    this.renderPass.camera = this.camera;
+    this.renderPass.camera = this.camera; this.fxPrepare();
     this.composer.render();
     this.dirty = (this.grade.enabled && this.playing) || !!(this.gi && this.gi.enabled && (this.playing || this.giFrame < 400));
   }

@@ -19,7 +19,9 @@ The New project screen offers a **Blank project** first (an empty world: add eve
 **App and web:** the desktop app is the full version of Play. The website is a demo: it gets the features that are realistic in a browser, and bigger features may be app-only. Help > "What is in the app and what is coming" lists them.
 
 ## Particles
-Add > Effects gives fire, smoke, sparks, snow, rain and magic dust. Rain and snow fall from a box above the object. Honest limit: these are simple soft-point particles simulated on the CPU (up to 20,000), not Niagara: no collisions, meshes or GPU simulation yet.
+Add > Effects gives ten ready effects (fire, smoke, sparks, explosion, debris, snow, rain, leaves, fireflies, magic dust). Every number can be changed in the Particles tab: where they come from (point, sphere, box, cone, disc, ring, or the surface of an object), how many and how often (rate, bursts, stop and repeat), movement (speed, gravity, drag, wind, turbulence, swirl, pull to the centre), **collisions** (ground height, or objects and terrain; bounce, friction, life lost on a hit, a splash or spray on impact), how they look (flat pictures, streaks, or 3D shapes: cube, ball, shard, leaf, cone; eight built-in pictures; glow or solid blend; colour and opacity over life) and an emitter light. Script and Flow: *start effect*, *stop effect*, *burst effect*.
+
+Honest limits: simulated on the CPU (up to 20,000 particles, plenty for most scenes, not the millions of Niagara on a GPU). Objects are hit as boxes, balls, terrain and models' bounding boxes, not triangle by triangle. Not yet: ribbons and trails, soft fade where particles meet surfaces, flipbook animation and your own pictures. The live path tracer does not draw particles.
 
 ## Common to both
 - Shapes (cube, sphere, plane, cylinder, cone, torus), lights (sun, point, spot), cameras, and imported models (`.glb`, `.obj`).
