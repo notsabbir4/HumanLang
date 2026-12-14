@@ -38,8 +38,8 @@ export function mountFlow(host, ctx) {
       if (isValue(n)) head.append(pin(n, "out", "out", "data"));
       else if (n.cls === "st") head.prepend(pin(n, "in", "in", "exec"));
       node.append(head);
-      const ex = n.cls === "ev" ? ["then"] : n.cls === "st" ? (n.k === "if" ? ["true", "false", "then"] : n.k === "repeat" ? ["body", "then"] : ["then"]) : [];
-      ex.forEach(p => node.append(el("div", { class: "fl-row out" }, el("span", {}, p === "then" ? (n.cls === "st" && (n.k === "if" || n.k === "repeat") ? "after" : (n.cls === "ev" ? "then" : "next")) : p === "true" ? "if yes" : p === "false" ? "if no" : "each time"), pin(n, p, "out", "exec"))));
+      const ex = n.cls === "ev" ? ["then"] : n.cls === "st" ? (n.k === "if" ? ["true", "false", "then"] : (n.k === "repeat" || n.k === "forEach") ? ["body", "then"] : ["then"]) : [];
+      ex.forEach(p => node.append(el("div", { class: "fl-row out" }, el("span", {}, p === "then" ? (n.cls === "st" && (n.k === "if" || n.k === "repeat" || n.k === "forEach") ? "after" : (n.cls === "ev" ? "then" : "next")) : p === "true" ? "if yes" : p === "false" ? "if no" : "each time"), pin(n, p, "out", "exec"))));
       if (n.cls === "var") node.append(el("div", { class: "fl-row" }, el("input", { type: "text", list: "fl-vars", value: (n.v && n.v.name) || "score", placeholder: "variable", onchange: e => { n.v.name = e.target.value.trim() || "score"; changed(); }, onpointerdown: e => e.stopPropagation() })));
       if (OPS[n.cls]) { const sel2 = el("select", { onchange: e => { n.v.op = e.target.value; changed(); }, onpointerdown: e => e.stopPropagation() }, OPS[n.cls].map(o => el("option", { value: o[0], selected: (n.v.op || OPS[n.cls][0][0]) === o[0] }, o[1]))); node.append(el("div", { class: "fl-row" }, sel2)); }
       SC().fieldsOf(n).forEach(fl => node.append(fieldRow(n, fl, wired[n.id + ":" + fl[0]])));

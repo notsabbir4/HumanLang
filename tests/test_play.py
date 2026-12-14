@@ -317,6 +317,22 @@ class Browser(unittest.TestCase):
         self.assertEqual(pg.evaluate(vis + "('CaveRock')"), True)
         pg.close()
 
+    def test_functions_and_lists(self):
+        pg = self.open("game", "coins")
+        script = ("define double with n\n    give back n * 2\n"
+                  "define fill with count\n    make list L\n    repeat count times\n        add 7 to list L\n    give back 1\n"
+                  "define total\n    let t be 0\n    for each x in L\n        add x to t\n    give back t\n"
+                  "when the game starts\n    set a to double(4)\n    run fill with 3\n    add double(5) to list L\n"
+                  "    set len to length of L\n    set second to item 4 of L\n    set sum to total()\n    remove item 1 from list L\n    set len2 to length of L\n"
+                  "    if L contains 10\n        set has10 to 1\n")
+        pg.evaluate("(s=>{const P=__studio.project;P.logic.mode='script';P.logic.script=s;__studio.stage.sync();})(%s)" % json.dumps(script))
+        errs = pg.evaluate("HLScript?HLScript.compileScript(__studio.project.logic.script,[]).errors:[]") if False else None
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(1800)
+        g = lambda n: pg.evaluate("__studio.stage.logic.vars.get('%s')" % n)
+        self.assertEqual(g("a"), 8); self.assertEqual(g("len"), 4); self.assertEqual(g("second"), 10)
+        self.assertEqual(g("sum"), 31); self.assertEqual(g("len2"), 3); self.assertEqual(g("has10"), 1)
+        pg.evaluate("__studioApi.togglePlay()"); pg.close()
+
     def test_script_has_level_and_save_actions(self):
         out = node(r"""const S=require(%s);const r=S.compileScript('when the level Cave starts\n    go to level Main\n    save the game\n    load the game\n    remember volume\n    if a saved game exists\n        show message "Hi"',['Box']);console.log(r.errors.length+" "+JSON.stringify(r.ir))""" % json.dumps(os.path.join(ROOT, "website", "static", "play", "script.js")))
         self.assertTrue(out.startswith("0 "), out)

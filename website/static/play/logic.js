@@ -20,6 +20,8 @@ export class Logic {
     this.hp = new Map(); this.spawned = []; this.shown = []; this.tracers = [];
     const SS = this.P.settings; this.pmax = SS.playerHealth > 0 ? SS.playerHealth : 0; this.php = this.pmax; this.gunT = 0; this.weapon = !!SS.weapon;
     this.P.objects.forEach(o => { if (o.behaviour && o.behaviour.health > 0 && o.behaviour.kind !== "npc") this.hp.set(o.id, { hp: o.behaviour.health, max: o.behaviour.health }); });
+    this.funcs = new Map(); this.ir.handlers.forEach(h => { if (h.ev.k === "define" && h.ev.f && h.ev.f.name) this.funcs.set(lc(h.ev.f.name), { params: String(h.ev.f.params || "").split(",").map(x => x.trim()).filter(Boolean), body: h.body || [] }); });
+    this.curProc = null; this.callDepth = 0;
     this.setupKit(); this.buildHud();
     this.active = this.ir.handlers.length > 0 || this.weapon || this.pmax > 0 || this.npcs.length > 0 || this.items.length > 0 || this.doors.length > 0;
     this.ir.vars.forEach(v => this.vars.set(v.name, this.ev(v.e)));
@@ -101,7 +103,7 @@ export class Logic {
     if (e == null) return 0; if (typeof e === "string" || typeof e === "number") return e;
     switch (e.t) {
       case "num": case "str": case "bool": return e.v;
-      case "var": return this.vars.has(e.v) ? this.vars.get(e.v) : 0;
+      case "var": { const fr = this.frame; if (fr && fr.vars.has(e.v)) return fr.vars.get(e.v); return this.vars.has(e.v) ? this.vars.get(e.v) : 0; }
       case "not": return !this.ev(e.a);
       case "bin": {
         const a = this.ev(e.a), b = this.ev(e.b);
@@ -113,9 +115,35 @@ export class Logic {
     }
     return 0;
   }
+  get frame() { return this.curProc ? this.curProc.frame || null : null; }
+  getVar(n) { const fr = this.frame; if (fr && fr.vars.has(n)) return fr.vars.get(n); return this.vars.has(n) ? this.vars.get(n) : 0; }
+  setVar(n, val) { const fr = this.frame; if (fr && fr.vars.has(n)) fr.vars.set(n, val); else this.vars.set(n, val); }
+  listOf(n, make) { let L = this.getVar(n); if (!Array.isArray(L)) { if (!make) return []; L = []; this.setVar(n, L); } return L; }
+  *callFn(name, args) {
+    const fn = this.funcs.get(lc(name)); if (!fn || !this.curProc) return 0;
+    if (this.callDepth >= 40) { console.warn("Play logic: function calls go too deep in", name); return 0; }
+    const p = this.curProc, fr = { vars: new Map(), parent: p.frame || null, ret: 0, returned: false };
+    fn.params.forEach((pn, i) => fr.vars.set(pn, args[i] != null ? args[i] : 0));
+    p.frame = fr; this.callDepth++;
+    try { yield* this.run(fn.body); } finally { p.frame = fr.parent; this.callDepth--; }
+    return fr.ret;
+  }
+  // a function used inside a sum: runs to the end right now (waits inside are skipped)
+  callNow(name, args) {
+    const p = this.curProc; if (!p) return 0;
+    const g = this.callFn(name, args); let n = 0, r;
+    while (n++ < 20000) { r = g.next(); if (r.done) return r.value; }
+    g.return(0); return 0;
+  }
   fn(k, f) {
     const v = x => this.ev(x), st = this.st;
     switch (k) {
+      case "callf": { const a = []; for (let i = 1; i <= 6; i++) if (f["arg" + i] != null) a.push(v(f["arg" + i])); return this.callNow(f.name, a); }
+      case "listof": { const a = []; for (let i = 1; i <= 6; i++) if (f["arg" + i] != null) a.push(v(f["arg" + i])); while (a.length && a[a.length - 1] === "") a.pop(); return a; }
+      case "item": { const L = this.listOf(f.list, false), i = Math.floor(Number(v(f.n)) || 0) - 1; return i >= 0 && i < L.length ? L[i] : 0; }
+      case "length": return this.listOf(f.list, false).length;
+      case "contains": { const x = lc(v(f.value)); return this.listOf(f.list, false).some(y => lc(y) === x); }
+      case "randitem": { const L = this.listOf(f.list, false); return L.length ? L[Math.floor(Math.random() * L.length)] : 0; }
       case "has": return this.inv.has(lc(v(f.item)));
       case "savedgame": return this.S.hasSave(v(f.slot));
       case "inlevel": return lc(this.S.curLevel) === lc(v(f.name));
@@ -138,11 +166,23 @@ export class Logic {
   }
   *run(list) {
     for (const s of list || []) {
+      { const fr0 = this.frame; if (fr0 && fr0.returned) return; }
       if (this.ended && s.k !== "wait") { /* still finish cleanly */ }
       const f = s.f || {}, v = x => this.ev(x);
       switch (s.k) {
-        case "set": this.vars.set(f.name, v(f.value)); break;
-        case "add": this.vars.set(f.name, (Number(this.vars.get(f.name)) || 0) + (Number(v(f.value)) || 0)); break;
+        case "set": this.setVar(f.name, v(f.value)); break;
+        case "add": this.setVar(f.name, (Number(this.getVar(f.name)) || 0) + (Number(v(f.value)) || 0)); break;
+        case "let": { const fr = this.frame; if (fr) fr.vars.set(f.name, v(f.value)); else this.vars.set(f.name, v(f.value)); break; }
+        case "giveBack": { const fr = this.frame; if (fr) { fr.ret = v(f.value); fr.returned = true; } return; }
+        case "call": { const a = []; for (let i = 1; i <= 6; i++) if (f["arg" + i] != null) a.push(v(f["arg" + i])); yield* this.callFn(f.name, a); break; }
+        case "listAdd": this.listOf(f.list, true).push(v(f.value)); break;
+        case "listRemove": { const L = this.listOf(f.list, true), i = Math.floor(Number(v(f.index)) || 0) - 1; if (i >= 0 && i < L.length) L.splice(i, 1); break; }
+        case "listClear": this.setVar(f.list, []); break;
+        case "forEach": {
+          const L = this.listOf(f.list, false).slice(0, 5000), fr = this.frame;
+          for (const it of L) { if (fr) fr.vars.set(f.name, it); else this.vars.set(f.name, it); yield* this.run(s.body); if (fr && fr.returned) return; yield 0.0001; }
+          break;
+        }
         case "if": yield* this.run(v(f.cond) ? s.then : s.else); break;
         case "repeat": { const n = Math.min(1000, Math.max(0, Math.floor(Number(v(f.n)) || 0))); for (let i = 0; i < n; i++) { yield* this.run(s.body); yield 0.0001; } break; }
         case "wait": yield Math.max(0.0001, Number(v(f.secs)) || 0); break;
@@ -198,7 +238,7 @@ export class Logic {
   spawn(list) { if (!list || !list.length) return; const gen = this.run(list); this.procs.push({ gen, wait: 0 }); this.pump(this.procs[this.procs.length - 1], 0); }
   pump(p, dt) {
     if (p.done) return; p.wait -= dt; let guard = 0;
-    while (p.wait <= 0 && guard++ < 5000) { let r; try { r = p.gen.next(); } catch (e) { console.warn("Play logic error:", e); p.done = true; return; } if (r.done) { p.done = true; return; } p.wait = r.value || 0; }
+    while (p.wait <= 0 && guard++ < 5000) { const prev = this.curProc; let r; try { this.curProc = p; r = p.gen.next(); } catch (e) { this.curProc = prev; console.warn("Play logic error:", e); p.done = true; return; } this.curProc = prev; if (r.done) { p.done = true; return; } p.wait = r.value || 0; }
   }
   fire(kind, match) { this.ir.handlers.forEach(h => { if (h.ev.k === kind && (!match || match(h.ev.f || {}))) this.spawn(h.body); }); }
   has(kind) { return this.ir.handlers.some(h => h.ev.k === kind); }

@@ -27,6 +27,7 @@
     died: { title: "When the player dies", f: [] },
     destroyed: { title: "When this is destroyed", f: [["obj", "Who", "obj", ""]] },
     change: { title: "When a slider, switch or choice changes", f: [["name", "Item", "lit", "Volume"]] },
+    define: { title: "Define a function (reusable steps)", f: [["name", "Name", "lit", "myFunction"], ["params", "Inputs (comma separated)", "lit", ""]] },
     level: { title: "When a level starts", f: [["name", "Level", "lit", "Main"]] },
     click: { title: "When a button is clicked", f: [["name", "Button", "lit", "Play"]] },
     message: { title: "When a message arrives", f: [["text", "Message", "lit", "go"]] }
@@ -78,6 +79,13 @@
     uiText: { title: "Change the text of a menu item", cat: "Menus", f: [["name", "Item", "name", "Label"], ["text", "Text", "str", "Hello"]] },
     restartGame: { title: "Restart the game", cat: "Menus", f: [] },
     quitGame: { title: "Leave the game", cat: "Menus", f: [] },
+    call: { title: "Run a function", cat: "Functions", f: [["name", "Function", "name", "myFunction"],["arg1","Input 1","any",""],["arg2","Input 2","any",""],["arg3","Input 3","any",""],["arg4","Input 4","any",""],["arg5","Input 5","any",""],["arg6","Input 6","any",""]] },
+    giveBack: { title: "Give back a value (and stop)", cat: "Functions", f: [["value", "Value", "any", 0]] },
+    let: { title: "Make a variable just for this function", cat: "Functions", f: [["name", "Name", "name", "temp"], ["value", "Value", "any", 0]] },
+    listAdd: { title: "Add to a list", cat: "Lists", f: [["value", "Value", "any", ""], ["list", "List", "name", "scores"]] },
+    listRemove: { title: "Remove item N from a list", cat: "Lists", f: [["index", "Position", "num", 1], ["list", "List", "name", "scores"]] },
+    listClear: { title: "Empty a list", cat: "Lists", f: [["list", "List", "name", "scores"]] },
+    forEach: { title: "For each item in a list", cat: "Lists", f: [["name", "Call each one", "name", "item"], ["list", "List", "name", "scores"]] },
     goLevel: { title: "Go to a level", cat: "Levels and saving", f: [["name", "Level", "name", "Level2"]] },
     saveGame: { title: "Save the game", cat: "Levels and saving", f: [["slot", "Slot", "name", "main"]] },
     loadGame: { title: "Load the saved game", cat: "Levels and saving", f: [["slot", "Slot", "name", "main"]] },
@@ -94,6 +102,12 @@
     dead: { title: "Is eliminated", f: [["obj", "Who", "obj", ""]], type: "bool" },
     objdone: { title: "Objective is done", f: [["text", "Objective", "str", ""]], type: "bool" },
     health: { title: "Health of", f: [["obj", "Who", "obj", "player"]], type: "num" },
+    callf: { title: "Value of a function", f: [["name", "Function", "name", "myFunction"],["arg1","Input 1","any",""],["arg2","Input 2","any",""],["arg3","Input 3","any",""],["arg4","Input 4","any",""],["arg5","Input 5","any",""],["arg6","Input 6","any",""]], type: "any" },
+    listof: { title: "A list of values", f: [["arg1", "Value 1", "any", ""], ["arg2", "Value 2", "any", ""], ["arg3", "Value 3", "any", ""], ["arg4", "Value 4", "any", ""], ["arg5", "Value 5", "any", ""], ["arg6", "Value 6", "any", ""]], type: "any" },
+    item: { title: "Item N of a list", f: [["n", "Position", "num", 1], ["list", "List", "name", "scores"]], type: "any" },
+    length: { title: "Length of a list", f: [["list", "List", "name", "scores"]], type: "num" },
+    contains: { title: "List contains", f: [["list", "List", "name", "scores"], ["value", "Value", "any", ""]], type: "bool" },
+    randitem: { title: "A random item of a list", f: [["list", "List", "name", "scores"]], type: "any" },
     savedgame: { title: "A saved game exists", f: [["slot", "Slot", "name", "main"]], type: "bool" },
     inlevel: { title: "The current level is", f: [["name", "Level", "name", "Main"]], type: "bool" },
     count: { title: "Number of (name starts with)", f: [["name", "Name", "str", "Enemy"]], type: "num" },
@@ -119,6 +133,7 @@
       if (!s || /^(note:|#|\/\/)/i.test(s)) return null;
       return { n: i + 1, ind: ind, s: s.replace(/:\s*$/, "") };
     }).filter(Boolean);
+    var funcNames = []; lines.forEach(function (l) { var d = l.s.match(/^define (?:a )?(?:function )?(\w+)/i); if (d && funcNames.indexOf(d[1]) < 0) funcNames.push(d[1]); });
     function err(n, msg) { errors.push({ line: n, msg: msg }); }
     function canon(nm) { var l = nm.toLowerCase(); for (var i = 0; i < objNames.length; i++) if (objNames[i].toLowerCase() === l) return objNames[i]; return nm; }
 
@@ -140,6 +155,12 @@
       var atoms = [];
       var s = " " + src + " ", O = objRe();
       function take(re, mk) { s = s.replace(re, function () { var a = [].slice.call(arguments); atoms.push(mk(a)); return " §" + (atoms.length - 1) + "§ "; }); }
+      if (/^\s*list of /i.test(s)) { var lo = s.replace(/^\s*list of /i, ""), lf = {}; lo.split(",").forEach(function (a, i) { if (i < 6) lf["arg" + (i + 1)] = parseValue(a.trim(), m, n); }); return { t: "fn", k: "listof", f: lf }; }
+      if (funcNames.length) take(new RegExp("\\b(" + funcNames.join("|") + ")\\(([^()]*)\\)", "gi"), function (a) { var cf = { name: a[1] }; (a[2] || "").split(",").forEach(function (x, i) { if (x.trim() && i < 6) cf["arg" + (i + 1)] = parseValue(x.trim(), m, n); }); return { t: "fn", k: "callf", f: cf }; });
+      take(/\brandom item of (?:the )?(?:list )?(\w+)/gi, function (a) { return { t: "fn", k: "randitem", f: { list: a[1] } }; });
+      take(/\bitem (§\d+§|¶\d+¶|\d+(?:\.\d+)?|\w+) of (?:the )?(?:list )?(\w+)/gi, function (a) { return { t: "fn", k: "item", f: { n: parseValue(a[1], m, n), list: a[2] } }; });
+      take(/\b(?:the )?(?:length|size) of (?:the )?(?:list )?(\w+)/gi, function (a) { return { t: "fn", k: "length", f: { list: a[1] } }; });
+      take(/\b(\w+) contains (¶\d+¶|\d+(?:\.\d+)?|\w+)/gi, function (a) { return { t: "fn", k: "contains", f: { list: a[1], value: parseValue(a[2], m, n) } }; });
       s = s.replace(/\bthe player(?:'s)? (?=(?:x|y|z)\b)/gi, "the player ");
       take(new RegExp("\\bdistance (?:from|between) (the player|" + O + ") (?:to|and) (the player|" + O + ")", "gi"), function (a) { return { t: "fn", k: "dist", f: { a: objVal(a[1].replace(/^the player$/i, "player"), m, n), b: objVal(a[2].replace(/^the player$/i, "player"), m, n) } }; });
       take(/\bthe player has (¶\d+¶|\w+)/gi, function (a) { return { t: "fn", k: "has", f: { item: itemExpr(a[1], m) } }; });
@@ -215,6 +236,14 @@
       if ((r = s.match(/^show (\w+) on the screen$/i))) return { k: "showVar", f: { name: r[1] } };
       if ((r = s.match(new RegExp("^(start|stop|burst) (?:the )?effect (" + O + ")$", "i")))) return { k: { start: "fxOn", stop: "fxOff", burst: "fxBurst" }[r[1].toLowerCase()], f: { obj: OB(r[2]) } };
       if (/^respawn the player$/i.test(s)) return { k: "respawn", f: {} };
+      function splitArgs(t) { var out = [], d = 0, cur = ""; for (var i = 0; i < t.length; i++) { var ch = t[i]; if (ch === "(") d++; if (ch === ")") d--; if (ch === "," && d === 0) { out.push(cur); cur = ""; } else cur += ch; } if (cur.trim()) out.push(cur); return out; }
+      if ((r = s.match(/^(?:run|call|do) (\w+)(?: with (.+))?$/i)) && funcNames.some(function (q) { return q.toLowerCase() === r[1].toLowerCase(); })) { var cf = { name: r[1] }; splitArgs(r[2] || "").forEach(function (a, i) { if (i < 6) cf["arg" + (i + 1)] = V(a.trim()); }); return { k: "call", f: cf }; }
+      if ((r = s.match(/^(?:give back|return)(?: (.+))?$/i))) return { k: "giveBack", f: { value: r[1] ? V(r[1]) : N(0) } };
+      if ((r = s.match(/^let (\w+) (?:be|to|=) (.+)$/i))) return { k: "let", f: { name: r[1], value: V(r[2]) } };
+      if ((r = s.match(/^make (?:a )?(?:new )?(?:empty )?list (\w+)$/i))) return { k: "listClear", f: { list: r[1] } };
+      if ((r = s.match(/^(?:clear|empty) (?:the )?list (\w+)$/i))) return { k: "listClear", f: { list: r[1] } };
+      if ((r = s.match(/^add (.+) to (?:the )?list (\w+)$/i))) return { k: "listAdd", f: { value: V(r[1]), list: r[2] } };
+      if ((r = s.match(/^remove item (.+) from (?:the )?list (\w+)$/i))) return { k: "listRemove", f: { index: V(r[1]), list: r[2] } };
       if ((r = s.match(/^add objective (.+)$/i))) return { k: "objAdd", f: { text: V(r[1]) } };
       if ((r = s.match(/^(?:complete|finish) objective (.+)$/i))) return { k: "objDone", f: { text: V(r[1]) } };
       if ((r = s.match(/^fail objective (.+)$/i))) return { k: "objFail", f: { text: V(r[1]) } };
@@ -260,6 +289,7 @@
         if ((r = s.match(/^(?:otherwise|else) if (.+)$/i)) || /^(?:otherwise|else)$/i.test(s)) { err(ln.n, "\"otherwise\" must come right after an \"if\"."); pos++; if (pos < lines.length && lines[pos].ind > ind) block(lines[pos].ind); continue; }
         pos++;
         if ((r = s.match(/^if (.+)$/i))) { out.push(ifChain(ln, r[1], ind)); continue; }
+        if ((r = s.match(/^for each (\w+) in (?:the )?(?:list )?(\w+)$/i))) { out.push({ k: "forEach", f: { name: r[1], list: r[2] }, body: sub(ind) }); continue; }
         if ((r = s.match(/^repeat (.+?) times?$/i))) { var mm = mask(r[1]); var st = { k: "repeat", f: { n: parseValue(mm.s, mm, ln.n) }, body: sub(ind) }; out.push(st); continue; }
         var stmt = parseStmt(ln); if (pos < lines.length && lines[pos].ind > ind) { err(lines[pos].n, "This line is indented but nothing above it needs a block."); block(lines[pos].ind); }
         if (stmt) out.push(stmt);
@@ -277,6 +307,7 @@
       return st;
     }
     function parseEvent(ln) {
+      var dm = ln.s.match(/^define (?:a )?(?:function )?(\w+)(?: with (.+))?$/i); if (dm) return { k: "define", f: { name: dm[1], params: dm[2] ? dm[2].replace(/\band\b/gi, ",").replace(/\s+/g, "").replace(/,+/g, ", ") : "" } };
       var m = mask(ln.s), s = m.s, O = objRe(), r, n = ln.n;
       function OB(x) { return objVal(x, m, n); }
       if ((r = s.match(/^every (.+?) seconds?$/i))) return { k: "every", f: { secs: parseFloat(r[1]) || 1 } };
@@ -358,7 +389,7 @@
         var def = STMTS[cur.k], st = { k: cur.k, f: {}, nid: cur.id };
         def.f.forEach(function (fl) { var w = into[cur.id + ":" + fl[0]]; if (w && nodes[w.a]) st.f[fl[0]] = exprOf(nodes[w.a], 0); else st.f[fl[0]] = (fl[2] === "obj" || fl[2] === "name") ? (cur.v && cur.v[fl[0]] != null ? cur.v[fl[0]] : fl[3]) : inlineExpr(fl[2], cur.v && cur.v[fl[0]] != null ? cur.v[fl[0]] : fl[3]); });
         if (cur.k === "if") { st.then = chain(cur.id, "true", seen); st.else = chain(cur.id, "false", seen); }
-        if (cur.k === "repeat") st.body = chain(cur.id, "body", seen);
+        if (cur.k === "repeat" || cur.k === "forEach") st.body = chain(cur.id, "body", seen);
         out.push(st);
         var nx = outOf[cur.id + ":then"]; cur = nx && nx[0] && nodes[nx[0].b];
       }
@@ -403,7 +434,7 @@
         wire(prev, prevPin, n, "in"); prev = n; prevPin = "then"; x += col;
         var used = 1 + Math.floor((stack * 70) / rowH);
         if (s.k === "if") { var r1 = stmts(s.then || [], x, row, n, "true"); var r2 = stmts(s.else || [], x, Math.max(r1, row + 1), n, "false"); row = Math.max(row + used, r1, r2); }
-        else if (s.k === "repeat") { var r3 = stmts(s.body || [], x, row, n, "body"); row = Math.max(row + used, r3); }
+        else if (s.k === "repeat" || s.k === "forEach") { var r3 = stmts(s.body || [], x, row, n, "body"); row = Math.max(row + used, r3); }
         else row += (list.length > 1 && false) ? 0 : 0;
         if (s.k === "if" || s.k === "repeat") { /* the next step goes after both branches */ x += 0; }
         if (s.k !== "if" && s.k !== "repeat") { /* a plain chain stays on this row */ }

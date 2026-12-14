@@ -26,6 +26,29 @@ Also: **trails** behind each particle (ribbons that taper and fade), **soft edge
 ## Menus and buttons
 Games have a **Menus** button in the toolbar. A project holds any number of *screens*; each screen holds text, buttons, boxes, pictures and bars placed by an anchor (a corner, an edge or the centre) plus an offset, so they stay put on any window shape. A screen is shown at the start with the game waiting (title screen), always (health and score), or hidden until a button, a key or a script opens it. Buttons can close their screen, open another, restart or leave the game with no code, and fire *the button X is clicked* for scripts. Also: sliders, switches, text entry, scrolling lists and dropdowns (each sets a variable that scripts and bars can read), fonts (six built in, or add your own font file), outlines, shadows, hover colours, click sounds, screen animations (fade, slide, zoom), and keyboard and gamepad navigation while a menu is open (arrows or D-pad to move, Enter or A to press). Auto-layout stacks arrange items in a column, row or grid. Honest limit: text is drawn by the browser, so it uses browser text rendering and system or uploaded fonts.
 
+## Functions and lists
+Reusable steps, in Script and in Flow (nodes: "Define a function", "Run a function", "Give back", lists).
+```
+define double with n
+    give back n * 2
+
+when the game starts
+    set a to double(4)          # a function used inside a sum
+    run spawnWave with 3        # a function used as a step (it may wait)
+    make list Targets
+    add 5 to list Targets
+    for each t in Targets
+        add t to score
+    set first to item 1 of Targets
+    set howMany to length of Targets
+    if Targets contains 5
+        remove item 1 from list Targets
+```
+- Functions can take up to 6 inputs, use `let x be ...` for their own private variables, and call each other (up to 40 deep).
+- A function used inside a sum runs straight through, so any *wait* inside it is skipped. As a step (`run name`) it can wait.
+- Lists count from 1. `random item of L`, `list of 1, 2, 3` also work. Lists are saved with the game.
+- Limits: a list holds what a variable holds (numbers, words); a `for each` goes over at most 5,000 items.
+
 ## Levels and save games
 Project tab > Levels. Add a level and everything built so far becomes “Main”; every object has a *Belongs to* choice (or “Every level”: the player, lights and sky). Only the current level's objects exist while it plays. *Go to level X* carries variables, items, outfit, health and objectives to the next level, and the player appears at an object named Start (behaviour Marker) in that level. *Save the game* (to a slot) and *load the game* keep variables, items, health, objectives, the player's position, objects that moved, disappeared or were picked up, and open doors, in the browser or app storage. *Remember X* keeps a variable between plays (settings). Saves also keep guards and enemies (who is dead, their state and suspicion, health), copies spawned during play, running timers, health of destructible objects, the stats and the alert. A level can also be loaded *together with* neighbouring levels (Levels section), and moving between levels fades to black and back. Honest limits: a script that is half way through a sequence (for example waiting inside a repeat) starts that sequence fresh after a load; the new level is built while the screen is dark, so there is a short pause rather than true background streaming.
 
