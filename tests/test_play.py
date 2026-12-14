@@ -322,6 +322,25 @@ class Browser(unittest.TestCase):
         self.assertTrue(out.startswith("0 "), out)
         for k in ("level", "goLevel", "saveGame", "loadGame", "remember", "savedgame"): self.assertIn(k, out)
 
+    def test_saves_keep_guards_spawns_timers_and_particles_hit_cylinders(self):
+        pg = self.open("game", "heist")
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(2500)
+        r = pg.evaluate("""(()=>{const L=__studio.stage.logic;L.timers.set('boss',7);const n=L.npcs[0];if(n){L.kill(n,true);}
+          const snap=JSON.parse(JSON.stringify(L.snapshot(true)));return {has:!!n,npcs:Object.keys(snap.npcs).length,dead:n?snap.npcs[n.o.id].dead:null,timers:snap.timers.length,sp:Array.isArray(snap.spawned)}})()""")
+        self.assertTrue(r["has"]); self.assertGreater(r["npcs"], 0); self.assertTrue(r["dead"]); self.assertEqual(r["timers"], 1); self.assertTrue(r["sp"])
+        pg.evaluate("__studio.stage.saveGame('main')"); pg.evaluate("__studio.stage.loadGame('main')"); pg.wait_for_timeout(3000)
+        self.assertEqual(pg.evaluate("__studio.stage.logic.npcs.filter(n=>n.dead).length"), 1)
+        self.assertEqual(pg.evaluate("__studio.stage.logic.timers.get('boss')>0"), True)
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(500)
+        # particles bounce off a cylinder and settle on terrain with the graphics-card mode
+        pg.evaluate("__studioApi.addObject('cylinder',{name:'Pillar',position:[0,1,0],scale:[2,2,2]})")
+        pg.evaluate("(()=>{const o=__studioApi.addEffect('debris');Object.assign(o.particles,{shape:'point',burstEvery:0,burst:0,rate:0,collide:'world',speed:0});o.position=[0,5,0];__studio.stage.sync();})()")
+        pg.wait_for_timeout(300)
+        r = pg.evaluate("""(()=>{const o=__studio.project.objects.find(o=>o.type==='particles'),f=__studio.stage.nodes.get(o.id).userData.fx;f.reset();f.c.rate=0;f.burstNow(40);
+          let below=0;for(let i=0;i<120;i++)f.update(1/30);for(let i=0;i<f.max;i++)if(f.age[i]>=0){const x=f.pos[i*3],y=f.pos[i*3+1],z=f.pos[i*3+2];if(Math.hypot(x,z)<0.95&&y>0.05&&y<1.95)below++}return below})()""")
+        self.assertEqual(r, 0)
+        pg.close()
+
     def test_panels_resize_and_objects_drag(self):
         pg = self.open("game", "empty")
         w0 = pg.evaluate("document.getElementById('side').getBoundingClientRect().width")

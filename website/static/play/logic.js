@@ -238,6 +238,12 @@ export class Logic {
       const st = this.st; d.pos = [st.pos.x, st.pos.y, st.pos.z]; d.world = {}; d.doors = [];
       this.P.objects.forEach(o => { const g = this.S.nodes.get(o.id); if (!g || o.visible === false) return; const b = o.behaviour && o.behaviour.kind; if (b === "player" || o.type === "light" || o.type === "camera" || o.type === "particles") return; d.world[o.id] = [g.visible ? 1 : 0, +g.position.x.toFixed(3), +g.position.y.toFixed(3), +g.position.z.toFixed(3), +g.rotation.y.toFixed(3)]; });
       this.doors.forEach(x => { if (x.open) d.doors.push(x.o.id); });
+      const sp = new Set(this.spawned); Object.keys(d.world).forEach(id => { if (sp.has(id)) delete d.world[id]; });
+      const npcState = n => ({ dead: !!n.dead, state: n.state, susp: n.susp || 0, wi: n.wi || 0, hp: n.hp, hidden: !!n.hidden, rx: n.g.rotation.x });
+      d.npcs = {}; this.npcs.forEach(n => { if (!sp.has(n.o.id)) d.npcs[n.o.id] = npcState(n); });
+      d.spawned = this.spawned.map(id => { const m = this.entry(id); if (!m) return null; const n = this.npcs.find(x => x.o.id === id); return { src: m.o.name, pos: [m.g.position.x, m.g.position.y, m.g.position.z], ry: m.g.rotation.y, vis: m.g.visible ? 1 : 0, npc: n ? npcState(n) : null }; }).filter(Boolean);
+      d.hp = {}; this.hp.forEach((v, id) => { d.hp[id] = v.hp; });
+      d.timers = Array.from(this.timers.entries()); d.stats = Object.assign({}, this.stats); d.time = this.time; d.alert = !!this.alert;
     }
     return d;
   }
@@ -245,6 +251,11 @@ export class Logic {
     (d.vars || []).forEach(kv => this.vars.set(kv[0], kv[1])); this.inv = new Set(d.inv || []); if (d.outfit) this.outfit = d.outfit; if (d.php != null && this.pmax) this.php = Math.min(this.pmax, d.php);
     this.objectives = (d.objectives || []).map(o => ({ text: o.text, state: o.state }));
     if (d.world) Object.keys(d.world).forEach(id => { const m = this.entry(id); if (!m) return; const w = d.world[id]; const isMarker = m.o.behaviour && (m.o.behaviour.kind === "marker" || m.o.behaviour.kind === "zone"); if (!isMarker) m.g.visible = !!w[0]; m.g.position.set(w[1], w[2], w[3]); m.g.rotation.y = w[4]; if (this.syncPhys) this.syncPhys(m); });
+    const setN = (n, s) => { if (!n || !s) return; n.state = s.state || n.state; n.susp = s.susp || 0; n.wi = s.wi || 0; if (s.hp != null) n.hp = s.hp; n.hidden = !!s.hidden; if (s.dead) { n.dead = true; n.state = "dead"; n.susp = 0; if (n.rig) n.rig.stop(); n.g.rotation.x = s.rx != null ? s.rx : -Math.PI / 2; } };
+    (d.spawned || []).forEach(e => { this.spawnCopy(e.src, null, new THREE.Vector3(e.pos[0], e.pos[1], e.pos[2])); const m = this.entry(this.spawned[this.spawned.length - 1]); if (m) { m.g.rotation.y = e.ry; m.g.visible = !!e.vis; if (e.npc) setN(this.npcs[this.npcs.length - 1], e.npc); } });
+    if (d.npcs) Object.keys(d.npcs).forEach(id => setN(this.npcs.find(n => n.o.id === id), d.npcs[id]));
+    if (d.hp) Object.keys(d.hp).forEach(id => { const h = this.hp.get(id); if (h) h.hp = d.hp[id]; });
+    if (d.timers) this.timers = new Map(d.timers); if (d.stats) Object.assign(this.stats, d.stats); if (d.time != null) this.time = d.time; if (d.alert) this.raise && this.raise();
     (d.doors || []).forEach(id => { const m = this.entry(id); if (m) this.setDoor(m, true); });
     this.items.forEach(it => { const g = it.g; if (!g.visible) it.taken = true; });
     if (d.pos) this.teleport(new THREE.Vector3(d.pos[0], d.pos[1], d.pos[2]));
@@ -324,8 +335,8 @@ export class Logic {
     else this.noise(18);
   }
   noise(range) { const p = this.st.pos; this.npcs.forEach(n => { if (!n.dead && n.role === "guard" && n.g.position.distanceTo(p) < (range || 30)) { this.raise(); } }); }
-  spawnCopy(srcName, atName) {
-    const src = this.objs(srcName).find(m => !this.spawned.includes(m.o.id)) || this.objs(srcName)[0], at = this.posOf(atName); if (!src || !at) return;
+  spawnCopy(srcName, atName, atVec) {
+    const src = this.objs(srcName).find(m => !this.spawned.includes(m.o.id)) || this.objs(srcName)[0], at = atVec || this.posOf(atName); if (!src || !at) return;
     const S = this.S, o2 = JSON.parse(JSON.stringify(src.o)); o2.id = uid(); o2.visible = true; o2.position = [at.x, at.y, at.z];
     const g = S.makeNode(o2); S.updateNode(g, o2); S.nodes.set(o2.id, g); S.scene.add(g); this.P.objects.push(o2); this.spawned.push(o2.id);
     const k = lc(o2.name); if (!this.byName.has(k)) this.byName.set(k, []); const ent = { o: o2, g }; this.byName.get(k).push(ent);

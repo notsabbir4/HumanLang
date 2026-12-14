@@ -350,7 +350,7 @@ export class Stage {
     this.dirty = true;
   }
   fxCtx() {
-    return { scene: this.scene, dirty: () => { this.dirty = true; }, colliders: self => this.fxColliders(self), texture: id => this.project.assets[id] ? this.loadTexture(id) : Promise.resolve(null), mesh: name => { const o = this.project.objects.find(x => x.name === name && x.type !== "particles"); return o ? this.nodes.get(o.id) : null; } };
+    return { scene: this.scene, dirty: () => { this.dirty = true; }, colliders: self => this.fxColliders(self), terrainTex: () => this.fxTerrainTex(), texture: id => this.project.assets[id] ? this.loadTexture(id) : Promise.resolve(null), mesh: name => { const o = this.project.objects.find(x => x.name === name && x.type !== "particles"); return o ? this.nodes.get(o.id) : null; } };
   }
   /** things particles can bounce off: terrain, shapes (boxes/spheres) and models (their bounding box) */
   fxColliders(self) {
@@ -360,15 +360,25 @@ export class Stage {
       const k = o.behaviour && o.behaviour.kind; if (k === "player" || k === "zone" || k === "marker" || k === "goal" || k === "pickup" || k === "npc") continue;
       const g = this.nodes.get(o.id); if (!g) continue; g.updateWorldMatrix(true, false);
       if (o.type === "terrain") { if (g.userData.heightAt) { const px = o.position[0], py = o.position[1], pz = o.position[2], half = ((o.terrain && o.terrain.size) || 100) / 2; out.push({ k: "terrain", fn: (x, z) => (Math.abs(x - px) > half || Math.abs(z - pz) > half) ? null : g.userData.heightAt(x - px, z - pz) + py }); } continue; }
-      if (o.type === "model") { box.setFromObject(g); if (box.isEmpty()) continue; const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()); out.push({ k: "box", inv: new THREE.Matrix4(), nm: new THREE.Matrix3(), cx: c.x, cy: c.y, cz: c.z, hx: sz.x / 2, hy: sz.y / 2, hz: sz.z / 2 }); continue; }
+      if (o.type === "model") { let n = 0; g.traverse(m => { if (!m.isMesh || m.userData.helper || n >= 24 || !m.geometry) return; if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); const bb = m.geometry.boundingBox; if (!bb || bb.isEmpty()) return; m.updateWorldMatrix(true, false); const c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3()); n++; out.push({ k: "box", inv: m.matrixWorld.clone().invert(), nm: new THREE.Matrix3().getNormalMatrix(m.matrixWorld), cx: c.x, cy: c.y, cz: c.z, hx: Math.max(0.01, sz.x / 2), hy: Math.max(0.01, sz.y / 2), hz: Math.max(0.01, sz.z / 2) }); }); continue; }
       inv.copy(g.matrixWorld).invert(); const nm = new THREE.Matrix3().getNormalMatrix(g.matrixWorld);
       if (o.type === "sphere") out.push({ k: "sphere", inv: inv.clone(), nm, cx: 0, cy: 0, cz: 0 });
+      else if (o.type === "cylinder") out.push({ k: "cyl", inv: inv.clone(), nm, cx: 0, cy: 0, cz: 0 });
+      else if (o.type === "cone") out.push({ k: "cone", inv: inv.clone(), nm, cx: 0, cy: 0, cz: 0 });
       else if (o.type === "plane") out.push({ k: "box", inv: inv.clone(), nm, cx: 0, cy: 0, cz: 0, hx: 0.5, hy: 0.03, hz: 0.5 });
       else if (o.type === "torus") out.push({ k: "box", inv: inv.clone(), nm, cx: 0, cy: 0, cz: 0, hx: 0.52, hy: 0.12, hz: 0.52 });
       else out.push({ k: "box", inv: inv.clone(), nm, cx: 0, cy: 0, cz: 0, hx: 0.5, hy: 0.5, hz: 0.5 });
       if (out.length > 60) break;
     }
     return out;
+  }
+  /** the first terrain as a picture of heights, so graphics-card particles can land on hills */
+  fxTerrainTex() {
+    const o = this.project.objects.find(x => x.type === "terrain" && x.visible !== false), g = o && this.nodes.get(o.id); if (!g || !g.userData.heightAt) return null;
+    const key = JSON.stringify([o.terrain, o.position]); if (this._terK === key && this._terT) return this._terT;
+    const N = 192, size = (o.terrain && o.terrain.size) || 100, x0 = o.position[0] - size / 2, z0 = o.position[2] - size / 2, data = new Float32Array(N * N);
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) data[j * N + i] = g.userData.heightAt(((i + 0.5) / N - 0.5) * size, ((j + 0.5) / N - 0.5) * size) + o.position[1];
+    const tex = new THREE.DataTexture(data, N, N, THREE.RedFormat, THREE.FloatType); tex.minFilter = tex.magFilter = THREE.NearestFilter; tex.needsUpdate = true; this._terK = key; return (this._terT = { tex, x0, z0, size });
   }
   fxPrepare() {
     let soft = false; this.nodes.forEach(g => { const f = g.userData.fx; if (f && g.visible && f.c.soft > 0) soft = true; });
@@ -567,7 +577,8 @@ export class Stage {
     pt.bounces = this.ptLive ? Math.min(cin.bounces, 3) : cin.bounces; pt.renderScale = this.ptLive ? (cin.liveScale || 0.5) : 1; pt.filterGlossyFactor = 0.4; pt.multipleImportanceSampling = true; pt.transmissiveBounces = 6;
     pt.tiles.set(cin.tiles, cin.tiles);
     this.ptSetCamera();
-    pt.setScene(sc, this.ptCam);
+    this.nodes.forEach(g => { if (g.userData.fx && g.visible) { g.userData.fx.prepare(this.camera, null); g.userData.fx.ptBegin(); } });
+    try { pt.setScene(sc, this.ptCam); } finally { this.nodes.forEach(g => { if (g.userData.fx) g.userData.fx.ptEnd(); }); }
     hidden.forEach(o => { o.visible = true; });
     this.sky.visible = saved.sky; this.grid.visible = saved.grid; if (this.box) this.box.visible = saved.box;
     this.ptNeedsBuild = false; this.ptTarget = this.ptLive ? 24 : cin.samples; this.ptDone = false; this._ptBuiltAt = performance.now();
@@ -654,8 +665,9 @@ export class Stage {
     const p = this.project, S = p.settings, self = this;
     // levels: objects that belong to another level are switched off while this level plays
     const lv = p.levels || []; this.curLevel = lv.length ? (lv.indexOf(this.curLevel) >= 0 ? this.curLevel : (lv.indexOf(S.startLevel) >= 0 ? S.startLevel : lv[0])) : "";
-    this._lvOff = lv.length ? p.objects.filter(o => o.level && o.level !== this.curLevel && o.visible !== false) : []; this._lvOff.forEach(o => { o.visible = false; });
+    const withL = String((p.levelWith || {})[this.curLevel] || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean); this._lvOff = lv.length ? p.objects.filter(o => o.level && o.level !== this.curLevel && withL.indexOf(String(o.level).toLowerCase()) < 0 && o.visible !== false) : []; this._lvOff.forEach(o => { o.visible = false; });
     if (this._lvOff.length) this.sync();
+    if (this._fade) { this._fade.remove(); this._fade = null; } if (this._fadeIn) { this._fadeIn = false; this.fadeOverlay(1, 0).then(() => this.fadeOverlay(0, 500)); }
     this.playing = true; this.setHelpers(false); this.select(this.selectedId);
     this.scene.updateMatrixWorld(true);
     const solids = [], pickups = [], hazards = [], goals = [], movers = [], doors = [], solidOf = new Map();
@@ -836,8 +848,9 @@ export class Stage {
   hasSave(slot) { try { return !!localStorage.getItem(this.saveKey(slot)); } catch (e) { return false; } }
   saveGame(slot) { if (!this.logic) return false; try { localStorage.setItem(this.saveKey(slot), JSON.stringify(this.logic.snapshot(true))); this.logic.say && this.logic.say("Game saved", 1.6); return true; } catch (e) { return false; } }
   loadGame(slot) { let d = null; try { d = JSON.parse(localStorage.getItem(this.saveKey(slot)) || "null"); } catch (e) { } if (!d || !this.playCb) return false; this.carryState = d; this.curLevel = d.level; this.startPlay(this.playCb, true); return true; }
-  changeLevel(name, carry) { const lv = this.project.levels || []; const n = lv.find(x => x.toLowerCase() === String(name).toLowerCase()); if (!n || !this.playCb) return false; this.carryState = carry; this.curLevel = n; this.startPlay(this.playCb, true); return true; }
+  changeLevel(name, carry) { const lv = this.project.levels || []; const n = lv.find(x => x.toLowerCase() === String(name).toLowerCase()); if (!n || !this.playCb) return false; this.fadeOverlay(1, 250, n).then(() => { this.carryState = carry; this.curLevel = n; this._fadeIn = true; this.startPlay(this.playCb, true); }); return true; }
   setViewLevel(l) { this.viewLevel = l || ""; this.sync(); }
+  fadeOverlay(to, ms, text) { if (!this.host) return Promise.resolve(); let e = this._fade; if (!e) { e = this._fade = document.createElement("div"); e.style.cssText = "position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:9;display:flex;align-items:center;justify-content:center;color:#fff;font:600 28px system-ui,sans-serif;transition:opacity .25s"; this.host.appendChild(e); } e.textContent = text || ""; e.style.transition = "opacity " + ms + "ms"; e.style.pointerEvents = to ? "auto" : "none"; void e.offsetWidth; e.style.opacity = String(to); return new Promise(r => setTimeout(r, ms)); }
   levelOk(o) { const L = this.playing ? "" : this.viewLevel; return !L || !o.level || o.level === L; }
   quitPlay() { const cb = this.playCb || {}; if (cb.onExit) cb.onExit(); else if (typeof location !== "undefined") location.reload(); }
   stopPlay() {

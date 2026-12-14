@@ -75,7 +75,7 @@ void main(){ vUv=uv; vCol=iCol; vFr=iFr; vec4 mv=viewMatrix*vec4(iPos,1.0); vec2
  else { float cs=cos(iRot), sn=sin(iRot); mv.xy+=vec2(c.x*cs-c.y*sn,c.x*sn+c.y*cs)*iSize; }
  vZ=mv.z; gl_Position=projectionMatrix*mv; }`;
 // GPU particles: every particle is worked out from its number and the time, so a million cost the CPU nothing
-const GVS = `attribute float iDummy; uniform mat4 uM; uniform float uT, uLife, uLifeVar, uSpeed, uSpeedVar, uSize, uSizeEnd, uSizeVar, uDrag, uStretch, uSpin, uTurb, uTurbScale, uGroundOn, uGroundY, uBounce, uHitKill, uBoxX, uBoxY, uBoxZ, uRadius, uAngle, uEdge, uPreset; uniform vec3 uGrav, uWind; uniform int uShape; uniform vec3 uC0, uC1, uC2; uniform vec3 uA; uniform float uSheetN, uFps, uSheetLife; uniform float uCount; uniform mat4 uBoxM[8]; uniform mat4 uBoxI[8]; uniform vec3 uBoxH[8]; uniform vec3 uBoxC[8]; uniform int uBoxN;
+const GVS = `attribute float iDummy; uniform mat4 uM; uniform float uT, uLife, uLifeVar, uSpeed, uSpeedVar, uSize, uSizeEnd, uSizeVar, uDrag, uStretch, uSpin, uTurb, uTurbScale, uGroundOn, uGroundY, uBounce, uHitKill, uBoxX, uBoxY, uBoxZ, uRadius, uAngle, uEdge, uPreset; uniform vec3 uGrav, uWind; uniform int uShape; uniform vec3 uC0, uC1, uC2; uniform vec3 uA; uniform float uSheetN, uFps, uSheetLife; uniform float uCount; uniform mat4 uBoxM[8]; uniform mat4 uBoxI[8]; uniform vec3 uBoxH[8]; uniform vec3 uBoxC[8]; uniform int uBoxN; uniform sampler2D uTer; uniform vec4 uTerInfo;
 varying vec2 vUv; varying vec4 vCol; varying float vZ; varying float vFr;
 float h1(float n){ return fract(sin(n*12.9898)*43758.5453); }
 void main(){ float id=float(gl_InstanceID); float r1=h1(id+1.0), r2=h1(id*1.7+2.0), r3=h1(id*2.3+3.0), r4=h1(id*3.1+4.0), r5=h1(id*4.7+5.0), r6=h1(id*5.3+6.0), r7=h1(id*6.1+7.0);
@@ -93,6 +93,7 @@ void main(){ float id=float(gl_InstanceID); float r1=h1(id+1.0), r2=h1(id*1.7+2.
  float dr=max(uDrag,0.0001); float kd=(1.0-exp(-dr*age))/dr; vec3 pos=wp0+v0*kd; float gk=(age-kd)/dr; pos+=uGrav*gk+uWind*gk;
  if(uTurb>0.0){ float s=uTurbScale, ph=r3*50.0; pos+=uTurb*0.25*vec3(sin(pos.y*s+age*0.9+ph)+cos(pos.z*s*1.3-age),sin(pos.z*s+age*0.7+ph)*0.6,sin(pos.x*s+age*0.8+ph)+cos(pos.y*s*1.1-age)); }
  float alive=1.0;
+ if(uTerInfo.w>0.5){ vec2 tuv=(pos.xz-uTerInfo.xy)/uTerInfo.z; if(tuv.x>0.0&&tuv.x<1.0&&tuv.y>0.0&&tuv.y<1.0){ float th=texture2D(uTer,tuv).r; if(pos.y<th){ if(uHitKill>0.5) alive=0.0; else pos.y=th+0.01; } } }
  for(int bi=0;bi<8;bi++){ if(bi>=uBoxN) break; vec3 lp=(uBoxI[bi]*vec4(pos,1.0)).xyz-uBoxC[bi]; vec3 hh=uBoxH[bi]; vec3 pen=hh-abs(lp); if(pen.x>0.0&&pen.y>0.0&&pen.z>0.0){ if(uHitKill>0.5){ alive=0.0; } else { vec3 n=vec3(0.0); if(pen.x<pen.y&&pen.x<pen.z) n.x=sign(lp.x); else if(pen.y<pen.z) n.y=sign(lp.y); else n.z=sign(lp.z); float d=min(pen.x,min(pen.y,pen.z)); pos+=mat3(uBoxM[bi])*(n*d); } } }
  if(uGroundOn>0.5 && pos.y<uGroundY){ if(uHitKill>0.5){ alive=0.0; } else pos.y=uGroundY+(uGroundY-pos.y)*uBounce; }
  float sz=uSize*(1.0+(q5*2.0-1.0)*uSizeVar); sz=mix(sz,sz*uSizeEnd/max(uSize,0.0001),f);
@@ -161,6 +162,7 @@ export class Particles {
     let n = 0; if (this.c.collide === "world" || this.c.collide === "both") { const ep = this.ep || _v.set(0, 0, 0); const list = (this.ctx.colliders(this) || []).filter(o => o.k === "box" || o.k === "sphere");
       for (const o of list) { if (n >= 8) break; u.uBoxI.value[n].copy(o.inv); u.uBoxM.value[n].copy(o.inv).invert(); const hx = o.k === "sphere" ? 0.4 : o.hx, hy = o.k === "sphere" ? 0.4 : o.hy, hz = o.k === "sphere" ? 0.4 : o.hz; u.uBoxH.value[n].set(hx, hy, hz); u.uBoxC.value[n].set(o.cx, o.cy, o.cz); n++; } }
     u.uBoxN.value = n;
+    const T = (this.c.collide === "world" || this.c.collide === "both") && this.ctx.terrainTex ? this.ctx.terrainTex() : null; if (T) { u.uTer.value = T.tex; u.uTerInfo.value.set(T.x0, T.z0, T.size, 1); } else u.uTerInfo.value.w = 0;
   }
   buildTrail() {
     if (this.trailObj) { this.root.remove(this.trailObj); this.trailObj.geometry.dispose(); this.trailObj = null; }
@@ -176,7 +178,7 @@ export class Particles {
       const base = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.index = base.index; g.setAttribute("position", base.attributes.position); g.setAttribute("uv", base.attributes.uv);
       const U = { map: { value: tex("soft") }, uStretch: { value: 0 }, uAdd: { value: 1 }, uDepth: { value: WHITE() }, uRes: { value: new THREE.Vector2(1, 1) }, uCam: { value: new THREE.Vector3(0.1, 100, 0) }, uSheet: { value: new THREE.Vector2(1, 1) } };
       if (rk === "gpu") {
-        g.instanceCount = 1000; const f = () => ({ value: 0 }); Object.assign(U, { uM: { value: new THREE.Matrix4() }, uT: f(), uLife: f(), uLifeVar: f(), uSpeed: f(), uSpeedVar: f(), uSize: f(), uSizeEnd: f(), uSizeVar: f(), uDrag: f(), uSpin: f(), uTurb: f(), uTurbScale: f(), uGroundOn: f(), uGroundY: f(), uBounce: f(), uHitKill: f(), uBoxX: f(), uBoxY: f(), uBoxZ: f(), uRadius: f(), uAngle: f(), uEdge: f(), uShape: { value: 0 }, uGrav: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector3() }, uC0: { value: new THREE.Vector3() }, uC1: { value: new THREE.Vector3() }, uC2: { value: new THREE.Vector3() }, uA: { value: new THREE.Vector3(1, 1, 0) }, uSheetN: { value: 1 }, uFps: { value: 12 }, uSheetLife: { value: 1 }, uCount: f(), uBoxM: { value: Array.from({ length: 8 }, () => new THREE.Matrix4()) }, uBoxI: { value: Array.from({ length: 8 }, () => new THREE.Matrix4()) }, uBoxH: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) }, uBoxC: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) }, uBoxN: { value: 0 } });
+        g.instanceCount = 1000; const f = () => ({ value: 0 }); Object.assign(U, { uM: { value: new THREE.Matrix4() }, uT: f(), uLife: f(), uLifeVar: f(), uSpeed: f(), uSpeedVar: f(), uSize: f(), uSizeEnd: f(), uSizeVar: f(), uDrag: f(), uSpin: f(), uTurb: f(), uTurbScale: f(), uGroundOn: f(), uGroundY: f(), uBounce: f(), uHitKill: f(), uBoxX: f(), uBoxY: f(), uBoxZ: f(), uRadius: f(), uAngle: f(), uEdge: f(), uShape: { value: 0 }, uGrav: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector3() }, uC0: { value: new THREE.Vector3() }, uC1: { value: new THREE.Vector3() }, uC2: { value: new THREE.Vector3() }, uA: { value: new THREE.Vector3(1, 1, 0) }, uSheetN: { value: 1 }, uFps: { value: 12 }, uSheetLife: { value: 1 }, uCount: f(), uBoxM: { value: Array.from({ length: 8 }, () => new THREE.Matrix4()) }, uBoxI: { value: Array.from({ length: 8 }, () => new THREE.Matrix4()) }, uBoxH: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) }, uBoxC: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) }, uBoxN: { value: 0 }, uTer: { value: WHITE() }, uTerInfo: { value: new THREE.Vector4(0, 0, 1, 0) } });
         this.mat = new THREE.ShaderMaterial({ vertexShader: GVS, fragmentShader: FS, uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide }); this.meshMode = false; this.gpuMode = true;
       } else {
         this.aPos = new THREE.InstancedBufferAttribute(this.iPos, 3).setUsage(THREE.DynamicDrawUsage); this.aSize = new THREE.InstancedBufferAttribute(this.iSize, 1).setUsage(THREE.DynamicDrawUsage); this.aRot = new THREE.InstancedBufferAttribute(this.iRot, 1).setUsage(THREE.DynamicDrawUsage);
@@ -290,6 +292,19 @@ export class Particles {
       const bx = i[0] * x + i[4] * y + i[8] * z + i[12] - o.cx, by = i[1] * x + i[5] * y + i[9] * z + i[13] - o.cy, bz = i[2] * x + i[6] * y + i[10] * z + i[14] - o.cz, dx = bx - ax, dy = by - ay, dz = bz - az;
       let t = -1, nx = 0, ny = 0, nz = 0;
       if (o.k === "sphere") { const r = 0.5, A = dx * dx + dy * dy + dz * dz, B = 2 * (ax * dx + ay * dy + az * dz), C = ax * ax + ay * ay + az * az - r * r; if (C > 0 && A > 1e-12) { const D = B * B - 4 * A * C; if (D >= 0) { const tt = (-B - Math.sqrt(D)) / (2 * A); if (tt >= 0 && tt <= 1) { t = tt; nx = ax + dx * t; ny = ay + dy * t; nz = az + dz * t; } } } }
+      else if (o.k === "cyl" || o.k === "cone") {
+        const cone = o.k === "cone", K = 0.25; let best_t = 9, bnx = 0, bny = 0, bnz = 0;
+        const rAt = y => cone ? 0.5 * (0.5 - y) : 0.5, insideY = y => y >= -0.5 && y <= 0.5;
+        if (insideY(ay) && ax * ax + az * az <= rAt(ay) * rAt(ay)) { /* started inside: push out through the nearest side */ const r = Math.sqrt(ax * ax + az * az) || 1e-6, pr = rAt(ay) - r, pt = 0.5 - ay, pb = ay + 0.5; if (pr <= pt && pr <= pb) { nx = ax / r; nz = az / r; if (cone) ny = 0.5; } else if (pt < pb) ny = 1; else ny = -1; t = 0; }
+        else {
+          // side
+          const A = dx * dx + dz * dz - (cone ? K * dy * dy : 0), B = 2 * (ax * dx + az * dz) + (cone ? 2 * K * dy * (0.5 - ay) : 0), C = ax * ax + az * az - (cone ? K * (0.5 - ay) * (0.5 - ay) : 0.25);
+          if (cone ? true : A > 1e-12) { const D = B * B - 4 * A * C; if (D >= 0 && Math.abs(A) > 1e-12) { const sq = Math.sqrt(D); for (const tt of [(-B - sq) / (2 * A), (-B + sq) / (2 * A)]) { if (tt >= 0 && tt <= 1 && tt < best_t) { const yy = ay + dy * tt; if (insideY(yy)) { best_t = tt; const hx = ax + dx * tt, hz = az + dz * tt; bnx = hx; bnz = hz; bny = cone ? K * (0.5 - yy) : 0; } } } } }
+          // caps
+          for (const cy of [0.5, -0.5]) { if (cone && cy === 0.5) continue; if (Math.abs(dy) < 1e-9) continue; const tt = (cy - ay) / dy; if (tt >= 0 && tt <= 1 && tt < best_t) { const hx = ax + dx * tt, hz = az + dz * tt; if (hx * hx + hz * hz <= rAt(cy) * rAt(cy)) { best_t = tt; bnx = 0; bnz = 0; bny = cy > 0 ? 1 : -1; } } }
+          if (best_t <= 1) { t = best_t; nx = bnx; ny = bny; nz = bnz; }
+        }
+      }
       else {
         if (Math.abs(ax) <= o.hx && Math.abs(ay) <= o.hy && Math.abs(az) <= o.hz) {
           const pxn = o.hx - Math.abs(ax), pyn = o.hy - Math.abs(ay), pzn = o.hz - Math.abs(az); if (pxn < pyn && pxn < pzn) nx = Math.sign(ax) || 1; else if (pyn < pzn) ny = Math.sign(ay) || 1; else nz = Math.sign(az) || 1;
@@ -370,5 +385,15 @@ export class Particles {
     }
     this.tPosA.needsUpdate = true; this.tColA.needsUpdate = true; this.trailObj.geometry.index.needsUpdate = true; this.trailObj.geometry.setDrawRange(0, ii);
   }
+  /** for the path tracer: swap the flat pictures for small real spheres (glowing ones emit light) while a still is built */
+  ptBegin() {
+    if (!this.mat || this.gpuMode || this.meshMode || !this.alive) return; const c = this.c, add = c.blend === "add", n = this.alive, B = new Map();
+    for (let k = 0; k < n; k++) { const r = this.iCol[k * 4], g = this.iCol[k * 4 + 1], b = this.iCol[k * 4 + 2], a = this.iCol[k * 4 + 3]; if (a < 0.03) continue; const key = Math.round(r * 4) + "," + Math.round(g * 4) + "," + Math.round(b * 4); let e = B.get(key); if (!e) B.set(key, e = { r, g, b, a: 0, list: [] }); e.list.push(k); e.a += a; }
+    this.ptProxy = new THREE.Group(); const geo = new THREE.SphereGeometry(0.5, 8, 6);
+    B.forEach(e => { const a = e.a / e.list.length, col = new THREE.Color(e.r, e.g, e.b), mat = new THREE.MeshStandardMaterial(add ? { color: 0x000000, emissive: col, emissiveIntensity: 2.5 * Math.max(0.3, a), roughness: 1 } : { color: col, roughness: 0.9, transparent: a < 0.95, opacity: Math.max(0.15, a) }); const im = new THREE.InstancedMesh(geo, mat, e.list.length);
+      e.list.forEach((k, j) => { const sz = this.iSize[k] * 0.6; _m.compose(_v.set(this.iPos[k * 3], this.iPos[k * 3 + 1], this.iPos[k * 3 + 2]), _q.identity(), _s.set(sz, sz, sz)); im.setMatrixAt(j, _m); }); im.instanceMatrix.needsUpdate = true; this.ptProxy.add(im); });
+    this.root.add(this.ptProxy); this.obj.visible = false; if (this.trailObj) this.trailObj.visible = false;
+  }
+  ptEnd() { if (this.ptProxy) { this.root.remove(this.ptProxy); this.ptProxy.traverse(o => { if (o.material) o.material.dispose(); }); this.ptProxy = null; } if (this.obj) this.obj.visible = this.gpuMode ? this.c.playing !== false : true; if (this.trailObj) this.trailObj.visible = true; }
   dispose() { this.ctx.scene.remove(this.root); if (this.trailObj) this.trailObj.geometry.dispose(); if (this.obj) { this.obj.geometry.dispose(); if (this.obj.material && this.obj.material.dispose) this.obj.material.dispose(); } if (this.light) this.light.dispose(); }
 }
