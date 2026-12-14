@@ -720,6 +720,7 @@
     var p = clone(data);
     p.kind = p.kind === "movie" ? "movie" : "game";
     if (p.kind === "game") p.logic = Object.assign({ mode: "script", script: "", graph: { nodes: [], wires: [], vars: [] }, ir: null }, p.logic || {});
+    if (p.kind === "game") p.levels = Array.isArray(p.levels) ? p.levels : [];
     if (p.kind === "game") p.ui = p.ui && p.ui.screens ? p.ui : { screens: [] };
     p.settings = Object.assign(defaultSettings(p.kind), p.settings || {});
     p.objects = (p.objects || []).map(function (o) {

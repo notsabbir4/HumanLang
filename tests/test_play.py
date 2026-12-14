@@ -283,6 +283,45 @@ class Browser(unittest.TestCase):
         self.assertFalse(pg.evaluate(ui + ".paused"))
         pg.close()
 
+    def test_menu_auto_layout_stack(self):
+        pg = self.open("game", "coins")
+        pg.evaluate("""(()=>{const mk=(id,t,par)=>({id:id,type:t,name:id,ax:.5,ay:.5,x:0,y:0,w:200,h:50,text:id,action:'none',bg:'#2f7bff',color:'#fff',size:22,radius:8,font:'system',align:'center',opacity:1,sound:'none',parent:par||'',dir:'column',gap:20,cols:2,pad:0});
+          __studio.project.ui={screens:[{id:'s',name:'M',mode:'title',pause:true,key:'',anim:'none',ms:0,widgets:[mk('st','stack'),mk('b1','button','st'),mk('b2','button','st'),mk('b3','button','st')]}]}})()""")
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(1500)
+        ys = pg.evaluate("['b1','b2','b3'].map(n=>document.querySelector('[data-screen=M] [data-wid='+n+']').getBoundingClientRect().top)")
+        self.assertTrue(ys[0] < ys[1] < ys[2], ys)
+        pg.close()
+
+    def test_levels_save_load_and_remembered_settings(self):
+        pg = self.open("game", "coins")
+        pg.evaluate("""(()=>{const P=__studio.project;P.levels=['Main','Cave'];
+          const a=__studioApi.addObject('cube',{name:'MainRock',position:[3,0.5,3]});a.level='Main';
+          const b=__studioApi.addObject('cube',{name:'CaveRock',position:[-3,0.5,3]});b.level='Cave';
+          P.logic.mode='script';P.logic.script='when the game starts\\n    remember volume\\nwhen the level Cave starts\\n    set seen to 1\\n';__studio.stage.sync();})()""")
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(1800)
+        vis = "(n=>{const o=__studio.project.objects.find(o=>o.name===n);return __studio.stage.nodes.get(o.id).visible})"
+        self.assertEqual(pg.evaluate(vis + "('MainRock')"), True); self.assertEqual(pg.evaluate(vis + "('CaveRock')"), False)
+        pg.evaluate("__studio.stage.logic.vars.set('score',5);__studio.stage.logic.vars.set('volume',33);__studio.stage.saveGame('main')")
+        self.assertTrue(pg.evaluate("__studio.stage.hasSave('main')"))
+        pg.evaluate("__studio.stage.changeLevel('Cave', __studio.stage.logic.snapshot(false))"); pg.wait_for_timeout(2500)
+        self.assertEqual(pg.evaluate("__studio.stage.curLevel"), "Cave")
+        self.assertEqual(pg.evaluate(vis + "('CaveRock')"), True); self.assertEqual(pg.evaluate(vis + "('MainRock')"), False)
+        self.assertEqual(pg.evaluate("__studio.stage.logic.vars.get('score')"), 5)
+        self.assertEqual(pg.evaluate("__studio.stage.logic.vars.get('seen')"), 1)
+        pg.evaluate("__studio.stage.loadGame('main')"); pg.wait_for_timeout(2500)
+        self.assertEqual(pg.evaluate("__studio.stage.curLevel"), "Main")
+        self.assertEqual(pg.evaluate("__studio.stage.logic.vars.get('score')"), 5)
+        pg.evaluate("__studio.stage.logic.writeRemembered()")
+        self.assertIn("33", pg.evaluate("localStorage.getItem(__studio.stage.settingsKey())"))
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(500)
+        self.assertEqual(pg.evaluate(vis + "('CaveRock')"), True)
+        pg.close()
+
+    def test_script_has_level_and_save_actions(self):
+        out = node(r"""const S=require(%s);const r=S.compileScript('when the level Cave starts\n    go to level Main\n    save the game\n    load the game\n    remember volume\n    if a saved game exists\n        show message "Hi"',['Box']);console.log(r.errors.length+" "+JSON.stringify(r.ir))""" % json.dumps(os.path.join(ROOT, "website", "static", "play", "script.js")))
+        self.assertTrue(out.startswith("0 "), out)
+        for k in ("level", "goLevel", "saveGame", "loadGame", "remember", "savedgame"): self.assertIn(k, out)
+
     def test_panels_resize_and_objects_drag(self):
         pg = self.open("game", "empty")
         w0 = pg.evaluate("document.getElementById('side').getBoundingClientRect().width")

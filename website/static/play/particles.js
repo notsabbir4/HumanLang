@@ -75,7 +75,7 @@ void main(){ vUv=uv; vCol=iCol; vFr=iFr; vec4 mv=viewMatrix*vec4(iPos,1.0); vec2
  else { float cs=cos(iRot), sn=sin(iRot); mv.xy+=vec2(c.x*cs-c.y*sn,c.x*sn+c.y*cs)*iSize; }
  vZ=mv.z; gl_Position=projectionMatrix*mv; }`;
 // GPU particles: every particle is worked out from its number and the time, so a million cost the CPU nothing
-const GVS = `attribute float iDummy; uniform mat4 uM; uniform float uT, uLife, uLifeVar, uSpeed, uSpeedVar, uSize, uSizeEnd, uSizeVar, uDrag, uStretch, uSpin, uTurb, uTurbScale, uGroundOn, uGroundY, uBounce, uHitKill, uBoxX, uBoxY, uBoxZ, uRadius, uAngle, uEdge, uPreset; uniform vec3 uGrav, uWind; uniform int uShape; uniform vec3 uC0, uC1, uC2; uniform vec3 uA; uniform float uSheetN, uFps, uSheetLife; uniform float uCount;
+const GVS = `attribute float iDummy; uniform mat4 uM; uniform float uT, uLife, uLifeVar, uSpeed, uSpeedVar, uSize, uSizeEnd, uSizeVar, uDrag, uStretch, uSpin, uTurb, uTurbScale, uGroundOn, uGroundY, uBounce, uHitKill, uBoxX, uBoxY, uBoxZ, uRadius, uAngle, uEdge, uPreset; uniform vec3 uGrav, uWind; uniform int uShape; uniform vec3 uC0, uC1, uC2; uniform vec3 uA; uniform float uSheetN, uFps, uSheetLife; uniform float uCount; uniform mat4 uBoxM[8]; uniform mat4 uBoxI[8]; uniform vec3 uBoxH[8]; uniform vec3 uBoxC[8]; uniform int uBoxN;
 varying vec2 vUv; varying vec4 vCol; varying float vZ; varying float vFr;
 float h1(float n){ return fract(sin(n*12.9898)*43758.5453); }
 void main(){ float id=float(gl_InstanceID); float r1=h1(id+1.0), r2=h1(id*1.7+2.0), r3=h1(id*2.3+3.0), r4=h1(id*3.1+4.0), r5=h1(id*4.7+5.0), r6=h1(id*5.3+6.0), r7=h1(id*6.1+7.0);
@@ -92,7 +92,9 @@ void main(){ float id=float(gl_InstanceID); float r1=h1(id+1.0), r2=h1(id*1.7+2.
  float sp=uSpeed*(1.0+(q4*2.0-1.0)*uSpeedVar); vec3 wp0=(uM*vec4(p0,1.0)).xyz; vec3 v0=normalize(mat3(uM)*d)*sp;
  float dr=max(uDrag,0.0001); float kd=(1.0-exp(-dr*age))/dr; vec3 pos=wp0+v0*kd; float gk=(age-kd)/dr; pos+=uGrav*gk+uWind*gk;
  if(uTurb>0.0){ float s=uTurbScale, ph=r3*50.0; pos+=uTurb*0.25*vec3(sin(pos.y*s+age*0.9+ph)+cos(pos.z*s*1.3-age),sin(pos.z*s+age*0.7+ph)*0.6,sin(pos.x*s+age*0.8+ph)+cos(pos.y*s*1.1-age)); }
- float alive=1.0; if(uGroundOn>0.5 && pos.y<uGroundY){ if(uHitKill>0.5){ alive=0.0; } else pos.y=uGroundY+(uGroundY-pos.y)*uBounce; }
+ float alive=1.0;
+ for(int bi=0;bi<8;bi++){ if(bi>=uBoxN) break; vec3 lp=(uBoxI[bi]*vec4(pos,1.0)).xyz-uBoxC[bi]; vec3 hh=uBoxH[bi]; vec3 pen=hh-abs(lp); if(pen.x>0.0&&pen.y>0.0&&pen.z>0.0){ if(uHitKill>0.5){ alive=0.0; } else { vec3 n=vec3(0.0); if(pen.x<pen.y&&pen.x<pen.z) n.x=sign(lp.x); else if(pen.y<pen.z) n.y=sign(lp.y); else n.z=sign(lp.z); float d=min(pen.x,min(pen.y,pen.z)); pos+=mat3(uBoxM[bi])*(n*d); } } }
+ if(uGroundOn>0.5 && pos.y<uGroundY){ if(uHitKill>0.5){ alive=0.0; } else pos.y=uGroundY+(uGroundY-pos.y)*uBounce; }
  float sz=uSize*(1.0+(q5*2.0-1.0)*uSizeVar); sz=mix(sz,sz*uSizeEnd/max(uSize,0.0001),f);
  vec3 col; float al; if(f<0.5){ float u=f*2.0; col=mix(uC0,uC1,u); al=mix(uA.x,uA.y,u); } else { float u=f*2.0-1.0; col=mix(uC1,uC2,u); al=mix(uA.y,uA.z,u); }
  vUv=uv; vCol=vec4(col,al*alive); vFr=uSheetLife>0.5? f*uSheetN : age*uFps;
@@ -154,6 +156,12 @@ export class Particles {
     set("uSheetN", Math.max(1, c.sheetX | 0) * Math.max(1, c.sheetY | 0)); set("uFps", c.sheetFps); set("uSheetLife", c.sheetMode === "life" ? 1 : 0);
     this.obj.geometry.instanceCount = Math.max(100, Math.min(2000000, c.gpuCount | 0)); this.obj.visible = c.playing !== false;
   }
+  /** up to 8 boxes and balls near the emitter that GPU particles settle on */
+  gpuColliders(u) {
+    let n = 0; if (this.c.collide === "world" || this.c.collide === "both") { const ep = this.ep || _v.set(0, 0, 0); const list = (this.ctx.colliders(this) || []).filter(o => o.k === "box" || o.k === "sphere");
+      for (const o of list) { if (n >= 8) break; u.uBoxI.value[n].copy(o.inv); u.uBoxM.value[n].copy(o.inv).invert(); const hx = o.k === "sphere" ? 0.4 : o.hx, hy = o.k === "sphere" ? 0.4 : o.hy, hz = o.k === "sphere" ? 0.4 : o.hz; u.uBoxH.value[n].set(hx, hy, hz); u.uBoxC.value[n].set(o.cx, o.cy, o.cz); n++; } }
+    u.uBoxN.value = n;
+  }
   buildTrail() {
     if (this.trailObj) { this.root.remove(this.trailObj); this.trailObj.geometry.dispose(); this.trailObj = null; }
     if (!this.T) return; const n = this.tm * (this.T + 1) * 2;
@@ -168,7 +176,7 @@ export class Particles {
       const base = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.index = base.index; g.setAttribute("position", base.attributes.position); g.setAttribute("uv", base.attributes.uv);
       const U = { map: { value: tex("soft") }, uStretch: { value: 0 }, uAdd: { value: 1 }, uDepth: { value: WHITE() }, uRes: { value: new THREE.Vector2(1, 1) }, uCam: { value: new THREE.Vector3(0.1, 100, 0) }, uSheet: { value: new THREE.Vector2(1, 1) } };
       if (rk === "gpu") {
-        g.instanceCount = 1000; const f = () => ({ value: 0 }); Object.assign(U, { uM: { value: new THREE.Matrix4() }, uT: f(), uLife: f(), uLifeVar: f(), uSpeed: f(), uSpeedVar: f(), uSize: f(), uSizeEnd: f(), uSizeVar: f(), uDrag: f(), uSpin: f(), uTurb: f(), uTurbScale: f(), uGroundOn: f(), uGroundY: f(), uBounce: f(), uHitKill: f(), uBoxX: f(), uBoxY: f(), uBoxZ: f(), uRadius: f(), uAngle: f(), uEdge: f(), uShape: { value: 0 }, uGrav: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector3() }, uC0: { value: new THREE.Vector3() }, uC1: { value: new THREE.Vector3() }, uC2: { value: new THREE.Vector3() }, uA: { value: new THREE.Vector3(1, 1, 0) }, uSheetN: { value: 1 }, uFps: { value: 12 }, uSheetLife: { value: 1 }, uCount: f() });
+        g.instanceCount = 1000; const f = () => ({ value: 0 }); Object.assign(U, { uM: { value: new THREE.Matrix4() }, uT: f(), uLife: f(), uLifeVar: f(), uSpeed: f(), uSpeedVar: f(), uSize: f(), uSizeEnd: f(), uSizeVar: f(), uDrag: f(), uSpin: f(), uTurb: f(), uTurbScale: f(), uGroundOn: f(), uGroundY: f(), uBounce: f(), uHitKill: f(), uBoxX: f(), uBoxY: f(), uBoxZ: f(), uRadius: f(), uAngle: f(), uEdge: f(), uShape: { value: 0 }, uGrav: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector3() }, uC0: { value: new THREE.Vector3() }, uC1: { value: new THREE.Vector3() }, uC2: { value: new THREE.Vector3() }, uA: { value: new THREE.Vector3(1, 1, 0) }, uSheetN: { value: 1 }, uFps: { value: 12 }, uSheetLife: { value: 1 }, uCount: f(), uBoxM: { value: Array.from({ length: 8 }, () => new THREE.Matrix4()) }, uBoxI: { value: Array.from({ length: 8 }, () => new THREE.Matrix4()) }, uBoxH: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) }, uBoxC: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) }, uBoxN: { value: 0 } });
         this.mat = new THREE.ShaderMaterial({ vertexShader: GVS, fragmentShader: FS, uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide }); this.meshMode = false; this.gpuMode = true;
       } else {
         this.aPos = new THREE.InstancedBufferAttribute(this.iPos, 3).setUsage(THREE.DynamicDrawUsage); this.aSize = new THREE.InstancedBufferAttribute(this.iSize, 1).setUsage(THREE.DynamicDrawUsage); this.aRot = new THREE.InstancedBufferAttribute(this.iRot, 1).setUsage(THREE.DynamicDrawUsage);
@@ -316,7 +324,7 @@ export class Particles {
   prepare(camera, depth) {
     const c = this.c;
     if (this.mat) { const u = this.mat.uniforms; if (c.soft > 0 && depth) { u.uDepth.value = depth.tex; u.uRes.value.set(depth.w, depth.h); u.uCam.value.set(camera.near, camera.far, c.soft); } else u.uCam.value.z = 0; }
-    if (this.gpuMode) { const u = this.mat.uniforms; this.node.updateWorldMatrix(true, false); u.uM.value.copy(this.node.matrixWorld); u.uT.value = this.t; this.alive = c.gpuCount; return c.gpuCount; }
+    if (this.gpuMode) { const u = this.mat.uniforms; this.node.updateWorldMatrix(true, false); u.uM.value.copy(this.node.matrixWorld); u.uT.value = this.t; this.gpuColliders(u); this.alive = c.gpuCount; return c.gpuCount; }
     const N = this.max; let n = 0;
     camera.getWorldPosition(_v); const cx = _v.x, cy = _v.y, cz = _v.z, sortIt = c.sort && c.blend !== "add" && !this.meshMode;
     for (let i = 0; i < N; i++) if (this.age[i] >= 0) { this.order[n++] = i; if (sortIt) { const dx = this.pos[i * 3] - cx, dy = this.pos[i * 3 + 1] - cy, dz = this.pos[i * 3 + 2] - cz; this.dist[i] = dx * dx + dy * dy + dz * dz; } }

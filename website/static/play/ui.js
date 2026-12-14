@@ -3,15 +3,16 @@
 export const W = 1280, H = 720;
 export const uid = () => "w" + Math.random().toString(36).slice(2, 8);
 export const ANCHORS = [["0,0", "Top left"], [".5,0", "Top"], ["1,0", "Top right"], ["0,.5", "Left"], [".5,.5", "Centre"], ["1,.5", "Right"], ["0,1", "Bottom left"], [".5,1", "Bottom"], ["1,1", "Bottom right"]];
-export const ACTIONS = [["none", "Nothing (a script reacts)"], ["close", "Close this screen and play on"], ["open", "Open another screen"], ["restart", "Start the game again"], ["quit", "Leave the game"]];
+export const ACTIONS = [["none", "Nothing (a script reacts)"], ["close", "Close this screen and play on"], ["open", "Open another screen"], ["save", "Save the game"], ["load", "Continue (load the saved game)"], ["restart", "Start the game again"], ["quit", "Leave the game"]];
 
 export function widget(type, over) {
-  const base = { id: uid(), type, name: type[0].toUpperCase() + type.slice(1), ax: 0.5, ay: 0.5, x: 0, y: 0, w: 0, h: 0, text: "", size: 28, color: "#ffffff", bg: "", border: "", radius: 10, align: "center", bold: false, bind: "", max: 100, fill: "#4ddc78", image: "", fit: "contain", action: "none", target: "", opacity: 1, font: "system", outline: "", shadow: false, hover: "", sound: "click", min: 0, step: 1, value: "", items: "" };
+  const base = { id: uid(), type, name: type[0].toUpperCase() + type.slice(1), ax: 0.5, ay: 0.5, x: 0, y: 0, w: 0, h: 0, text: "", size: 28, color: "#ffffff", bg: "", border: "", radius: 10, align: "center", bold: false, bind: "", max: 100, fill: "#4ddc78", image: "", fit: "contain", action: "none", target: "", opacity: 1, parent: "", dir: "column", gap: 14, cols: 2, pad: 0, font: "system", outline: "", shadow: false, hover: "", sound: "click", min: 0, step: 1, value: "", items: "" };
   if (type === "text") Object.assign(base, { name: "Text", text: "Hello", size: 32 });
   if (type === "button") Object.assign(base, { name: "Button", text: "Play", w: 260, h: 64, bg: "#2f7bff", radius: 12, size: 26, bold: true, action: "close" });
   if (type === "panel") Object.assign(base, { name: "Box", w: 400, h: 300, bg: "#10151cd9", radius: 16, border: "#ffffff22" });
   if (type === "bar") Object.assign(base, { name: "Bar", w: 280, h: 18, bg: "#0009", radius: 9, bind: "health", max: 100, fill: "#4ddc78", size: 14, text: "" });
   if (type === "image") Object.assign(base, { name: "Picture", w: 200, h: 200, radius: 0 });
+  if (type === "stack") Object.assign(base, { name: "Stack", dir: "column", gap: 14, cols: 2, pad: 0, w: 0, h: 0, radius: 0, items: "" });
   if (type === "slider") Object.assign(base, { name: "Slider", text: "Volume", w: 360, h: 40, bind: "volume", min: 0, max: 100, step: 1, value: 50, fill: "#2f7bff", size: 22 });
   if (type === "toggle") Object.assign(base, { name: "Toggle", text: "Music", w: 280, h: 44, bind: "music", value: true, fill: "#2f7bff", size: 24, align: "left" });
   if (type === "input") Object.assign(base, { name: "Input", text: "Type here…", w: 360, h: 52, bind: "playerName", bg: "#10151cd9", radius: 10, border: "#ffffff33", size: 24, value: "" });
@@ -33,8 +34,9 @@ export const TEMPLATES = {
     widget("panel", { name: "Backdrop", ax: 0.5, ay: 0.5, w: 1280, h: 720, bg: "#0b0f16e6", radius: 0, border: "" }),
     widget("text", { name: "GameTitle", text: "My Game", size: 84, bold: true, y: -130 }),
     widget("text", { name: "Subtitle", text: "A game made with Play", size: 26, y: -60, color: "#aab4c4" }),
-    widget("button", { name: "PlayButton", text: "Play", y: 50, action: "close" }),
-    widget("button", { name: "QuitButton", text: "Quit", y: 130, bg: "#2a303a", action: "quit" })] }),
+    widget("button", { name: "PlayButton", text: "New game", y: 30, action: "close" }),
+    widget("button", { name: "ContinueButton", text: "Continue", y: 105, bg: "#2a303a", action: "load" }),
+    widget("button", { name: "QuitButton", text: "Quit", y: 180, bg: "#2a303a", action: "quit" })] }),
   pause: () => screen("Pause", "manual", { pause: true, key: "KeyP", widgets: [
     widget("panel", { name: "Backdrop", w: 1280, h: 720, bg: "#000000a0", radius: 0, border: "" }),
     widget("text", { name: "PauseTitle", text: "Paused", size: 64, bold: true, y: -120 }),
@@ -70,6 +72,7 @@ export function drawWidget(w, ctx) {
     e.addEventListener("pointerdown", () => { e.style.transform = base + " scale(.96)"; }); e.addEventListener("pointerup", () => { e.style.transform = base; });
   }
   if (w.type === "bar") Object.assign(st, { background: w.bg || "#0009", overflow: "hidden" });
+  if (w.type === "stack") Object.assign(st, w.dir === "grid" ? { display: "grid", gridTemplateColumns: "repeat(" + Math.max(1, w.cols | 0) + ", max-content)", gap: px(w.gap), padding: px(w.pad), pointerEvents: "none", justifyItems: "center", alignItems: "center" } : { display: "flex", flexDirection: w.dir === "row" ? "row" : "column", gap: px(w.gap), padding: px(w.pad), alignItems: "center", justifyContent: "center", pointerEvents: "none" });
   if (w.type === "slider" || w.type === "toggle" || w.type === "input" || w.type === "list" || w.type === "dropdown") Object.assign(st, { pointerEvents: "auto", display: "flex", alignItems: "center" });
   css(e, st);
   if (w.type === "bar") { const f = document.createElement("div"); f.className = "ui-fill"; css(f, { height: "100%", width: "100%", background: w.fill, transition: "width .15s" }); e.appendChild(f); const t = document.createElement("div"); t.className = "ui-bt"; css(t, { position: "absolute", left: "0", right: "0", top: "0", bottom: "0", display: "flex", alignItems: "center", justifyContent: "center", fontSize: px(Math.max(10, w.size)), textShadow: "0 1px 3px #000a" }); e.appendChild(t); }
@@ -85,6 +88,16 @@ export function drawWidget(w, ctx) {
   if (w.type === "list") { e.style.flexDirection = "column"; e.style.alignItems = "stretch"; e.style.overflowY = "auto"; e.style.display = "flex"; e.className = "ui-focus"; e.tabIndex = -1; e._items = []; String(w.items || "").split("\n").filter(x => x.length).forEach((t, i) => { const r = document.createElement("div"); r.className = "ui-item"; r.textContent = t; css(r, { padding: px(10) + " " + px(16), cursor: "pointer", borderRadius: px(8), margin: px(3), flex: "0 0 auto" }); r.dataset.v = t; e.appendChild(r); e._items.push(r); }); }
   if (w.type === "dropdown") { const sel = document.createElement("select"); sel.className = "ui-focus"; css(sel, { width: "100%", height: "100%", background: "transparent", border: "0", outline: "0", color: "inherit", font: "inherit", padding: "0 " + px(12), borderRadius: "inherit", cursor: "pointer" }); String(w.items || "").split("\n").filter(x => x.length).forEach(t => { const o = document.createElement("option"); o.value = t; o.textContent = t; o.style.color = "#111"; sel.appendChild(o); }); e.appendChild(sel); e._in = sel; }
   return e;
+}
+/** put widgets on a screen element; widgets that name a stack as their parent sit inside it and are laid out by it */
+export function mountWidgets(el, widgets, ctx) {
+  const out = widgets.map(w => ({ w, d: drawWidget(w, ctx) })), byId = new Map(out.map(x => [x.w.id, x]));
+  out.forEach(x => {
+    const par = x.w.parent && byId.get(x.w.parent);
+    if (par && par.w.type === "stack" && par !== x) { Object.assign(x.d.style, { position: "relative", left: "auto", top: "auto", transform: x.d.dataset.type === "button" ? "none" : "none" }); x.d.dataset.child = "1"; par.d.appendChild(x.d); }
+    else el.appendChild(x.d);
+  });
+  return out;
 }
 export function fillText(e, w, get) { const t = e._text; if (t) { const s = String(w.text || "").replace(/\{(\w+)\}/g, (m, k) => { const v = get ? get(k) : null; return v == null ? m : v; }); if (t.textContent !== s) t.textContent = s; } }
 
@@ -110,7 +123,7 @@ export class GameUI {
     const ctx = { image: id => hooks.image && hooks.image(id), asset: id => hooks.asset && hooks.asset(id) };
     (ui.screens || []).forEach(sc => {
       const el = document.createElement("div"); css(el, { position: "absolute", inset: "0", display: "none", pointerEvents: "none" }); el.dataset.screen = sc.name;
-      const ws = sc.widgets.map(w => { const d = drawWidget(w, ctx); el.appendChild(d); this.wire(sc, w, d); this.byName.set(String(w.name).toLowerCase(), { w, d }); return { w, d }; });
+      const ws = mountWidgets(el, sc.widgets, ctx); ws.forEach(({ w, d }) => { this.wire(sc, w, d); this.byName.set(String(w.name).toLowerCase(), { w, d }); });
       this.root.appendChild(el); this.items.set(sc.id, { sc, el, ws }); this.vis.set(sc.id, false);
       if (sc.mode === "title" || sc.mode === "hud") this.setVis(sc, true);
     });
@@ -150,7 +163,7 @@ export class GameUI {
   get blocking() { return this.paused; }
   press(sc, w) {
     const h = this.hooks; if (h.click) h.click(w.name);
-    switch (w.action) { case "close": this.setVis(sc, false); break; case "open": this.setVis(sc, false); this.show(w.target); break; case "restart": h.restart && h.restart(); break; case "quit": h.quit && h.quit(); break; }
+    switch (w.action) { case "close": this.setVis(sc, false); break; case "open": this.setVis(sc, false); this.show(w.target); break; case "save": h.save && h.save(); break; case "load": h.load && h.load(); break; case "restart": h.restart && h.restart(); break; case "quit": h.quit && h.quit(); break; }
   }
   setText(name, text) { const r = this.byName.get(String(name).toLowerCase()); if (r) { r.w.text = String(text); this.refresh(); } }
   // ---- keyboard and gamepad navigation (when a menu that stops the game is open) ----
@@ -180,6 +193,7 @@ export class GameUI {
     const get = k => this.get(k);
     this.items.forEach(it => { if (!this.vis.get(it.sc.id)) return; it.ws.forEach(({ w, d }) => {
       fillText(d, w, get);
+      if (w.type === "button" && w.action === "load") { const has = this.hooks.hasSave ? this.hooks.hasSave() : false; d.style.opacity = has ? String(w.opacity == null ? 1 : w.opacity) : "0.35"; d.style.pointerEvents = has ? "auto" : "none"; }
       if (w.type === "bar") { let v = 0, m = Number(w.max) || 100; if (w.bind === "health") { const hp = this.hooks.health ? this.hooks.health() : null; if (hp) { v = hp[0]; m = hp[1] || m; } d.style.display = hp ? "" : "none"; } else { const g = get(w.bind); v = Number(g) || 0; } const f = Math.max(0, Math.min(1, v / m)); d.querySelector(".ui-fill").style.width = f * 100 + "%"; if (w.bind === "health") d.querySelector(".ui-fill").style.background = f < 0.3 ? "#ff4d4d" : w.fill; d.querySelector(".ui-bt").textContent = (w.text ? w.text + " " : "") + Math.round(v); }
       if (w.type === "slider" && document.activeElement !== d._in) { const g = get(w.bind); const v = g == null ? w.value : Number(g); if (Number(d._in.value) !== v) d._in.value = v; d._val.textContent = Math.round(Number(d._in.value) * 100) / 100; } else if (w.type === "slider") d._val.textContent = Math.round(Number(d._in.value) * 100) / 100;
       if (w.type === "toggle") { const g = get(w.bind), on = g == null ? this.truthy(w.value) : this.truthy(g); d._box.style.background = on ? w.fill : "#ffffff30"; d._knob.style.left = on ? "56%" : "6%"; }

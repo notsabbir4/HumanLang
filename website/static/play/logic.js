@@ -23,6 +23,8 @@ export class Logic {
     this.setupKit(); this.buildHud();
     this.active = this.ir.handlers.length > 0 || this.weapon || this.pmax > 0 || this.npcs.length > 0 || this.items.length > 0 || this.doors.length > 0;
     this.ir.vars.forEach(v => this.vars.set(v.name, this.ev(v.e)));
+    this.remembered = new Set(); this.rememberT = 0; this._rs = "";
+    if (stage.carryState) { const c = stage.carryState; stage.carryState = null; this.applyState(c); }
   }
 
   // ---------------------------------------------------------------- the kit: what the Behaviour tab can make
@@ -115,6 +117,8 @@ export class Logic {
     const v = x => this.ev(x), st = this.st;
     switch (k) {
       case "has": return this.inv.has(lc(v(f.item)));
+      case "savedgame": return this.S.hasSave(v(f.slot));
+      case "inlevel": return lc(this.S.curLevel) === lc(v(f.name));
       case "wearing": return this.outfit === lc(v(f.item));
       case "inzone": { const z = this.objs(f.obj)[0]; if (!z) return false; return new THREE.Box3().setFromObject(z.g).containsPoint(st.pos.clone().add(new THREE.Vector3(0, 0.8, 0))); }
       case "dist": { const a = this.posOf(f.a), b = this.posOf(f.b); return a && b ? a.distanceTo(b) : 9999; }
@@ -176,6 +180,10 @@ export class Logic {
         case "spawn": this.spawnCopy(f.obj, f.target); break;
         case "showVar": if (this.shown.indexOf(f.name) < 0) this.shown.push(f.name); break;
         case "fxOn": case "fxOff": case "fxBurst": { const fx = this.S.fxByName(f.obj); if (fx) { if (s.k === "fxBurst") fx.burstNow(); else fx.c.playing = s.k === "fxOn"; } break; }
+        case "goLevel": this.S.changeLevel(f.name, this.snapshot(false)); break;
+        case "saveGame": this.S.saveGame(v(f.slot)); break;
+        case "loadGame": this.S.loadGame(v(f.slot)); break;
+        case "remember": this.remember(f.name); break;
         case "uiShow": this.S.ui && this.S.ui.show(f.name); break;
         case "uiHide": this.S.ui && this.S.ui.hide(f.name); break;
         case "uiText": this.S.ui && this.S.ui.setText(f.name, v(f.text)); break;
@@ -221,6 +229,32 @@ export class Logic {
     const d = this.doors.find(x => x.o === m.o); if (!d || d.open === open) return; d.open = open; this.sound("click");
     const st = this.st; if (open) { if (d.box) d.box.makeEmpty(); if (st.W) { const it = st.W.byId.get(m.o.id); if (it) { try { it.rb.setEnabled(false); } catch (e) { it.col && (it.col.setSensor(true)); } } } this.tween(m, new THREE.Vector3(m.g.position.x, d.y0 + 3.4, m.g.position.z), 0.7); }
     else { this.tween(m, new THREE.Vector3(m.g.position.x, d.y0, m.g.position.z), 0.7); d.closing = true; if (st.W) { const it = st.W.byId.get(m.o.id); if (it) { try { it.rb.setEnabled(true); } catch (e) { it.col && it.col.setSensor(false); } } } }
+  }
+  // ---- saving, levels, remembered settings ----
+  entry(id) { let r = null; this.byName.forEach(list => list.forEach(m => { if (m.o.id === id) r = m; })); return r; }
+  snapshot(full) {
+    const d = { v: 1, t: Date.now(), level: this.S.curLevel || "", vars: Array.from(this.vars.entries()), inv: Array.from(this.inv), outfit: this.outfit, php: this.php, objectives: this.objectives.map(o => ({ text: o.text, state: o.state })) };
+    if (full) {
+      const st = this.st; d.pos = [st.pos.x, st.pos.y, st.pos.z]; d.world = {}; d.doors = [];
+      this.P.objects.forEach(o => { const g = this.S.nodes.get(o.id); if (!g || o.visible === false) return; const b = o.behaviour && o.behaviour.kind; if (b === "player" || o.type === "light" || o.type === "camera" || o.type === "particles") return; d.world[o.id] = [g.visible ? 1 : 0, +g.position.x.toFixed(3), +g.position.y.toFixed(3), +g.position.z.toFixed(3), +g.rotation.y.toFixed(3)]; });
+      this.doors.forEach(x => { if (x.open) d.doors.push(x.o.id); });
+    }
+    return d;
+  }
+  applyState(d) {
+    (d.vars || []).forEach(kv => this.vars.set(kv[0], kv[1])); this.inv = new Set(d.inv || []); if (d.outfit) this.outfit = d.outfit; if (d.php != null && this.pmax) this.php = Math.min(this.pmax, d.php);
+    this.objectives = (d.objectives || []).map(o => ({ text: o.text, state: o.state }));
+    if (d.world) Object.keys(d.world).forEach(id => { const m = this.entry(id); if (!m) return; const w = d.world[id]; const isMarker = m.o.behaviour && (m.o.behaviour.kind === "marker" || m.o.behaviour.kind === "zone"); if (!isMarker) m.g.visible = !!w[0]; m.g.position.set(w[1], w[2], w[3]); m.g.rotation.y = w[4]; if (this.syncPhys) this.syncPhys(m); });
+    (d.doors || []).forEach(id => { const m = this.entry(id); if (m) this.setDoor(m, true); });
+    this.items.forEach(it => { const g = it.g; if (!g.visible) it.taken = true; });
+    if (d.pos) this.teleport(new THREE.Vector3(d.pos[0], d.pos[1], d.pos[2]));
+  }
+  remember(name) {
+    this.remembered.add(name); try { const s = JSON.parse(localStorage.getItem(this.S.settingsKey()) || "{}"); if (name in s) this.vars.set(name, s[name]); } catch (e) { }
+  }
+  writeRemembered() {
+    const o = {}; try { Object.assign(o, JSON.parse(localStorage.getItem(this.S.settingsKey()) || "{}")); } catch (e) { }
+    this.remembered.forEach(n => { if (this.vars.has(n)) o[n] = this.vars.get(n); }); const s = JSON.stringify(o); if (s !== this._rs) { this._rs = s; try { localStorage.setItem(this.S.settingsKey(), s); } catch (e) { } }
   }
   teleport(p) { const st = this.st; st.pos.copy(p); st.vy = 0; if (st.item) st.item.rb.setTranslation({ x: p.x, y: p.y, z: p.z }, true); }
   setOutfit(name, color) { this.outfit = name; const g = this.st.player && this.st.player.g; if (g && color) this.tint(g, color); this._ok = null; }
@@ -430,7 +464,8 @@ export class Logic {
     this.timers.forEach((v, k) => { v -= dt; if (v <= 0) { this.timers.delete(k); this.fire("timer", h => lc(h.name) === k); } else this.timers.set(k, v); });
     // every N seconds
     this.ir.handlers.forEach((h, i) => { if (h.ev.k !== "every") return; const per = Math.max(0.05, h.ev.f.secs || 1), t = (this.everyT.get(i) || 0) + dt; if (t >= per) { this.everyT.set(i, t - per); this.spawn(h.body); } else this.everyT.set(i, t); });
-    if (!this.started) { this.started = true; this.fire("start"); }
+    if (!this.started) { this.started = true; this.fire("start"); const cl = this.S.curLevel; this.fire("level", h => lc(h.name) === lc(cl)); }
+    if (this.remembered.size && (this.rememberT += dt) > 0.8) { this.rememberT = 0; this.writeRemembered(); }
     // touching, entering, leaving
     if (st.state === "run") {
       const pb = this.playerBox();
@@ -462,7 +497,7 @@ export class Logic {
     if (st.state === "run" && this.ePrompt) { const c = this.candidates().sort((a, b) => a.d - b.d)[0]; this.ePrompt.textContent = c ? "F — " + c.text : ""; if (!c && this.carry) this.ePrompt.textContent = ""; } else if (this.ePrompt) this.ePrompt.textContent = "";
     this.drawObj();
   }
-  dispose() { if (this.instinct) this.setInstinct(false); if (this.spawned.length) { this.P.objects = this.P.objects.filter(o => this.spawned.indexOf(o.id) < 0); this.S.project.objects = this.P.objects; } }
+  dispose() { if (this.remembered && this.remembered.size) this.writeRemembered(); if (this.instinct) this.setInstinct(false); if (this.spawned.length) { this.P.objects = this.P.objects.filter(o => this.spawned.indexOf(o.id) < 0); this.S.project.objects = this.P.objects; } }
 }
 const COLORS = { red: "#e5484d", green: "#3fae5a", blue: "#3b82f6", yellow: "#ffd60a", orange: "#ff8a1f", purple: "#8b5cf6", pink: "#ff5fa2", white: "#ffffff", black: "#14161b", grey: "#8b909c", gray: "#8b909c", brown: "#8a5a34", guard: "#2f3a4f", waiter: "#f1f1f1", suit: "#20232b", chef: "#f5f5f0", staff: "#7a8a6a", janitor: "#6a7f8f" };
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }

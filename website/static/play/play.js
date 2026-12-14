@@ -515,6 +515,7 @@ function setField(prop, vals) { const f = fieldInputs[prop]; if (!f) return; f.f
 
 function panelObject(ins) {
   panelObjectBase(ins); const o = obj(); if (!o) return;
+  if (S.project.kind === "game" && (S.project.levels || []).length && o.type !== "light" && o.type !== "camera") ins.append(sect("Level", selField("Belongs to", [["", "Every level"]].concat(S.project.levels.map(l => [l, l])), () => o.level || "", v => { o.level = v; S.stage.sync(); commit("lv"); }), h("p", { class: "muted" }, "Things that belong to a level only exist while that level plays. The player, lights and the sky can stay on “Every level”. Put an object named Start (behaviour: Marker) in a level to say where the player appears.")));
   if (o.type !== "light" && o.type !== "camera") ins.append(physicsSection(o));
   if (o.type !== "camera") ins.append(soundSection(o));
   if (o.type !== "light" && o.type !== "camera" && o.type !== "terrain" && o.type !== "scatter" && S.stage.groundAt(0, 0) != null) ins.append(sect("Ground", h("button", { class: "btn", onclick: () => { const g = S.stage.groundAt(o.position[0], o.position[2]); if (g == null) { toast("There is no ground under this object."); return; } const bb = new THREE.Box3().setFromObject(S.stage.nodes.get(o.id)); const low = o.position[1] - bb.min.y; o.position[1] = r3(g + low); changed("ground"); } }, "Put on the ground")));
@@ -733,7 +734,16 @@ function panelWorld(ins) {
     rangeField("Haze (fog)", () => s.fog, v => { s.fog = v; ch(); }, 0, 1, 0.01), rangeField("Glow (bloom)", () => s.bloom, v => { s.bloom = v; ch(); }, 0, 2, 0.01), checkField("Shadows", () => s.shadows, v => { s.shadows = v; S.stage.sync(); commit("world"); })));
   ins.append(cinematicSection());
 }
+function levelsSection() {
+  const P = S.project; P.levels = P.levels || []; const names = P.levels, nm = h("input", { type: "text", placeholder: "New level name", maxlength: 30 });
+  const add = () => { const n = nm.value.trim(); if (!n || names.some(x => x.toLowerCase() === n.toLowerCase())) { toast("Pick a name that is not used yet."); return; } if (!names.length) { names.push("Main"); P.objects.forEach(o => { if (!o.level && o.type !== "light" && o.type !== "camera" && !(o.behaviour && o.behaviour.kind === "player")) o.level = "Main"; }); } names.push(n); commit("lv"); refreshInspector(); };
+  return sect("Levels", h("p", { class: "muted" }, names.length ? "Each level is a set of objects. Use “go to level” in Script or Flow to move the player between them." : "Your game is one level. Add a level to split it into places the player can travel between (the first level you add takes everything you have built so far, as “Main”)."),
+    ...names.map(n => h("div", { class: "row2" }, h("input", { type: "text", value: n, maxlength: 30, onchange: e => { const v = e.target.value.trim(); if (!v || names.includes(v)) { e.target.value = n; return; } P.objects.forEach(o => { if (o.level === n) o.level = v; }); if (P.settings.startLevel === n) P.settings.startLevel = v; names[names.indexOf(n)] = v; commit("lv"); refreshInspector(); } }), h("button", { class: "btn", title: "Delete this level (its objects become part of every level)", onclick: () => { if (!confirm("Delete the level " + n + "?")) return; P.objects.forEach(o => { if (o.level === n) o.level = ""; }); names.splice(names.indexOf(n), 1); if (!names.length) P.settings.startLevel = ""; S.stage.setViewLevel(""); commit("lv"); refreshInspector(); } }, "Delete"))),
+    h("div", { class: "row2" }, nm, h("button", { class: "btn", onclick: add }, "Add level")),
+    ...(names.length ? [selField("The game starts on", names.map(x => [x, x]), () => P.settings.startLevel || names[0], v => { P.settings.startLevel = v; commit("lv"); }), selField("Show in the editor", [["", "All levels"]].concat(names.map(x => [x, x])), () => S.stage.viewLevel || "", v => { S.stage.setViewLevel(v); })] : []));
+}
 function panelProject(ins) {
+  if (S.project.kind === "game") ins.append(levelsSection());
   panelProjectBase(ins); ins.append(projectSoundSection());
 }
 function projectSoundSection() {
@@ -917,7 +927,7 @@ Names of objects must match the Outliner. Put "note: ..." at the start of a line
 IN THE GAME: F uses or picks up things, X takes down a nearby character, V takes a disguise from a body, C throws a coin, hold I for instinct.
 Set up characters, items, doors, areas and waypoint markers with the Behaviour tab.`;
 function roadmapDialog() {
-  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels", "Both", "Next"], ["Reusable Flow functions, arrays", "Both", "Next"], ["Vehicles, navigation, AI trees", "App", "Planned"], ["Landscape sculpting and painting, foliage, water", "App", "Planned"], ["Animation graphs, IK, ragdolls", "App", "Planned"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
+  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels, remembered settings", "Both", "In Play"], ["Reusable Flow functions, arrays", "Both", "Next"], ["Vehicles, navigation, AI trees", "App", "Planned"], ["Landscape sculpting and painting, foliage, water", "App", "Planned"], ["Animation graphs, IK, ragdolls", "App", "Planned"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
   const t = h("table", { class: "road" }, h("tr", {}, h("th", {}, "Feature"), h("th", {}, "Where"), h("th", {}, "State")), ...rows.map(r => h("tr", {}, h("td", {}, r[0]), h("td", {}, r[1]), h("td", { class: "st-" + r[2].replace(/\s/g, "") }, r[2]))));
   modal("What is in Play, and what is coming", h("div", {}, h("p", { class: "muted" }, "The desktop app is the full version. The web page is a demo with the features that work well in a browser."), t), [["Close", closeModal]]);
 }

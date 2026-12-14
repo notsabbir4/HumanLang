@@ -176,7 +176,7 @@ export class Stage {
   }
 
   updateNode(g, o) {
-    g.visible = o.visible !== false;
+    g.visible = o.visible !== false && this.levelOk(o);
     g.position.set(o.position[0], o.position[1], o.position[2]);
     g.rotation.set(o.rotation[0] * DEG, o.rotation[1] * DEG, o.rotation[2] * DEG, "XYZ");
     g.scale.set(o.scale[0], o.scale[1], o.scale[2]);
@@ -643,7 +643,8 @@ export class Stage {
   }
 
   // ---- playing a game -----------------------------------------------------------------------------------------------
-  startPlay(cb) {
+  startPlay(cb, keepLevel) {
+    if (!keepLevel) { this.curLevel = null; this.carryState = null; }
     const tok = this._tok = (this._tok || 0) + 1;
     return (this.physP || Promise.resolve()).then(() => { if (tok === this._tok) this._startPlay(cb); });
   }
@@ -651,6 +652,10 @@ export class Stage {
   _startPlay(cb) {
     this.stopPlay(); cb = cb || {}; this.playCb = cb;
     const p = this.project, S = p.settings, self = this;
+    // levels: objects that belong to another level are switched off while this level plays
+    const lv = p.levels || []; this.curLevel = lv.length ? (lv.indexOf(this.curLevel) >= 0 ? this.curLevel : (lv.indexOf(S.startLevel) >= 0 ? S.startLevel : lv[0])) : "";
+    this._lvOff = lv.length ? p.objects.filter(o => o.level && o.level !== this.curLevel && o.visible !== false) : []; this._lvOff.forEach(o => { o.visible = false; });
+    if (this._lvOff.length) this.sync();
     this.playing = true; this.setHelpers(false); this.select(this.selectedId);
     this.scene.updateMatrixWorld(true);
     const solids = [], pickups = [], hazards = [], goals = [], movers = [], doors = [], solidOf = new Map();
@@ -695,12 +700,14 @@ export class Stage {
         set: (k, v) => { const L = self.logic; if (L) { L.vars.set(k, v); return true; } return false; },
         sound: n => { try { if (self.snd) self.snd.play(String(n).indexOf(":") >= 0 ? n : "builtin:" + n, { volume: 1, pos: null }); } catch (e) { } },
         change: name => { const L = self.logic; if (L) L.fire("change", h => String(h.name || "").toLowerCase() === String(name).toLowerCase()); },
+        hasSave: () => self.hasSave("main"), save: () => self.saveGame("main"), load: () => self.loadGame("main"),
         restart: () => self.restartPlay(), quit: () => self.quitPlay()
       });
     }
     this.updateHud();
     if (!player) { this.hudEl("msg").textContent = "Give one object the behaviour \"Player\" to play."; st.state = "nop"; }
-    else { st.start = player.g.position.clone(); const b = new THREE.Box3().setFromObject(player.g), sz = new THREE.Vector3(); b.getSize(sz); st.half = sz.multiplyScalar(0.5); st.off = b.getCenter(new THREE.Vector3()).sub(player.g.position); st.pos = player.g.position.clone(); }
+    else { if (this.carryState && !this.carryState.pos && this.curLevel) { const mk = p.objects.find(o => o.level === this.curLevel && /^start/i.test(o.name) && o.visible !== false); if (mk) player.g.position.set(mk.position[0], mk.position[1], mk.position[2]); }
+      st.start = player.g.position.clone(); const b = new THREE.Box3().setFromObject(player.g), sz = new THREE.Vector3(); b.getSize(sz); st.half = sz.multiplyScalar(0.5); st.off = b.getCenter(new THREE.Vector3()).sub(player.g.position); st.pos = player.g.position.clone(); }
     if (this.R && this.physMod && player) {
       const W = st.W = new this.physMod.World(this.R, S.gravity);
       p.objects.forEach(o => {
@@ -715,7 +722,7 @@ export class Stage {
       p.objects.forEach(o => { const g = this.nodes.get(o.id); if (g && o.visible !== false && o.physics && o.physics.body && o.physics.body !== "none") W.add(o, g, null); else if (g && o.behaviour && (o.behaviour.kind === "solid" || o.behaviour.kind === "door")) W.add(o, g, "solid"); });
     }
     this.snd = new Sound(p); try { this.snd.resume(); this.snd.startWorld(this.nodes); } catch (e) { }
-    this.logic = null; if (player && (p.logic || p.objects.some(o => o.behaviour && /^(npc|item|door|zone|marker|container)$/.test(o.behaviour.kind)))) { try { this.logic = new Logic(this); } catch (e) { console.warn("Play logic failed to start:", e); } }
+    this.logic = null; if (player && (p.logic || (p.ui && p.ui.screens && p.ui.screens.length) || lv.length || p.objects.some(o => o.behaviour && /^(npc|item|door|zone|marker|container)$/.test(o.behaviour.kind)))) { try { this.logic = new Logic(this); } catch (e) { console.warn("Play logic failed to start:", e); } }
     const kd = e => {
       if (this.snd) this.snd.resume();
       if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
@@ -824,6 +831,14 @@ export class Stage {
   }
 
   restartPlay() { const cb = this.playCb; if (cb) this.startPlay(cb); }
+  settingsKey() { return "hlplay:" + (this.project.name || "game") + ":settings"; }
+  saveKey(slot) { return "hlplay:" + (this.project.name || "game") + ":save:" + (slot || "main"); }
+  hasSave(slot) { try { return !!localStorage.getItem(this.saveKey(slot)); } catch (e) { return false; } }
+  saveGame(slot) { if (!this.logic) return false; try { localStorage.setItem(this.saveKey(slot), JSON.stringify(this.logic.snapshot(true))); this.logic.say && this.logic.say("Game saved", 1.6); return true; } catch (e) { return false; } }
+  loadGame(slot) { let d = null; try { d = JSON.parse(localStorage.getItem(this.saveKey(slot)) || "null"); } catch (e) { } if (!d || !this.playCb) return false; this.carryState = d; this.curLevel = d.level; this.startPlay(this.playCb, true); return true; }
+  changeLevel(name, carry) { const lv = this.project.levels || []; const n = lv.find(x => x.toLowerCase() === String(name).toLowerCase()); if (!n || !this.playCb) return false; this.carryState = carry; this.curLevel = n; this.startPlay(this.playCb, true); return true; }
+  setViewLevel(l) { this.viewLevel = l || ""; this.sync(); }
+  levelOk(o) { const L = this.playing ? "" : this.viewLevel; return !L || !o.level || o.level === L; }
   quitPlay() { const cb = this.playCb || {}; if (cb.onExit) cb.onExit(); else if (typeof location !== "undefined") location.reload(); }
   stopPlay() {
     this._tok = (this._tok || 0) + 1; if (this.ui) { this.ui.dispose(); this.ui = null; }
@@ -834,6 +849,7 @@ export class Stage {
     if (this.ptLive) this.ptStop();
     cancelAnimationFrame(this._raf); clearTimeout(this._mt);
     if (this.hud) { this.hud.remove(); this.hud = null; }
+    if (this._lvOff) { this._lvOff.forEach(o => { o.visible = true; }); this._lvOff = null; }
     const was = this.playing; this.playing = false; this.play = null; this.playState = null;
     if (was) { this.camera = this.editCam; this.sync(); }
   }
