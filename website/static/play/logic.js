@@ -1,6 +1,7 @@
 /* HumanLang Play: the game logic engine. It runs the program made from Script or Flow (see script.js),
    and the "stealth kit": guards with vision, civilians, targets, disguises, doors, keycards, bodies, objectives and a mission rating. */
 import * as THREE from "three";
+import { NavGrid, boxesFrom } from "./nav.js";
 
 const D = Math.PI / 180;
 const uid = () => "s" + Math.random().toString(36).slice(2, 9);
@@ -145,6 +146,8 @@ export class Logic {
       case "contains": { const x = lc(v(f.value)); return this.listOf(f.list, false).some(y => lc(y) === x); }
       case "randitem": { const L = this.listOf(f.list, false); return L.length ? L[Math.floor(Math.random() * L.length)] : 0; }
       case "has": return this.inv.has(lc(v(f.item)));
+      case "driving": return !!(this.S.vehicles && this.S.vehicles.driving);
+      case "carspeed": { const c = this.S.vehicles && this.S.vehicles.find(f.obj); return c ? Math.round(Math.abs(c.speed) * 10) / 10 : 0; }
       case "savedgame": return this.S.hasSave(v(f.slot));
       case "inlevel": return lc(this.S.curLevel) === lc(v(f.name));
       case "wearing": return this.outfit === lc(v(f.item));
@@ -220,6 +223,10 @@ export class Logic {
         case "spawn": this.spawnCopy(f.obj, f.target); break;
         case "showVar": if (this.shown.indexOf(f.name) < 0) this.shown.push(f.name); break;
         case "fxOn": case "fxOff": case "fxBurst": { const fx = this.S.fxByName(f.obj); if (fx) { if (s.k === "fxBurst") fx.burstNow(); else fx.c.playing = s.k === "fxOn"; } break; }
+        case "enterCar": { const V = this.S.vehicles, c = V && V.find(f.obj); if (c) V.enter(c); break; }
+        case "exitCar": { const V = this.S.vehicles; if (V) V.exit(true); break; }
+        case "driveTo": { const V = this.S.vehicles, c = V && V.find(f.obj), t = this.posOf(f.target); if (c && t) { if (V.driving === c) V.exit(true); c.ai = { x: t.x, z: t.z }; c.path = null; } break; }
+        case "stopCar": { const V = this.S.vehicles, c = V && V.find(f.obj); if (c) { c.ai = null; c.path = null; } break; }
         case "goLevel": this.S.changeLevel(f.name, this.snapshot(false)); break;
         case "saveGame": this.S.saveGame(v(f.slot)); break;
         case "loadGame": this.S.loadGame(v(f.slot)); break;
@@ -459,8 +466,28 @@ export class Logic {
     });
     return moved;
   }
-  walkTo(n, tgt, speed, dt) {
-    const g = n.g, dx = tgt.x - g.position.x, dz = tgt.z - g.position.z, d = Math.hypot(dx, dz); if (d < 0.25) return true;
+  // the walk-around map (rebuilt when doors move or a second after it was made if there are movers)
+  navFor(y) {
+    const key = Math.round(y * 2) / 2, now = this.time; this._nav = this._nav || new Map();
+    const dsig = (this.st.doors || []).map(d => d.open ? 1 : 0).join("");
+    let e = this._nav.get(key); if (e && e.sig === dsig && now - e.t < 4) return e.grid;
+    const grid = new NavGrid(boxesFrom(this.st.solids.filter(b => !b.isEmpty())), { y0: key + 0.3, y1: key + 1.6 });
+    this._nav.set(key, { grid, sig: dsig, t: now }); return grid;
+  }
+  // where to step next to get to tgt: straight when the way is clear, round the walls otherwise
+  steer(n, tgt, dt) {
+    const g = n.g, grid = this.navFor(g.position.y);
+    if (grid.clear(g.position.x, g.position.z, tgt.x, tgt.z)) { n.path = null; return tgt; }
+    n.pathT = (n.pathT || 0) - dt;
+    if (!n.path || !n.path.length || n.pathT <= 0 || !n.pathGoal || Math.hypot(n.pathGoal.x - tgt.x, n.pathGoal.z - tgt.z) > 1.5) {
+      n.path = grid.path(g.position.x, g.position.z, tgt.x, tgt.z); n.pathGoal = { x: tgt.x, z: tgt.z }; n.pathT = 0.7;
+    }
+    while (n.path.length > 1 && Math.hypot(n.path[0].x - g.position.x, n.path[0].z - g.position.z) < 0.4) n.path.shift();
+    return n.path.length ? { x: n.path[0].x, z: n.path[0].z } : tgt;
+  }
+  walkTo(n, tgt0, speed, dt) {
+    const g = n.g, fin = Math.hypot(tgt0.x - g.position.x, tgt0.z - g.position.z); if (fin < 0.25) return true;
+    const tgt = this.steer(n, tgt0, dt), dx = tgt.x - g.position.x, dz = tgt.z - g.position.z, d = Math.hypot(dx, dz); if (d < 0.05) return false;
     const step = Math.min(d, speed * dt), vx = dx / d * step, vz = dz / d * step; this.npcMove(n, vx, vz);
     const want = Math.atan2(dx, dz); let da = want - g.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); g.rotation.y += da * Math.min(1, dt * 8); return false;
   }

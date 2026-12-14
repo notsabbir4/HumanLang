@@ -333,6 +333,43 @@ class Browser(unittest.TestCase):
         self.assertEqual(g("sum"), 31); self.assertEqual(g("len2"), 3); self.assertEqual(g("has10"), 1)
         pg.evaluate("__studioApi.togglePlay()"); pg.close()
 
+    def test_navigation_and_vehicles(self):
+        pg = self.open("game", "heist")
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(1500)
+        # a guard has to walk round a long wall
+        r = pg.evaluate("""(()=>{const L=__studio.stage.logic, st=__studio.stage.play; const n=L.npcs.find(x=>!x.dead);
+          st.solids.push(new (st.pos.constructor === Object ? Object : st.pos.constructor)() && null);return !!n})()""") if False else None
+        r = pg.evaluate("""(async()=>{const L=__studio.stage.logic, st=__studio.stage.play; const n=L.npcs[0]; const B3=st.solids[0].constructor, V3=st.pos.constructor;
+          st.solids.push(new B3(new V3(199.5,0,-12), new V3(200.5,3,12))); n.g.position.set(195,0.0,0); n.state='x'; L._nav=null;
+          const goal={x:205,z:0}; let t=0,done=false; for(let i=0;i<1500&&!done;i++){ done=L.walkTo(n,goal,4,0.05); t++; }
+          return {done, x:n.g.position.x, z:n.g.position.z, steps:t}})()""")
+        self.assertTrue(r["done"], r); self.assertGreater(abs(r["z"]) + 0, -1); self.assertLess(abs(r["x"] - 205), 0.6)
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(300); pg.close()
+        # a car: get in with F, drive, get out
+        pg = self.open("game", "coins")
+        pg.evaluate("""(()=>{const P=__studio.project; const gd=__studioApi.addObject('plane',{name:'TestGround',position:[0,0,0],scale:[120,1,120]}); gd.behaviour=Object.assign({},gd.behaviour,{kind:'solid'}); const o=__studioApi.addObject('model',{name:'Car',asset:'builtin:car',position:[6,0,6]}); o.behaviour=Object.assign({},o.behaviour,{kind:'vehicle',top:26,accel:11,turn:1.9,grip:6});
+          P.logic.mode='script'; P.logic.script='when the player gets in a car\\n    set gotin to 1\\nwhen the player gets out of a car\\n    set gotout to 1\\n'; __studio.stage.sync();})()""")
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(2500)
+        pg.evaluate("(()=>{const st=__studio.stage.play; const c=__studio.stage.vehicles.list[0].g.position; st.pos.set(c.x+2,c.y+0.2,c.z); if(st.item&&st.item.rb) st.item.rb.setTranslation({x:c.x+2,y:c.y+0.2,z:c.z},true);})()")
+        pg.wait_for_timeout(300); pg.keyboard.down("KeyF"); pg.wait_for_timeout(150); pg.keyboard.up("KeyF"); pg.wait_for_timeout(200)
+        self.assertTrue(pg.evaluate("!!__studio.stage.vehicles.driving"))
+        self.assertEqual(pg.evaluate("__studio.stage.logic.vars.get('gotin')"), 1)
+        r = pg.evaluate("""(()=>{const V=__studio.stage.vehicles,v=V.list[0],st=__studio.stage.play; const z0=v.g.position.z; for(let i=0;i<150;i++) V.step(v,0.02,{KeyW:true},st);
+          const sp=v.speed, z1=v.g.position.z; for(let i=0;i<100;i++) V.step(v,0.02,{KeyW:true,KeyA:true},st); return {sp, dz:z1-z0, yaw:v.yaw}})()""")
+        self.assertGreater(r["sp"], 15); self.assertGreater(r["dz"], 20); self.assertGreater(r["yaw"], 0.5)
+        pg.wait_for_timeout(200); pg.keyboard.down("KeyF"); pg.wait_for_timeout(150); pg.keyboard.up("KeyF"); pg.wait_for_timeout(200)
+        self.assertFalse(pg.evaluate("!!__studio.stage.vehicles.driving"))
+        self.assertEqual(pg.evaluate("__studio.stage.logic.vars.get('gotout')"), 1)
+        # autopilot: send it to a spot
+        pg.evaluate("""(()=>{const V=__studio.stage.vehicles, c=V.list[0]; c.speed=0; c.vel.set(0,0,0); c.ai={x:c.g.position.x+25,z:c.g.position.z};})()""")
+        r = pg.evaluate("""(()=>{const V=__studio.stage.vehicles,v=V.list[0],st=__studio.stage.play; let n=0; while(v.ai&&n<3000){V.step(v,0.02,null,st);n++;} return {ai:v.ai,n,x:v.g.position.x}})()""")
+        self.assertIsNone(r["ai"], r)
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(300); pg.close()
+
+    def test_vehicle_script_words(self):
+        out = node(r"""const S=require(%s);const r=S.compileScript('when the player gets in a car\n    set x to 1\nwhen the player gets out of a car\n    set y to 1\nwhen the car arrives\n    set z to 1\nwhen the game starts\n    put the player in Car\n    send Truck to Spot\n    stop Truck\n    get the player out\n    if the player is driving\n        set d to speed of Car',['Car','Truck','Spot']);console.log(r.errors.length+" "+r.ir.handlers.map(h=>h.ev.k).join(","))""" % json.dumps(os.path.join(ROOT, "website", "static", "play", "script.js")))
+        self.assertEqual(out.strip(), "0 getIn,getOut,arrived,start")
+
     def test_script_has_level_and_save_actions(self):
         out = node(r"""const S=require(%s);const r=S.compileScript('when the level Cave starts\n    go to level Main\n    save the game\n    load the game\n    remember volume\n    if a saved game exists\n        show message "Hi"',['Box']);console.log(r.errors.length+" "+JSON.stringify(r.ir))""" % json.dumps(os.path.join(ROOT, "website", "static", "play", "script.js")))
         self.assertTrue(out.startswith("0 "), out)

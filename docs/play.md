@@ -49,6 +49,13 @@ when the game starts
 - Lists count from 1. `random item of L`, `list of 1, 2, 3` also work. Lists are saved with the game.
 - Limits: a list holds what a variable holds (numbers, words); a `for each` goes over at most 5,000 items.
 
+## Vehicles and path finding
+- **Add > Vehicle (drivable car)** puts a car in the world. Walk up to it and press **F** to get in, **W A S D** to drive, **Space** is the handbrake, **F** gets you out. The Behaviour tab has top speed, acceleration, steering and grip (low grip = drifting).
+- The car bumps into walls and slides along them, follows hills on terrain and leans with them, and falls off edges. Coins, goals and hazards still work while you drive.
+- Script words: `when the player gets in a car`, `when the player gets out of a car`, `when the car arrives`, `put the player in Car`, `get the player out`, `send Truck to Spot` (it drives itself there, round walls), `stop Truck`, `the player is driving`, `speed of Car`.
+- **Path finding:** guards, enemies and anything that walks to a place now find a way round walls instead of pushing into them (a walk-around map of the level, A* search). The map is rebuilt when doors open or close.
+- Limits: the car is one built-in model (colour is set when it is added); path finding does not follow objects that move around (moving platforms), and does not climb stairs or ramps between floors; there is no suspension or trailers yet.
+
 ## Levels and save games
 Project tab > Levels. Add a level and everything built so far becomes “Main”; every object has a *Belongs to* choice (or “Every level”: the player, lights and sky). Only the current level's objects exist while it plays. *Go to level X* carries variables, items, outfit, health and objectives to the next level, and the player appears at an object named Start (behaviour Marker) in that level. *Save the game* (to a slot) and *load the game* keep variables, items, health, objectives, the player's position, objects that moved, disappeared or were picked up, and open doors, in the browser or app storage. *Remember X* keeps a variable between plays (settings). Saves also keep guards and enemies (who is dead, their state and suspicion, health), copies spawned during play, running timers, health of destructible objects, the stats and the alert. A level can also be loaded *together with* neighbouring levels (Levels section), and moving between levels fades to black and back. Honest limits: a script that is half way through a sequence (for example waiting inside a repeat) starts that sequence fresh after a load; the new level is built while the screen is dark, so there is a short pause rather than true background streaming.
 
@@ -150,7 +157,7 @@ Honest answer: not all of it, and not everything is possible in a web page. This
 | Area | In Play now | Not yet | Not realistic in a browser |
 |---|---|---|---|
 | Visual scripting (Blueprints) | Flow nodes and wires, Script text, events, variables, if / repeat / wait, timers, messages | Reusable functions and macros, arrays, per-object variables, debugging with breakpoints | Compiling to native code |
-| Gameplay | Walk, jump, physics, pickups, hazards, doors, items, health, gun, enemies, spawning, objectives, stealth AI, 4 camera styles | Vehicles, inventory screens, save games, multiplayer, many levels, navigation meshes | Large networked worlds |
+| Gameplay | Walk, jump, physics, pickups, hazards, doors, items, health, gun, enemies, spawning, objectives, stealth AI, 4 camera styles | Behaviour trees, inventory screens, multiplayer, trucks and bikes with real suspension | Large networked worlds |
 | World building | Shapes, terrain, scatter forests, models (.glb, .obj), lights, sky, fog | Landscape sculpting and painting, foliage painting, water and weather systems, level streaming | Nanite and Lumen (Play has probe-based bounce light) |
 | Characters and animation | Rigged mannequin, clips, bone posing, blend | Animation graphs, IK, retargeting, ragdolls | Motion capture tools |
 | Movies (Sequencer) | Timeline, keyframes, camera cuts, sound, physics baking, video export up to 4K, path-traced stills | Curve editor, camera rigs, sub-sequences | Film-grade offline renderers |
@@ -159,4 +166,4 @@ Honest answer: not all of it, and not everything is possible in a web page. This
 | Interface (UMG) | Messages, objectives, variables, health bar | Menus, buttons, custom widgets | |
 | Materials | Colour, metal, roughness, glow, opacity, textures | A node-based material editor | |
 
-Play is built step by step. The "Not yet" column is the plan, in roughly this order: particles, menus and buttons, save games, reusable Flow functions, vehicles, then multiple levels.
+Play is built step by step. The "Not yet" column is the plan, in roughly this order: behaviour trees, landscape tools, animation graphs, node materials, sequencer extras, then multiplayer. Done so far: particles, menus, saves and levels, functions and lists, vehicles and path finding.

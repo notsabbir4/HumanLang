@@ -28,6 +28,9 @@
     destroyed: { title: "When this is destroyed", f: [["obj", "Who", "obj", ""]] },
     change: { title: "When a slider, switch or choice changes", f: [["name", "Item", "lit", "Volume"]] },
     define: { title: "Define a function (reusable steps)", f: [["name", "Name", "lit", "myFunction"], ["params", "Inputs (comma separated)", "lit", ""]] },
+    getIn: { title: "When the player gets in a vehicle", f: [["name", "Vehicle (blank = any)", "lit", ""]] },
+    getOut: { title: "When the player gets out of a vehicle", f: [["name", "Vehicle (blank = any)", "lit", ""]] },
+    arrived: { title: "When a vehicle reaches where it was sent", f: [["name", "Vehicle (blank = any)", "lit", ""]] },
     level: { title: "When a level starts", f: [["name", "Level", "lit", "Main"]] },
     click: { title: "When a button is clicked", f: [["name", "Button", "lit", "Play"]] },
     message: { title: "When a message arrives", f: [["text", "Message", "lit", "go"]] }
@@ -86,6 +89,10 @@
     listRemove: { title: "Remove item N from a list", cat: "Lists", f: [["index", "Position", "num", 1], ["list", "List", "name", "scores"]] },
     listClear: { title: "Empty a list", cat: "Lists", f: [["list", "List", "name", "scores"]] },
     forEach: { title: "For each item in a list", cat: "Lists", f: [["name", "Call each one", "name", "item"], ["list", "List", "name", "scores"]] },
+    enterCar: { title: "Put the player in a vehicle", cat: "Vehicles", f: [["obj", "Vehicle", "obj", "Car"]] },
+    exitCar: { title: "Get the player out of the vehicle", cat: "Vehicles", f: [] },
+    driveTo: { title: "Send a vehicle driving to", cat: "Vehicles", f: [["obj", "Vehicle", "obj", "Car"], ["target", "Place", "obj", "Marker"]] },
+    stopCar: { title: "Stop a vehicle", cat: "Vehicles", f: [["obj", "Vehicle", "obj", "Car"]] },
     goLevel: { title: "Go to a level", cat: "Levels and saving", f: [["name", "Level", "name", "Level2"]] },
     saveGame: { title: "Save the game", cat: "Levels and saving", f: [["slot", "Slot", "name", "main"]] },
     loadGame: { title: "Load the saved game", cat: "Levels and saving", f: [["slot", "Slot", "name", "main"]] },
@@ -109,6 +116,8 @@
     contains: { title: "List contains", f: [["list", "List", "name", "scores"], ["value", "Value", "any", ""]], type: "bool" },
     randitem: { title: "A random item of a list", f: [["list", "List", "name", "scores"]], type: "any" },
     savedgame: { title: "A saved game exists", f: [["slot", "Slot", "name", "main"]], type: "bool" },
+    driving: { title: "The player is driving", f: [], type: "bool" },
+    carspeed: { title: "Speed of a vehicle", f: [["obj", "Vehicle", "obj", "Car"]], type: "num" },
     inlevel: { title: "The current level is", f: [["name", "Level", "name", "Main"]], type: "bool" },
     count: { title: "Number of (name starts with)", f: [["name", "Name", "str", "Enemy"]], type: "num" },
     alldone: { title: "All objectives done", f: [], type: "bool" },
@@ -177,6 +186,8 @@
       take(/\bthe player's outfit\b|\bthe outfit\b/gi, function () { return { t: "fn", k: "outfitName", f: {} }; });
       take(/\bsuspicion\b/gi, function () { return { t: "fn", k: "susp", f: {} }; });
       take(/\ba saved game exists\b/gi, function () { return { t: "fn", k: "savedgame", f: { slot: "main" } }; });
+      take(/\bthe player is driving\b/gi, function () { return { t: "fn", k: "driving", f: {} }; });
+      take(new RegExp("\\bspeed of (" + O + ")", "gi"), function (a) { return { t: "fn", k: "carspeed", f: { obj: objVal(a[1], m, n) } }; });
       take(/\bthe current level is (¶\d+¶|\w+)/gi, function (a) { return { t: "fn", k: "inlevel", f: { name: plain(a[1], m) } }; });
       take(/\b(?:the )?time\b/gi, function () { return { t: "fn", k: "time", f: {} }; });
       // tokens
@@ -223,6 +234,10 @@
       if ((r = s.match(new RegExp("^(?:damage|hurt) (the player|" + O + ") by (.+)$", "i")))) return { k: "damage", f: { obj: OB(r[1]), amount: V(r[2]) } };
       if ((r = s.match(new RegExp("^heal (the player|" + O + ") by (.+)$", "i")))) return { k: "heal", f: { obj: OB(r[1]), amount: V(r[2]) } };
       if ((r = s.match(new RegExp("^set health of (the player|" + O + ") to (.+)$", "i")))) return { k: "setHealth", f: { obj: OB(r[1]), amount: V(r[2]) } };
+      if ((r = s.match(new RegExp("^(?:put the player in|the player gets in|get in) (?:the )?(" + O + ")$", "i")))) return { k: "enterCar", f: { obj: OB(r[1]) } };
+      if (/^(?:get the player out(?: of the (?:car|vehicle))?|the player gets out)$/i.test(s)) return { k: "exitCar", f: {} };
+      if ((r = s.match(new RegExp("^(?:send|drive) (" + O + ") (?:to|towards?) (" + O + ")$", "i")))) return { k: "driveTo", f: { obj: OB(r[1]), target: OB(r[2]) } };
+      if ((r = s.match(new RegExp("^stop (?:the )?(" + O + ")$", "i")))) return { k: "stopCar", f: { obj: OB(r[1]) } };
       if ((r = s.match(/^(?:go to|load|enter) level (¶\d+¶|\w+)$/i))) return { k: "goLevel", f: { name: plain(r[1], m) } };
       if ((r = s.match(/^save the game(?: to slot (¶\d+¶|\w+))?$/i))) return { k: "saveGame", f: { slot: r[1] ? plain(r[1], m) : "main" } };
       if ((r = s.match(/^load the (?:saved )?game(?: from slot (¶\d+¶|\w+))?$/i))) return { k: "loadGame", f: { slot: r[1] ? plain(r[1], m) : "main" } };
@@ -329,6 +344,9 @@
       if (/^all objectives are (?:done|complete|completed)$/i.test(s)) return { k: "objectives", f: {} };
       if (/^the player reaches the exit$/i.test(s)) return { k: "exit", f: {} };
       if ((r = s.match(/^(?:the )?timer (¶\d+¶|\w+) ends$/i))) return { k: "timer", f: { name: plain(r[1], m) } };
+      if ((r = s.match(/^the player gets in(?:to)? (?:a |the )?(?:(¶\d+¶|\w+) )?(?:car|vehicle)$/i)) || (r = s.match(/^the player gets in (¶\d+¶|\w+)$/i))) return { k: "getIn", f: { name: r[1] ? plain(r[1], m) : "" } };
+      if ((r = s.match(/^the player gets out of (?:a |the )?(?:(¶\d+¶|\w+) )?(?:car|vehicle)$/i)) || (r = s.match(/^the player gets out of (¶\d+¶|\w+)$/i))) return { k: "getOut", f: { name: r[1] ? plain(r[1], m) : "" } };
+      if ((r = s.match(/^(?:a |the )?(?:(¶\d+¶|\w+) )?(?:car|vehicle) (?:arrives|reaches its place|arrived)$/i)) && /arriv|reaches/i.test(s)) return { k: "arrived", f: { name: r[1] && !/^(a|the)$/i.test(r[1]) ? plain(r[1], m) : "" } };
       if ((r = s.match(/^(?:the )?level (¶\d+¶|\w+) starts$/i))) return { k: "level", f: { name: plain(r[1], m) } };
       if ((r = s.match(/^(?:the )?(?:slider|switch|choice|setting|menu item) (¶\d+¶|\w+) (?:changes|is changed)$/i))) return { k: "change", f: { name: plain(r[1], m) } };
       if ((r = s.match(/^(?:the )?button (¶\d+¶|\w+) is (?:clicked|pressed)$/i))) return { k: "click", f: { name: plain(r[1], m) } };

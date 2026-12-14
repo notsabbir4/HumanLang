@@ -12,6 +12,7 @@ import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { Sky } from "three/addons/objects/Sky.js";
 import { Sound } from "./audio.js";
 import { Logic } from "./logic.js";
+import { makeCar, Vehicles } from "./vehicle.js";
 import { GameUI } from "./ui.js";
 import { Particles } from "./particles.js";
 import { makeMannequin, Rig } from "./anim.js";
@@ -229,7 +230,7 @@ export class Stage {
         g.userData.assetKey = key; holder.clear(); g.userData.rig = null;
         if (key && (key.startsWith("builtin:") || this.project.assets[key])) this.loadModel(key).then(m => {
           if (g.userData.assetKey !== key) return;
-          holder.clear(); const inst = key === "builtin:mannequin" ? makeMannequin() : { scene: SkeletonUtils.clone(m.scene), clips: m.clips };
+          holder.clear(); const inst = key === "builtin:mannequin" ? makeMannequin() : key === "builtin:car" ? makeCar(o.behaviour && o.behaviour.color) : { scene: SkeletonUtils.clone(m.scene), clips: m.clips };
           holder.add(inst.scene); g.userData.rig = new Rig(inst.scene, inst.clips); autoLOD(inst.scene).then(r => { if (r && r.length) { this.styleModel(holder, o); this.dirty = true; } }); this.styleModel(holder, o); this.refreshRig(g, o); this.dirty = true; this.ptInvalidate(); if (this.onRig) this.onRig(o.id);
         }).catch(() => {});
       }
@@ -285,6 +286,7 @@ export class Stage {
 
   loadModel(key) {
     if (this.models.has(key)) return this.models.get(key);
+    if (key === "builtin:car") { const pr = Promise.resolve(makeCar()); this.models.set(key, pr); return pr; }
     if (key === "builtin:mannequin") { const pr = Promise.resolve(makeMannequin()); this.models.set(key, pr); return pr; }
     const a = this.project.assets[key];
     const pr = fetch(a.data).then(r => r.arrayBuffer()).then(buf => new Promise((res, rej) => {
@@ -734,11 +736,13 @@ export class Stage {
       p.objects.forEach(o => { const g = this.nodes.get(o.id); if (g && o.visible !== false && o.physics && o.physics.body && o.physics.body !== "none") W.add(o, g, null); else if (g && o.behaviour && (o.behaviour.kind === "solid" || o.behaviour.kind === "door")) W.add(o, g, "solid"); });
     }
     this.snd = new Sound(p); try { this.snd.resume(); this.snd.startWorld(this.nodes); } catch (e) { }
+    this.vehicles = null; try { const vh = new Vehicles(this); if (vh.list.length) this.vehicles = vh; } catch (e) { console.warn("vehicles failed", e); }
     this.logic = null; if (player && (p.logic || (p.ui && p.ui.screens && p.ui.screens.length) || lv.length || p.objects.some(o => o.behaviour && /^(npc|item|door|zone|marker|container)$/.test(o.behaviour.kind)))) { try { this.logic = new Logic(this); } catch (e) { console.warn("Play logic failed to start:", e); } }
     const kd = e => {
       if (this.snd) this.snd.resume();
       if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       st.keys[e.code] = true; if (self.logic && !e.repeat) self.logic.key(e.code);
+      if (e.code === "KeyF" && !e.repeat && self.vehicles) self.vehicles.fPress = true;
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].indexOf(e.code) >= 0) e.preventDefault();
       if (e.code === "KeyR") { self.startPlay(cb); }
       if (e.code === "KeyT" && self.canLive) { self.toggleLive().then(on => { const h = self.hudEl("msg"); if (h) { h.textContent = on ? "Live path tracing on (T turns it off)" : "Live path tracing off"; clearTimeout(self._mt); self._mt = setTimeout(() => { h.textContent = ""; }, 1800); } }).catch(() => {}); }
@@ -784,6 +788,8 @@ export class Stage {
     if (st.state === "nop") { if (st.W) st.W.step(dt); this.camera.position.set(0, 8, 14); this.camera.lookAt(0, 0, 0); return; }
     const k = st.keys, pl = st.player;
     if (st.state === "run") {
+      const driving = this.vehicles ? this.vehicles.update(dt, k, st, pl) : false;
+      if (!driving) {
       if (st.mode !== "top" && st.mode !== "side") { if (k.KeyQ) st.yaw += 1.8 * dt; if (k.KeyE) st.yaw -= 1.8 * dt; }
       const f = st.mode === "side" ? 0 : (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), r = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
       let mx = -Math.sin(st.yaw) * f + Math.cos(st.yaw) * r, mz = -Math.cos(st.yaw) * f - Math.sin(st.yaw) * r;
@@ -804,6 +810,7 @@ export class Stage {
       }
       pl.g.position.copy(st.pos);
       { const r = pl.g.userData.rig, a = pl.o.anim || {}; if (r) { const moving = len > 0, air = !st.ground; const want = air ? (st.vy > 0 ? (a.jump || a.walk) : (a.fall || a.jump || a.idle)) : moving ? ((k.ShiftLeft || k.ShiftRight) && a.run ? a.run : a.walk) : a.idle; if (want) r.play(want, { speed: moving && !air ? ((k.ShiftLeft || k.ShiftRight) && a.run ? 1 : 1) : 1, fade: 0.18 }); } }
+      } else if (st.W) st.W.step(dt);
       const pb = new THREE.Box3().setFromCenterAndSize(st.pos.clone().add(st.off), st.half.clone().multiplyScalar(2));
       st.pickups.forEach(c => { if (!c.taken && pb.intersectsBox(new THREE.Box3().setFromObject(c.g).expandByScalar(0.25))) { c.taken = true; c.g.visible = false; st.score++; this.updateHud(); this.emit("pickup"); if (this.playCb.onScore) this.playCb.onScore(st.score); } });
       let won = false;
@@ -814,12 +821,13 @@ export class Stage {
       if (st.pos.y < st.minY) this.respawn("Fell off!");
     }
     if (this.logic) this.logic.update(dt);
+    if (this.vehicles && this.vehicles.driving) { const vh = this.vehicles.driving; st.pos.set(vh.g.position.x, vh.g.position.y + 0.1, vh.g.position.z); }
     // camera
     const tgt = st.pos.clone().add(st.off); const c = this.camera;
     if (st.first) { pl.g.visible = false; c.position.copy(tgt).add(new THREE.Vector3(0, st.half.y * 0.7, 0)); const lp = Math.cos(st.pitch - 0.38); c.lookAt(c.position.x - Math.sin(st.yaw) * lp, c.position.y - Math.sin(st.pitch - 0.38), c.position.z - Math.cos(st.yaw) * lp); }
-    else if (st.mode === "top") { pl.g.visible = true; st.yaw = 0; c.position.set(tgt.x, tgt.y + st.dist * 1.9 + 4, tgt.z + st.dist * 0.5 + 1); c.lookAt(tgt); }
-    else if (st.mode === "side") { pl.g.visible = true; st.yaw = 0; c.position.set(tgt.x, tgt.y + 1.8, tgt.z + st.dist * 1.7 + 3); c.lookAt(tgt.x, tgt.y + 1, tgt.z); }
-    else { pl.g.visible = true; tgt.y += st.half.y * 0.4; c.position.set(tgt.x + Math.sin(st.yaw) * Math.cos(st.pitch) * st.dist, tgt.y + Math.sin(st.pitch) * st.dist, tgt.z + Math.cos(st.yaw) * Math.cos(st.pitch) * st.dist); c.lookAt(tgt); }
+    else if (st.mode === "top") { pl.g.visible = !(this.vehicles && this.vehicles.driving); st.yaw = 0; c.position.set(tgt.x, tgt.y + st.dist * 1.9 + 4, tgt.z + st.dist * 0.5 + 1); c.lookAt(tgt); }
+    else if (st.mode === "side") { pl.g.visible = !(this.vehicles && this.vehicles.driving); st.yaw = 0; c.position.set(tgt.x, tgt.y + 1.8, tgt.z + st.dist * 1.7 + 3); c.lookAt(tgt.x, tgt.y + 1, tgt.z); }
+    else { pl.g.visible = !(this.vehicles && this.vehicles.driving); tgt.y += st.half.y * 0.4; c.position.set(tgt.x + Math.sin(st.yaw) * Math.cos(st.pitch) * st.dist, tgt.y + Math.sin(st.pitch) * st.dist, tgt.z + Math.cos(st.yaw) * Math.cos(st.pitch) * st.dist); c.lookAt(tgt); }
   }
 
   moveAxis(ax, d) {
@@ -838,7 +846,7 @@ export class Stage {
   }
 
   respawn(msg) {
-    const st = this.play; st.pos.copy(st.start); st.vy = 0; st.deaths++; if (st.item) st.item.rb.setTranslation({ x: st.start.x, y: st.start.y, z: st.start.z }, true); this.emit("hurt");
+    const st = this.play; if (this.vehicles && this.vehicles.driving) this.vehicles.exit(true); st.pos.copy(st.start); st.vy = 0; st.deaths++; if (st.item) st.item.rb.setTranslation({ x: st.start.x, y: st.start.y, z: st.start.z }, true); this.emit("hurt");
     this.hudEl("msg").textContent = msg; clearTimeout(this._mt); this._mt = setTimeout(() => { if (this.play && this.play.state === "run") this.hudEl("msg").textContent = ""; }, 900);
   }
 
@@ -856,6 +864,7 @@ export class Stage {
   stopPlay() {
     this._tok = (this._tok || 0) + 1; if (this.ui) { this.ui.dispose(); this.ui = null; }
     if (this._playOff) { this._playOff(); this._playOff = null; }
+    this.vehicles = null;
     if (this.logic) { this.logic.dispose(); this.logic = null; }
     if (this.snd) { this.snd.stop(); this.snd = null; }
     if (this.play && this.play.W) { this.play.W.dispose(); }
