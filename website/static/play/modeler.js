@@ -19,7 +19,7 @@ const DEG = Math.PI / 180;
 function matrixOf(o) { const m = new THREE.Matrix4(); m.compose(new THREE.Vector3(...o.position), new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rotation[0] * DEG, o.rotation[1] * DEG, o.rotation[2] * DEG, "XYZ")), new THREE.Vector3(...o.scale)); return m; }
 
 export class Modeler {
-  constructor(ctx) { this.c = ctx; this.active = false; this.cfg = { brush: "draw", radius: 0.18, strength: 0.5, falloff: "smooth", detail: 0, sym: [false, false, false], xray: false, prop: false, propR: 0.3, extrude: 0, inset: 0.25, cuts: 1 }; }
+  constructor(ctx) { this.c = ctx; this.active = false; this.cfg = { bevel: 0.1, bevelSeg: 2, bevelRound: 1, spinAxis: 1, spinAngle: 360, spinSteps: 16, fatten: 0.05, remeshRes: 48, brush: "draw", radius: 0.18, strength: 0.5, falloff: "smooth", detail: 0, sym: [false, false, false], xray: false, prop: false, propR: 0.3, extrude: 0, inset: 0.25, cuts: 1 }; }
   get S() { return this.c.S; } get stage() { return this.c.S.stage; }
   // ------------------------------------------------------------ opening and closing
   enter(o, mode) {
@@ -159,6 +159,7 @@ export class Modeler {
   pup(e) {
     if (this.mode === "sculpt") return this.sculptUp(e); const d = this.down; this.down = null; if (this.sbox) this.sbox.style.display = "none"; if (!d || e.button !== 0) return;
     if (this.tool === "loop") { if (this.loopKey && !d.box) { const key = this.loopKey; this.loopPreview = []; const r = this.edit(() => ME.loopCut(this.m, key, this.cfg.cuts, 0.5), "loopcut"); this.sel = { k: "v", v: new Set(r.v), e: new Set(), f: new Set() }; this.rebuild(); this.ui(); } return; }
+    if (this.tool === "knife") { if (d.box) this.knifeCut(d, e); return; }
     if (d.box) return this.boxSelect(d, e);
     const hit = this.pickAt(e), s = this.sel;
     if (!d.shift) { s.v.clear(); s.e.clear(); s.f.clear(); }
@@ -257,8 +258,8 @@ export class Modeler {
     else if (k === "1") this.setKind("v"); else if (k === "2") this.setKind("e"); else if (k === "3") this.setKind("f");
     else if (k === "a" && e.altKey) this.selectAll(false); else if (k === "a") this.selectAll(true);
     else if (k === "e") this.extrude(); else if (k === "i") this.inset(); else if (k === "x" || k === "delete" || k === "backspace") this.remove();
-    else if (k === "m") this.merge(); else if (k === "f") this.fill(); else if (k === "g") { this.setToolMode("translate"); used = false; } else if (k === "r" || k === "s") used = false;
-    else if (k === "escape") { if (this.tool) this.loopTool(false); else this.exit(); } else used = false;
+    else if (k === "b" && !e.shiftKey) this.bevel(); else if (k === "k") this.knifeTool(this.tool !== "knife"); else if (k === "m") this.merge(); else if (k === "f") this.fill(); else if (k === "g") { this.setToolMode("translate"); used = false; } else if (k === "r" || k === "s") used = false;
+    else if (k === "escape") { if (this.tool === "knife") this.knifeTool(false); else if (this.tool) this.loopTool(false); else this.exit(); } else used = false;
     if (used) { e.preventDefault(); e.stopPropagation(); if (k === "g" || k === "r" || k === "s") used = false; }
   }
   setCfg(k, v) { this.cfg[k] = v; if (this.cfgUi) this.cfgUi(); }
@@ -278,6 +279,12 @@ export class Modeler {
         row(b("Subdivide", "Split faces into smaller ones", () => this.subdivide()), b("Delete", "Remove the selection (X)", () => this.remove()), b("Dissolve", "Remove edges but keep the faces joined", () => this.dissolve())),
         row(b("Join points", "Join the selected points into one (M)", () => this.merge()), b("Weld close", "Join points that are very close together", () => this.merge(0.01)), b("Fill", "Make a face from the selected points (F)", () => this.fill())),
         row(num("Extrude by", "extrude", 0, 100, 0.05, "How far Extrude pulls (0 = automatic)"), num("Inset", "inset", 0, 0.95, 0.05, "How far Inset goes towards the middle (0 to 1)"), num("Cuts", "cuts", 1, 8, 1, "Edge loops added by Loop cut"))));
+      kids.push(sec("Blender-style tools", row(b("Bevel", "Round or chamfer the selected edges (B)", () => this.bevel()), b("Knife", "Drag a line to cut through the shape (K)", () => this.knifeTool(this.tool !== "knife"), this.tool === "knife"), b("Bridge", "Join two loops of edges with faces", () => this.bridge())),
+        row(num("Bevel size", "bevel", 0.005, 0.5, 0.005, "Bevel width as a part of the shape size"), num("Round steps", "bevelSeg", 1, 16, 1, "1 = flat chamfer, more = round"), num("Roundness", "bevelRound", 0, 1, 0.1, "0 = straight, 1 = round")),
+        row(b("Spin", "Turn the selected edges around an axis to make a lathe shape", () => this.spin()), h("label", { class: "mrng" }, h("span", {}, "Axis"), h("select", { onchange: e => { this.cfg.spinAxis = +e.target.value; } }, ["X", "Y", "Z"].map((n, i) => h("option", { value: i, selected: i === this.cfg.spinAxis }, n)))), num("Angle", "spinAngle", 5, 360, 5, "Degrees to turn"), num("Steps", "spinSteps", 3, 64, 1, "Slices")),
+        row(b("Fatten", "Push the selection outwards", () => this.fatten(1)), b("Shrink", "Pull the selection inwards", () => this.fatten(-1)), num("Amount", "fatten", 0.005, 0.5, 0.005, "How far, as a part of the shape size")),
+        row(b("Separate", "Move the selected faces into their own shape", () => this.separate()), b("Duplicate", "Copy the selected faces and move them", () => this.duplicate()), b("Symmetrize", "Copy the +X half over to the other side", () => this.mirrorEdit(0))),
+        row(b("Remesh", "Rebuild the shape with even, clean faces", () => this.remeshAll()), num("Detail", "remeshRes", 8, 160, 4, "Grid size: bigger = more faces"), b("Clean up", "Merge doubles, remove flat extra edges and tiny faces", () => this.cleanUp()))));
       kids.push(sec("Smooth and sharp", row(b("Smooth points", "Relax the selected points (or all)", () => this.smoothSel()), b("Triangles", "Cut every face into triangles", () => this.triangulate())),
         row(b("Sharp 1", "Keep selected edges sharp when the surface is smoothed (1 level)", () => this.crease(1)), b("Sharp 3", "Keep selected edges sharp through 3 smoothing levels", () => this.crease(3)), b("Soft", "Let selected edges round off", () => this.crease(0))),
         row(b("Flip", "Turn faces inside out", () => this.flip()), b("Fix normals", "Make every face point outwards", () => this.recalc()), b("Bake modifiers", "Make Mirror, Smooth and Solid permanent", () => this.applyModifiers()))));
@@ -295,6 +302,45 @@ export class Modeler {
     kids.push(h("div", { class: "mstat" }, h("span", { class: "mstat-t" }, "")));
     this.box = h("div", { class: "mdl", role: "toolbar", "aria-label": "Modelling tools" }, ...kids); host.append(this.box); this.statEl = this.box.querySelector(".mstat-t"); this.stats();
   }
+
+  // ------------------------------------------------------------ more Blender-style tools
+  edgesOfSelection() { this.updateSelEdges(); return [...this.sel.e]; }
+  bevel() {
+    const keys = this.edgesOfSelection(); if (!keys.length) { this.c.toast("Pick edges, points or faces first, then Bevel."); return; }
+    const w = this.cfg.bevel * this.size(), r = this.edit(() => ME.bevelEdges(this.m, keys, w, this.cfg.bevelSeg, this.cfg.bevelRound), "bevel");
+    this.sel = { k: "f", v: new Set(), e: new Set(), f: new Set(r.f) }; this.rebuild(); this.ui();
+  }
+  bridge() {
+    const keys = this.edgesOfSelection(); const r = this.edit(() => ME.bridgeLoops(this.m, keys), "bridge");
+    if (r.error) { this.c.toast(r.error); return; } this.sel = { k: "f", v: new Set(), e: new Set(), f: new Set(r.f) }; this.rebuild(); this.ui();
+  }
+  spin() {
+    const keys = this.edgesOfSelection(); if (!keys.length) { this.c.toast("Pick the edges of a profile first, then Spin."); return; }
+    const vs = [...this.selVerts()]; let c = [0, 0, 0]; if (this.cfg.spinAround === "selection") { vs.forEach(v => { c[0] += this.m.v[v * 3] / vs.length; c[1] += this.m.v[v * 3 + 1] / vs.length; c[2] += this.m.v[v * 3 + 2] / vs.length; }); }
+    const r = this.edit(() => ME.spin(this.m, keys, this.cfg.spinAxis, c, this.cfg.spinAngle, this.cfg.spinSteps), "spin"); this.sel = { k: "f", v: new Set(), e: new Set(), f: new Set(r.f) }; this.rebuild(); this.ui();
+  }
+  fatten(sign) { const vs = this.sel.k && this.count() ? [...this.selVerts()] : [...Array(ME.vcount(this.m)).keys()]; this.edit(() => ME.shrinkFatten(this.m, vs, sign * this.cfg.fatten * this.size()), "fatten"); }
+  separate() {
+    if (this.sel.k !== "f" || !this.sel.f.size) { this.c.toast("Pick faces (press 3), then Separate."); return; }
+    const faces = [...this.sel.f]; if (faces.length >= this.m.f.length) { this.c.toast("That is the whole shape. Pick some of the faces."); return; }
+    let part; this.edit(() => { part = ME.separateFaces(this.m, faces); }, "separate"); this.sel.f.clear(); this.c.addMeshObject(this.o.name + " part", part, this.o); this.rebuild(); this.ui();
+  }
+  duplicate() {
+    if (this.sel.k !== "f" || !this.sel.f.size) { this.c.toast("Pick faces (press 3), then Duplicate."); return; }
+    const faces = [...this.sel.f], r = this.edit(() => ME.duplicateFaces(this.m, faces), "duplicate"); this.sel.f = new Set(r.f); this.setToolMode("translate"); this.rebuild();
+  }
+  remeshAll() { this.edit(() => ME.remesh(this.m, this.cfg.remeshRes), "remesh"); this.sel = { k: this.sel.k, v: new Set(), e: new Set(), f: new Set() }; this.rebuild(); this.c.toast("Rebuilt with even faces: " + this.m.f.length + "."); }
+  cleanUp() { const n = this.m.f.length; this.edit(() => { this.m.cr = {}; ME.cleanup(this.m, 1e-4 * this.size()); }, "cleanup"); this.sel = { k: this.sel.k, v: new Set(), e: new Set(), f: new Set() }; this.rebuild(); this.c.toast("Cleaned up: " + n + " faces became " + this.m.f.length + "."); }
+  knifeTool(on) { this.tool = on ? "knife" : null; this.rebuild(); this.ui(); if (on) this.c.toast("Knife: drag a line across the shape to cut along it."); }
+  knifeCut(d, e) {
+    const a = this.rayAt({ clientX: d.x, clientY: d.y }).ray, b = this.rayAt(e).ray, inv = new THREE.Matrix4().copy(this.g.matrixWorld).invert();
+    const o = a.origin.clone().applyMatrix4(inv), pa = a.origin.clone().add(a.direction).applyMatrix4(inv).sub(o), pb = b.origin.clone().add(b.direction).applyMatrix4(inv).sub(o);
+    const n = pa.clone().cross(pb); if (n.length() < 1e-9) return; n.normalize();
+    const r = this.edit(() => ME.knifePlane(this.m, [o.x, o.y, o.z], [n.x, n.y, n.z]), "knife"); this.sel = { k: "v", v: new Set(r.v || []), e: new Set(), f: new Set() }; this.rebuild();
+  }
+  mirrorEdit(axis) { /* make one half the master: copy it across, then weld the middle */
+    const m = this.m; this.edit(() => { const keep = []; const n = ME.vcount(m); const side = i => m.v[i * 3 + axis]; m.f = m.f.filter(f => f.every(v => side(v) >= -1e-6)); ME.compact(m); ME.mirror(m, axis); ME.removeDoubles(m, 1e-5 * this.size()); ME.recalcNormals(m); }, "symmetrize"); this.rebuild();
+  }
   sculptSubdivide() { const m = this.m, tri = m.f.every(f => f.length === 3); if (!tri) ME.cutIntoTriangles(m); const e = ME.edgeMap(m), mids = new Map(); e.forEach((r, k) => { mids.set(k, m.v.length / 3); m.v.push((m.v[r.a * 3] + m.v[r.b * 3]) / 2, (m.v[r.a * 3 + 1] + m.v[r.b * 3 + 1]) / 2, (m.v[r.a * 3 + 2] + m.v[r.b * 3 + 2]) / 2); }); const nf = []; m.f.forEach(f => { const a = mids.get(ME.ekey(f[0], f[1])), b = mids.get(ME.ekey(f[1], f[2])), c = mids.get(ME.ekey(f[2], f[0])); nf.push([f[0], a, c], [f[1], b, a], [f[2], c, b], [a, b, c]); }); m.f = nf; m.cr = {}; this.sc && this.sc.touch(); }
   switchMode(mode) { if (this.mode === mode) return; this.mode = mode; this.tool = null; this.sc = mode === "sculpt" ? new Sculpt(this.m) : null; this.ring.visible = false; if (mode === "sculpt") { this.tc.detach(); } this.rebuild(); this.ui(); }
 }
@@ -304,7 +350,7 @@ function worldMesh(o) { const base = o.type === "mesh" && o.mesh ? o.mesh : ME.f
 export function booleanOp(a, b, op) {
   const r = boolean(worldMesh(a), worldMesh(b), op), inv = matrixOf(a).invert(), v = new THREE.Vector3(); for (let i = 0; i < r.v.length; i += 3) { v.set(r.v[i], r.v[i + 1], r.v[i + 2]).applyMatrix4(inv); r.v[i] = v.x; r.v[i + 1] = v.y; r.v[i + 2] = v.z; }
   if (matrixOf(a).determinant() < 0) r.f.forEach(f => f.reverse());
-  const keep = a.mesh || null; a.mesh = Object.assign(ME.newMeshData(r), { smooth: keep ? keep.smooth : 35 }); a.mesh.rev = nextRev(); a.type = "mesh"; return a.mesh;
+  const keep = a.mesh || null; const nm = ME.newMeshData(r); ME.cleanup(nm, 1e-4); a.mesh = Object.assign(nm, { smooth: keep ? keep.smooth : 35 }); a.mesh.rev = nextRev(); a.type = "mesh"; return a.mesh;
 }
 export function applyScale(o) { const m = toMesh(o), s = o.scale; for (let i = 0; i < m.v.length; i += 3) { m.v[i] *= s[0]; m.v[i + 1] *= s[1]; m.v[i + 2] *= s[2]; } if (s[0] * s[1] * s[2] < 0) m.f.forEach(f => f.reverse()); o.scale = [1, 1, 1]; m.rev = nextRev(); }
 export function originToCenter(o) {

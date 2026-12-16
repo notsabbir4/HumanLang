@@ -40,4 +40,29 @@ sc.grabStart({center:[0,0.5,0],normal:[0,1,0],radius:0.3,falloff:"smooth",sym:[f
 const sy=M.icoSphere(2,0.5); const s2=new Sculpt(sy); s2.dab({mode:"inflate",center:[0.5,0,0],normal:[1,0,0],radius:0.2,strength:1,sym:[true,false,false]}); const bb=M.bounds(sy); ok(bb.hi[0]>0.5&&bb.lo[0]<-0.5,"symmetry "+bb.lo[0].toFixed(3)+" "+bb.hi[0].toFixed(3));
 
 }
+{
+let c=M.cube(); let all=[...M.edgeMap(c).keys()];
+let r=M.bevelEdges(c,all,0.1,1); console.log("bevel all faces",c.f.length,"verts",M.vcount(c),"closed",M.isClosed(c),"vol",M.volume(c).toFixed(4));
+ok(c.f.length===26&&M.isClosed(c),"cube bevel all: 26 faces closed");
+ok(M.volume(c)>0.9&&M.volume(c)<0.99,"volume shrinks "+M.volume(c).toFixed(3));
+c=M.cube(); r=M.bevelEdges(c,all,0.1,3,1); console.log("seg3",c.f.length,M.isClosed(c),M.volume(c).toFixed(4)); ok(M.isClosed(c),"cube bevel 3 segments closed"); ok(M.volume(c)>0.93,"round bevel keeps more volume "+M.volume(c).toFixed(3));
+c=M.cube(); const one=[...M.edgeMap(c).entries()].find(([k,v])=>v.a===0&&v.b===1)[0]; r=M.bevelEdges(c,[one],0.1,1); console.log("one edge",c.f.length,M.isClosed(c)); ok(M.isClosed(c)&&c.f.length===7,"single edge bevel");
+c=M.plane(1,1,4,4); const mid=[...M.edgeMap(c).entries()].filter(([k,v])=>v.f.length===2).slice(0,1).map(x=>x[0]); r=M.bevelEdges(c,mid,0.05,2); ok(c.f.length>=18,"bevel on grid "+c.f.length);
+// knife
+c=M.cube(); r=M.knifePlane(c,[0,0,0],[1,0,0]); ok(M.isClosed(c)&&c.f.length===10&&r.v.length===4,"knife cube "+c.f.length+" "+r.v.length);
+c=M.uvSphere(16,8); const f0=c.f.length; r=M.knifePlane(c,[0,0.1,0],[0,1,0]); ok(M.isClosed(c)&&c.f.length>f0,"knife sphere");
+// spin
+c=M.create(); c.v=[0.5,0,0, 0.5,1,0]; r=M.spin(c,["0_1"],1,[0,0,0],360,12); ok(c.f.length===12&&M.isClosed(c)===false,"spin cylinder side "+c.f.length);
+// bridge
+const a=M.circle(8,0.5,false), b=M.circle(8,0.5,false); for(let i=0;i<b.v.length;i+=3) b.v[i+1]=1; const j=M.joinMeshes(a,b);
+const keys=[]; for(let i=0;i<8;i++){keys.push(i+"_"+((i+1)%8)>(((i+1)%8)+"_"+i)?0:0)}
+const ek=(x,y)=>x<y?x+"_"+y:y+"_"+x; const sel=[]; for(let i=0;i<8;i++){sel.push(ek(i,(i+1)%8)); sel.push(ek(8+i,8+(i+1)%8));}
+r=M.bridgeLoops(j,sel); ok(!r.error&&j.f.length===8,"bridge "+j.f.length+" "+(r.error||""));
+// cleanup after cut
+let A=M.cube(1,1,1), B=M.cylinder(24,1,0.2,2); let h=boolean(A,B,"subtract"); const f0b=h.f.length; M.cleanup(h); console.log("cleanup",f0b,"->",h.f.length,"closed",M.isClosed(h),"vol",M.volume(h).toFixed(3)); ok(h.f.length<f0b*0.5,"cleanup merges triangles"); ok(M.isClosed(h),"cleaned boolean is closed"); ok(Math.abs(M.volume(h)-0.876)<0.02,"vol kept");
+// remesh
+c=M.uvSphere(24,12,0.5); M.remesh(c,24); ok(M.isClosed(c)&&Math.abs(M.volume(c)-0.5236)<0.06,"remesh sphere closed vol "+M.volume(c).toFixed(3)+" faces "+c.f.length);
+c=M.cube(); M.remesh(c,20); ok(M.isClosed(c)&&M.volume(c)>0.7,"remesh cube "+M.volume(c).toFixed(3));
+console.log(bad?"BAD "+bad:"ALL GOOD");
+}
 if (bad) { console.log('FAILED ' + bad); process.exit(1); } console.log('ALL GOOD');

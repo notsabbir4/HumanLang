@@ -37,8 +37,9 @@ window.__studio = S;
 
 // ---------------------------------------------------------------- toast and modal
 let toastT;
-function modeler() { if (!S.modeler) S.modeler = new Modeler({ S, h, toast, commit, refreshInspector, refreshAll }); return S.modeler; }
+function modeler() { if (!S.modeler) S.modeler = new Modeler({ S, h, toast, commit, refreshInspector, refreshAll, addMeshObject }); return S.modeler; }
 function editShape(mode) { const o = obj(); if (!o) { toast("Click a shape first, then press Tab."); return; } if (S.playing) return; modeler().enter(o, mode); }
+function addMeshObject(name, mesh, from) { const o = C.makeObject("mesh", { name, mesh: Object.assign(ME.newMeshData(mesh), { smooth: from && from.mesh ? from.mesh.smooth : 35 }) }); S.project.objects.push(o); if (from) { o.position = from.position.slice(); o.rotation = from.rotation.slice(); o.scale = from.scale.slice(); if (from.material) o.material = JSON.parse(JSON.stringify(from.material)); } o.mesh.rev = nextRev(); S.stage.sync(); commit("separate"); return o; }
 function addMesh(kind, name) { const o = addObject("mesh", { name: name || kind[0].toUpperCase() + kind.slice(1), mesh: ME.newMeshData(ME.PRIMITIVES[kind]()) }); o.mesh.smooth = (kind === "cube" || kind === "plane" || kind === "grid" || kind === "circle") ? 35 : 60; o.mesh.rev = nextRev(); S.stage.sync(); S.tab = "mesh"; refreshInspector(); return o; }
 function toast(msg, ms) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), ms || 2600); }
 function modal(title, body, buttons) {

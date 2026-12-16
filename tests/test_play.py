@@ -402,6 +402,19 @@ class Browser(unittest.TestCase):
         pg.keyboard.press("Tab"); pg.wait_for_timeout(300); self.assertFalse(pg.evaluate("__studio.modeler.active"))
         pg.close()
 
+    def test_modelling_blender_tools(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addObject('cube',{name:'Block'})")
+        pg.keyboard.press("Tab"); pg.wait_for_timeout(600)
+        r = pg.evaluate("""(()=>{const M=__studio.modeler, ME=M.m, out={};
+          M.cfg.bevelSeg=1; M.setKind('e'); M.selectAll(true); M.bevel(); out.bevel=[M.m.f.length, M.sel.f.size];
+          M.cleanUp(); out.clean=M.m.f.length;
+          M.remeshAll(); out.remesh=M.m.f.length>200;
+          M.knifeTool(true); out.knife=M.tool; M.knifeTool(false);
+          M.setKind('f'); M.sel.f=new Set([0,1]); M.separate(); out.sep=__studio.project.objects.length;
+          return out;})()""")
+        self.assertEqual(r["bevel"][0], 26); self.assertEqual(r["knife"], "knife"); self.assertTrue(r["remesh"]); self.assertEqual(r["sep"], 2)
+
     def test_modelling_shapes_modifiers_and_boolean(self):
         pg = self.open("game", "blank")
         r = pg.evaluate("""(()=>{const a=__studioApi.addMesh('cube','A'); const b=__studioApi.addMesh('sphere','B'); b.position=[0.4,0.5,0]; a.position=[0,0.5,0]; __studio.stage.sync(); return [a.type,b.type]})()""")

@@ -270,6 +270,7 @@ export function dissolveEdges(m, edges) {
     for (let s = 1; s < f1.length; s++) out.push(f1[(j1 + 1 + s - 1) % f1.length]);
     const x = f1[(j1 + 1) % f1.length]; out.length = 0; for (let s = 0; s < f1.length - 1; s++) out.push(f1[(j1 + 1 + s) % f1.length]);
     for (let s = 0; s < f2.length - 1; s++) out.push(f2[(j2 + 1 + s) % f2.length]);
+    if (new Set(out).size !== out.length) return;   // joining would pinch the face (a hole in the middle): leave it
     alive[i1] = dedupeFace(out); alive[i2] = null;
   });
   m.f = alive.filter(f => f && f.length >= 3); compact(m); return {};
@@ -402,4 +403,202 @@ export function edgeLoop(m, key, e) {
     }
   };
   go(a, b); go(b, a); return out;
+}
+
+// ================================================================== more tools: bevel, bridge, knife, spin, remesh, cleanup
+const unit = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+/** Round or chamfer edges. width = how wide the new strip is, segments = how many steps (1 = flat chamfer), roundness 0..1 (0 flat, 1 round). Returns the strip faces. */
+export function bevelEdges(m, edges, width = 0.1, segments = 1, roundness = 1) {
+  const e = edgeMap(m), sel = new Set(edges.filter(k => { const r = e.get(k); return r && r.f.length === 2; })); segments = Math.max(1, Math.min(16, Math.round(segments)));
+  if (!sel.size) return { f: [] };
+  const edgeVert = new Map(), cornerV = new Map(); // ("E",v,x) -> {v id}; (f,i) -> id
+  const dirTo = (v, x) => unit(sub(P(m, x), P(m, v))), lenOf = (v, x) => len(sub(P(m, x), P(m, v)));
+  const cornerInfo = (fi, i) => { const f = m.f[fi], n = f.length, v = f[i], pv = f[(i + n - 1) % n], nx = f[(i + 1) % n]; return { v, pv, nx, sp: sel.has(ekey(pv, v)), sn: sel.has(ekey(v, nx)) }; };
+  const onEdge = (v, x, d) => { const k = v + ">" + x; let r = edgeVert.get(k); if (!r) { r = { v, x, d: 0, n: 0, id: -1 }; edgeVert.set(k, r); } r.d += d; r.n++; };
+  m.f.forEach((f, fi) => f.forEach((_, i) => {
+    const c = cornerInfo(fi, i); if (!c.sp && !c.sn) return; const up = dirTo(c.v, c.pv), un = dirTo(c.v, c.nx), sinT = Math.max(0.2, len(cross(up, un)));
+    if (c.sp && c.sn) { const p = add(P(m, c.v), mul(add(up, un), width / sinT)); cornerV.set(fi + ":" + i, addV(m, p)); }
+    else if (c.sp) onEdge(c.v, c.nx, Math.min(width / sinT, lenOf(c.v, c.nx) * 0.49)); else onEdge(c.v, c.pv, Math.min(width / sinT, lenOf(c.v, c.pv) * 0.49));
+  }));
+  edgeVert.forEach(r => { r.id = addV(m, add(P(m, r.v), mul(dirTo(r.v, r.x), r.d / r.n))); });
+  const EV = (v, x) => { const r = edgeVert.get(v + ">" + x); return r ? r.id : -1; };
+  const corner = (fi, i) => {
+    const c = cornerInfo(fi, i); if (c.sp && c.sn) return [cornerV.get(fi + ":" + i)]; if (c.sp) return [EV(c.v, c.nx)]; if (c.sn) return [EV(c.v, c.pv)];
+    const a = EV(c.v, c.pv), b = EV(c.v, c.nx); const out = []; if (a >= 0) out.push(a); if (!(a >= 0 && b >= 0)) out.push(c.v); if (b >= 0) out.push(b); return out;
+  };
+  const cornerOf = [], newFaces = []; m.f.forEach((f, fi) => { cornerOf[fi] = f.map((_, i) => corner(fi, i)); });
+  m.f.forEach((f, fi) => { newFaces[fi] = dedupeFace([].concat(...cornerOf[fi])); });
+  // the strips along each selected edge
+  const strips = [], prof = (A1, A2, a) => { const out = []; if (segments === 1) return out; const mid = lerp(P(m, A1), P(m, A2), 0.5), C = lerp(mid, P(m, a), roundness), p1 = P(m, A1), p2 = P(m, A2); for (let s = 1; s < segments; s++) { const t = s / segments, q = [0, 1, 2].map(k => (1 - t) * (1 - t) * p1[k] + 2 * t * (1 - t) * C[k] + t * t * p2[k]); out.push(addV(m, q)); } return out; };
+  const chain = new Map(); // "v|f1|f2" -> chain from the f1 side to the f2 side
+  sel.forEach(k => {
+    const r = e.get(k), [a, b] = [r.a, r.b]; let f1 = -1, f2 = -1;
+    r.f.forEach(fi => { const f = m.f[fi]; for (let i = 0; i < f.length; i++) if (f[i] === a && f[(i + 1) % f.length] === b) f1 = fi; else if (f[i] === b && f[(i + 1) % f.length] === a) f2 = fi; });
+    if (f1 < 0 || f2 < 0) return;
+    const idx = (fi, v) => m.f[fi].indexOf(v), A1 = cornerOf[f1][idx(f1, a)][0], B1 = cornerOf[f1][idx(f1, b)][0], A2 = cornerOf[f2][idx(f2, a)][0], B2 = cornerOf[f2][idx(f2, b)][0];
+    const ca = [A1, ...prof(A1, A2, a), A2], cb = [B1, ...prof(B1, B2, b), B2]; chain.set(a + "|" + k, ca); chain.set(b + "|" + k, cb);
+    for (let s = 0; s < ca.length - 1; s++) strips.push([cb[s], ca[s], ca[s + 1], cb[s + 1]]);
+  });
+  // the patches where bevelled edges meet
+  const vfaces = vertFaces(m), patches = []; const touched = new Set(); sel.forEach(k => unkey(k).forEach(v => touched.add(v)));
+  touched.forEach(v => {
+    const fs = vfaces[v]; if (fs.length < 2) return; const used = new Set(), seq = [];
+    const corners = fi => { const i = m.f[fi].indexOf(v); return { fi, i }; };
+    let cur = fs[0], guard = 0, closed = false; const startFace = cur;
+    while (guard++ < 64) {
+      used.add(cur); const { i } = corners(cur), L = cornerOf[cur][i], f = m.f[cur], nx = f[(i + 1) % f.length]; seq.push({ L, edge: ekey(v, nx) });
+      const r = e.get(ekey(v, nx)), other = r.f.find(x => x !== cur && m.f[x].includes(v)); if (other == null) break; if (other === startFace) { closed = true; break; } if (used.has(other)) break; cur = other;
+    }
+    if (!closed) return; const poly = [];
+    seq.forEach((s, j) => { s.L.forEach(x => poly.push(x)); if (sel.has(s.edge)) { const ch = chain.get(v + "|" + s.edge); if (ch) { const c1 = ch.slice(1, -1); /* direction: from this face's side to the next face's side */ const fwd = ch[0] === s.L[s.L.length - 1]; (fwd ? c1 : c1.slice().reverse()).forEach(x => poly.push(x)); } } });
+    const pf = dedupeFace(poly); if (pf.length >= 3 && pf.some(x => touchedSelf(x))) patches.push(pf);
+    function touchedSelf() { return true; }
+  });
+  // orient patches outward using the vertex normals
+  const nrm = vertexNormals({ v: m.v, f: m.f }); patches.forEach((pf, i) => { const q = { v: m.v, f: [pf] }, n = faceNormal(q, pf), c = faceCenter(q, pf); let best = pf[0], bd = 1e9; pf.forEach(x => { const d = len(sub(P(m, x), c)); if (d < bd) { bd = d; best = x; } }); let ok = 0, tot = 0; for (const x of pf) { const orig = nearestOrig(x); tot++; if (dot(n, orig) > 0) ok++; } if (ok < tot / 2) pf.reverse(); });
+  function nearestOrig(x) { const p = P(m, x); let bi = 0, bd = 1e18; for (const v of touched) { const d = len(sub(P(m, v), p)); if (d < bd) { bd = d; bi = v; } } return [nrm[bi * 3], nrm[bi * 3 + 1], nrm[bi * 3 + 2]]; }
+  const first = newFaces.length; m.f = newFaces.filter(f => f.length >= 3); const sf = m.f.length; strips.forEach(s => m.f.push(s)); patches.forEach(s => m.f.push(s));
+  compact(m); return { f: Array.from({ length: strips.length }, (_, i) => sf + i) };
+}
+
+/** join two loops of edges with a band of faces. keys: the selected edges (two separate loops). */
+export function bridgeLoops(m, keys) {
+  const adj = new Map(); keys.forEach(k => { const [a, b] = unkey(k); (adj.get(a) || adj.set(a, []).get(a)).push(b); (adj.get(b) || adj.set(b, []).get(b)).push(a); });
+  const seen = new Set(), loops = [];
+  adj.forEach((_, s) => { if (seen.has(s)) return; const path = [s]; seen.add(s); let cur = s, prev = -1; for (;;) { const nx = (adj.get(cur) || []).find(x => x !== prev && !seen.has(x)); if (nx == null) break; path.push(nx); seen.add(nx); prev = cur; cur = nx; } loops.push({ path, closed: (adj.get(cur) || []).includes(s) && path.length > 2 }); });
+  if (loops.length !== 2) return { f: [], error: "Select exactly two separate loops of edges." };
+  let [A, B] = loops.map(l => l.path); const closed = loops[0].closed && loops[1].closed;
+  // face the loops the same way, then find the best starting match
+  const ctr = L => { let c = [0, 0, 0]; L.forEach(i => c = add(c, P(m, i))); return mul(c, 1 / L.length); };
+  const ca = ctr(A), cb = ctr(B), axis = unit(sub(cb, ca)); const turn = L => { const c = ctr(L); let n = [0, 0, 0]; for (let i = 0; i < L.length; i++) n = add(n, cross(sub(P(m, L[i]), c), sub(P(m, L[(i + 1) % L.length]), c))); return dot(n, axis); };
+  if (turn(A) * turn(B) < 0) B = B.slice().reverse();
+  let best = 0, bd = 1e18; if (closed) for (let s = 0; s < B.length; s++) { let d = 0; for (let i = 0; i < A.length; i++) d += len(sub(P(m, A[i]), P(m, B[Math.round(i * B.length / A.length + s) % B.length]))); if (d < bd) { bd = d; best = s; } } else { const d0 = len(sub(P(m, A[0]), P(m, B[0]))) + len(sub(P(m, A[A.length - 1]), P(m, B[B.length - 1]))), d1 = len(sub(P(m, A[0]), P(m, B[B.length - 1]))) + len(sub(P(m, A[A.length - 1]), P(m, B[0]))); if (d1 < d0) B = B.slice().reverse(); }
+  if (closed && best) B = B.slice(best).concat(B.slice(0, best));
+  const out = [], n1 = A.length, n2 = B.length, steps = closed ? Math.max(n1, n2) : Math.max(n1, n2) - 1; let i = 0, j = 0;
+  const na = closed ? n1 : n1 - 1, nb = closed ? n2 : n2 - 1; while (i < na || j < nb) {
+    const a0 = A[i % n1], a1 = A[(i + 1) % n1], b0 = B[j % n2], b1 = B[(j + 1) % n2], ra = i / na, rb = j / nb;
+    if (i < na && j < nb && Math.abs((i + 1) / na - (j + 1) / nb) <= Math.abs((i + 1) / na - j / nb) && Math.abs((i + 1) / na - (j + 1) / nb) <= Math.abs(i / na - (j + 1) / nb)) { out.push([a0, a1, b1, b0]); i++; j++; }
+    else if (i < na && (j >= nb || (i + 1) / na - j / nb < i / na + 0 - (j + 1) / nb + 2 * 0 && true) && ra <= rb) { out.push([a0, a1, b0]); i++; }
+    else if (j < nb) { out.push([a0, b1, b0]); j++; } else { out.push([a0, a1, b0]); i++; }
+  }
+  const s = m.f.length; out.forEach(f => m.f.push(f)); return { f: out.map((_, k) => s + k) };
+}
+/** cut the whole mesh with a plane (point + normal). Returns the new vertices along the cut. */
+export function knifePlane(m, point, normal, eps = 1e-6) {
+  const n = unit(normal), side = i => dot(sub(P(m, i), point), n), made = new Map(), cutV = new Set();
+  const nv = vcount(m); const sd = new Array(nv); for (let i = 0; i < nv; i++) { sd[i] = side(i); if (Math.abs(sd[i]) < eps) { sd[i] = 0; cutV.add(i); } }
+  const cross2 = (a, b) => { const k = ekey(a, b); let r = made.get(k); if (r == null) { const t = sd[a] / (sd[a] - sd[b]); r = addV(m, lerp(P(m, a), P(m, b), t)); made.set(k, r); cutV.add(r); sd[r] = 0; } return r; };
+  const nf = []; let work = m.f.map(f => f.slice());
+  for (const f0 of work) {
+    const stack = [f0];
+    while (stack.length) {
+      const f = stack.pop(); if (f.length < 3) continue;
+      // ring with the crossing points inserted
+      const ring = []; for (let i = 0; i < f.length; i++) { const a = f[i], b = f[(i + 1) % f.length]; ring.push(a); if (sd[a] * sd[b] < 0) ring.push(cross2(a, b)); }
+      const on = []; ring.forEach((v, i) => { if (sd[v] === 0 && !(sd[ring[(i + ring.length - 1) % ring.length]] === 0 && sd[ring[(i + 1) % ring.length]] === 0 && false)) on.push(i); });
+      const hasPos = ring.some(v => sd[v] > 0), hasNeg = ring.some(v => sd[v] < 0);
+      if (!hasPos || !hasNeg || on.length < 2) { nf.push(ring); continue; }
+      if (on.length > 2) { // concave: cut it into triangles first
+        const tri = triangulate({ v: m.v, f: [ring] }, true); if (tri.length > 1) { tri.forEach(t => stack.push(t)); continue; } nf.push(ring); continue; }
+      const [i, j] = on; if (j - i < 2 || (i + ring.length - j) < 2) { nf.push(ring); continue; } // already next to each other
+      nf.push(ring.slice(i, j + 1)); nf.push(ring.slice(j).concat(ring.slice(0, i + 1)));
+    }
+  }
+  m.f = nf; return { v: [...cutV] };
+}
+/** lathe: spin the selected edges round an axis. axis: 0,1,2 through `center`. Returns the new faces. */
+export function spin(m, edges, axis, center, angleDeg = 360, steps = 16) {
+  const verts = new Set(); edges.forEach(k => unkey(k).forEach(v => verts.add(v))); const full = Math.abs(angleDeg) >= 359.99, rings = full ? steps : steps + 1, ang = angleDeg * Math.PI / 180 / steps;
+  const ax = [0, 0, 0]; ax[axis] = 1; const idx = []; const rot = (p, t) => { const q = sub(p, center), c = Math.cos(t), s = Math.sin(t), k = ax, kd = dot(k, q), kx = cross(k, q); return add(center, [q[0] * c + kx[0] * s + k[0] * kd * (1 - c), q[1] * c + kx[1] * s + k[1] * kd * (1 - c), q[2] * c + kx[2] * s + k[2] * kd * (1 - c)]); };
+  for (let r = 0; r < rings; r++) { const map = new Map(); verts.forEach(v => map.set(v, r === 0 ? v : addV(m, rot(P(m, v), ang * r)))); idx.push(map); }
+  const out = [], s0 = m.f.length;
+  for (let r = 0; r < steps; r++) { const A = idx[r], B = full && r === steps - 1 ? idx[0] : idx[r + 1]; edges.forEach(k => { const [a, b] = unkey(k); out.push([A.get(a), A.get(b), B.get(b), B.get(a)]); }); }
+  out.forEach(f => m.f.push(f)); const tmp = { v: m.v, f: out }; if (volume(tmp) < 0 && full) out.forEach((f, i) => m.f[s0 + i].reverse());
+  return { f: out.map((_, i) => s0 + i) };
+}
+export function shrinkFatten(m, verts, amount) { const vn = vertexNormals(m); verts.forEach(v => { m.v[v * 3] += vn[v * 3] * amount; m.v[v * 3 + 1] += vn[v * 3 + 1] * amount; m.v[v * 3 + 2] += vn[v * 3 + 2] * amount; }); return {}; }
+/** take faces out into a mesh of their own (the original loses them) */
+export function separateFaces(m, faces) { const s = new Set(faces), out = { v: m.v.slice(), f: m.f.filter((_, i) => s.has(i)).map(f => f.slice()), cr: {} }; m.f = m.f.filter((_, i) => !s.has(i)); compact(out); compact(m); return out; }
+export function joinMeshes(a, b) { const n = vcount(a); for (let i = 0; i < b.v.length; i++) a.v.push(b.v[i]); b.f.forEach(f => a.f.push(f.map(v => v + n))); return a; }
+export function duplicateFaces(m, faces) { const map = new Map(), out = []; faces.forEach(fi => m.f[fi].forEach(v => { if (!map.has(v)) map.set(v, addV(m, P(m, v))); })); faces.forEach(fi => { out.push(m.f.length); m.f.push(m.f[fi].map(v => map.get(v))); }); return { f: out, v: [...map.values()] }; }
+
+// ------------------------------------------------------------------ cleaning up after cuts and booleans
+/** join neighbouring faces that lie in one flat plane (triangles from a cut become proper faces again) */
+export function mergeCoplanar(m, tol = 1e-3) {
+  for (let pass = 0; pass < 8; pass++) {
+    const e = edgeMap(m), FN = m.f.map(f => faceNormal(m, f)), dissolve = []; const used = new Set();
+    e.forEach((r, k) => { if (r.f.length !== 2 || cr0(m, k)) return; const [a, b] = r.f; if (used.has(a) || used.has(b)) return; if (dot(FN[a], FN[b]) < 1 - tol * 0.01) return; const p0 = P(m, m.f[a][0]), nn = FN[a]; if (!m.f[b].every(v => Math.abs(dot(sub(P(m, v), p0), nn)) < tol)) return; used.add(a); used.add(b); dissolve.push(k); });
+    if (!dissolve.length) break; dissolveEdges(m, dissolve);
+  }
+  return {};
+}
+const cr0 = (m, k) => m.cr && m.cr[k] > 0;
+/** drop points that sit in the middle of a straight line between two edges of the same faces */
+export function dissolveStraight(m, tol = 1e-4) {
+  const nb = vertNeighbours(m), vf = vertFaces(m); let any = false;
+  const kill = new Set(); for (let v = 0; v < vcount(m); v++) { if (!vf[v].length || nb[v].size !== 2 && vf[v].length !== 2) continue; const q = [...nb[v]]; if (q.length !== 2) { if (vf[v].length === 2 && nb[v].size >= 2) { /* shared by two flat faces */ } else continue; } if (q.length !== 2) continue; const a = P(m, q[0]), b = P(m, q[1]), p = P(m, v), d = unit(sub(b, a)), t = sub(p, a), off = len(sub(t, mul(d, dot(t, d)))); if (off < tol && dot(sub(a, p), sub(b, p)) < 0) kill.add(v); }
+  // also points on the border of exactly two faces that are in line
+  if (!kill.size) return {}; m.f = m.f.map(f => f.filter(v => !kill.has(v))).filter(f => f.length >= 3); compact(m); return {};
+}
+/** after a cut some points lie on the edge of a neighbour: put them into that neighbour so the surface has no cracks */
+export function fixTJunctions(m, tol = 1e-4) {
+  const n = vcount(m), cell = Math.max(tol * 50, 1e-3), grid = new Map(), key = (x, y, z) => x + "," + y + "," + z;
+  for (let i = 0; i < n; i++) { const k = key(Math.floor(m.v[i * 3] / cell), Math.floor(m.v[i * 3 + 1] / cell), Math.floor(m.v[i * 3 + 2] / cell)); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
+  const near = (lo, hi) => { const out = []; for (let x = Math.floor(lo[0] / cell); x <= Math.floor(hi[0] / cell); x++) for (let y = Math.floor(lo[1] / cell); y <= Math.floor(hi[1] / cell); y++) for (let z = Math.floor(lo[2] / cell); z <= Math.floor(hi[2] / cell); z++) { const l = grid.get(key(x, y, z)); if (l) out.push(...l); } return out; };
+  let fixed = 0;
+  m.f = m.f.map(f => {
+    const g = [];
+    for (let i = 0; i < f.length; i++) {
+      const a = f[i], b = f[(i + 1) % f.length], pa = P(m, a), pb = P(m, b); g.push(a); const L = len(sub(pb, pa)); if (L < tol * 4) continue;
+      const lo = [Math.min(pa[0], pb[0]) - tol, Math.min(pa[1], pb[1]) - tol, Math.min(pa[2], pb[2]) - tol], hi = [Math.max(pa[0], pb[0]) + tol, Math.max(pa[1], pb[1]) + tol, Math.max(pa[2], pb[2]) + tol];
+      if ((hi[0] - lo[0]) / cell * (hi[1] - lo[1]) / cell * (hi[2] - lo[2]) / cell > 4000) { continue; }
+      const d = unit(sub(pb, pa)), hits = []; near(lo, hi).forEach(v => { if (v === a || v === b) return; const p = P(m, v), t = dot(sub(p, pa), d); if (t <= tol || t >= L - tol) return; if (len(sub(sub(p, pa), mul(d, t))) < tol) hits.push([t, v]); });
+      hits.sort((x, y) => x[0] - y[0]); hits.forEach(h => { if (g.indexOf(h[1]) < 0) { g.push(h[1]); fixed++; } });
+    }
+    return g;
+  }); return { fixed };
+}
+/** the tidy-up that follows a cut-out or join */
+export function cleanup(m, dist = 1e-4) { removeDoubles(m, dist); m.f = m.f.filter(f => f.length >= 3 && faceArea(m, f) > 1e-10); compact(m); fixTJunctions(m, dist * 2); mergeCoplanar(m, 1e-3); dissolveStraight(m, 1e-4); removeDoubles(m, dist); return {}; }
+
+// ------------------------------------------------------------------ a fresh, even surface from any shape (voxel remesh with surface nets)
+export function remesh(m, res = 48) {
+  const { lo, hi } = bounds(m), size = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1, h = size / res, pad = 2;
+  const N = [0, 1, 2].map(k => Math.ceil((hi[k] - lo[k]) / h) + pad * 2 + 1), o = [0, 1, 2].map(k => lo[k] - pad * h - h * (0.0371 + k * 0.0173)), tris = triangulate(m, true);
+  // exact places where the surface crosses the grid lines, for each of the three directions
+  const crossings = axis => {
+    const b = (axis + 1) % 3, c = (axis + 2) % 3, nb = N[b], nc = N[c], cols = new Array(nb * nc);
+    tris.forEach(t => {
+      const A = P(m, t[0]), B = P(m, t[1]), C = P(m, t[2]), b0 = Math.max(0, Math.floor((Math.min(A[b], B[b], C[b]) - o[b]) / h)), b1 = Math.min(nb - 1, Math.ceil((Math.max(A[b], B[b], C[b]) - o[b]) / h)), c0 = Math.max(0, Math.floor((Math.min(A[c], B[c], C[c]) - o[c]) / h)), c1 = Math.min(nc - 1, Math.ceil((Math.max(A[c], B[c], C[c]) - o[c]) / h));
+      const d = (B[c] - C[c]) * (A[b] - C[b]) + (C[b] - B[b]) * (A[c] - C[c]); if (Math.abs(d) < 1e-14) return;
+      for (let ic = c0; ic <= c1; ic++) for (let ib = b0; ib <= b1; ib++) {
+        const pb = o[b] + ib * h, pc = o[c] + ic * h, l1 = ((B[c] - C[c]) * (pb - C[b]) + (C[b] - B[b]) * (pc - C[c])) / d, l2 = ((C[c] - A[c]) * (pb - C[b]) + (A[b] - C[b]) * (pc - C[c])) / d, l3 = 1 - l1 - l2; if (l1 < -1e-9 || l2 < -1e-9 || l3 < -1e-9) continue;
+        (cols[ic * nb + ib] || (cols[ic * nb + ib] = [])).push(l1 * A[axis] + l2 * B[axis] + l3 * C[axis]);
+      }
+    }); cols.forEach((l, i) => { if (!l) return; l.sort((p, q) => p - q); const u = []; l.forEach(t => { if (!u.length || t - u[u.length - 1] > size * 1e-7) u.push(t); }); cols[i] = u; }); return cols;
+  };
+  const cols = [crossings(0), crossings(1), crossings(2)], nx = N[0], ny = N[1], nz = N[2], id = (x, y, z) => (z * ny + y) * nx + x;
+  const inside = new Uint8Array(nx * ny * nz);                       // parity along y gives in / out for every grid point
+  for (let z = 0; z < nz; z++) for (let x = 0; x < nx; x++) { const c = cols[1][x * nz + z]; if (!c) continue; for (let y = 0; y < ny; y++) { const py = o[1] + y * h; let cnt = 0; for (const t of c) if (t <= py) cnt++; inside[id(x, y, z)] = cnt % 2; } }
+  const edgeAt = (axis, x, y, z) => { // where the surface crosses the grid edge that starts at (x,y,z)
+    const p = [x, y, z], b = (axis + 1) % 3, c = (axis + 2) % 3, list = cols[axis][p[c] * N[b] + p[b]], a0 = o[axis] + p[axis] * h; let best = a0 + h / 2;
+    if (list) for (const t of list) if (t > a0 - 1e-9 && t <= a0 + h + 1e-9) { best = t; break; } return best;
+  };
+  const out = create(), cw = nx - 1, ch = ny - 1, cd = nz - 1, vid = new Int32Array(cw * ch * cd).fill(-1), cid = (x, y, z) => (z * ch + y) * cw + x;
+  const corner = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]], cedges = [[0, 1, 0], [2, 3, 0], [4, 5, 0], [6, 7, 0], [0, 2, 1], [1, 3, 1], [4, 6, 1], [5, 7, 1], [0, 4, 2], [1, 5, 2], [2, 6, 2], [3, 7, 2]];
+  for (let z = 0; z < cd; z++) for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+    const val = corner.map(q => inside[id(x + q[0], y + q[1], z + q[2])]), s = val.reduce((a, b) => a + b, 0); if (s === 0 || s === 8) continue;
+    let sx = 0, sy = 0, sz = 0, cnt = 0;
+    cedges.forEach(([a, b, axis]) => { if (val[a] === val[b]) return; const q = corner[a], t = edgeAt(axis, x + q[0], y + q[1], z + q[2]); const pt = [o[0] + (x + q[0]) * h, o[1] + (y + q[1]) * h, o[2] + (z + q[2]) * h]; pt[axis] = t; sx += pt[0]; sy += pt[1]; sz += pt[2]; cnt++; });
+    vid[cid(x, y, z)] = addV(out, [sx / cnt, sy / cnt, sz / cnt]);
+  }
+  const quad = (a, b, c, d, flip) => { const f = [vid[a], vid[b], vid[c], vid[d]]; if (f.some(v => v < 0)) return; if (flip) f.reverse(); out.f.push(f); };
+  for (let z = 1; z < nz - 1; z++) for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) {
+    const here = inside[id(x, y, z)] === 1;
+    if (here !== (inside[id(x + 1, y, z)] === 1)) quad(cid(x, y - 1, z - 1), cid(x, y, z - 1), cid(x, y, z), cid(x, y - 1, z), here);
+    if (here !== (inside[id(x, y + 1, z)] === 1)) quad(cid(x - 1, y, z - 1), cid(x - 1, y, z), cid(x, y, z), cid(x, y, z - 1), here);
+    if (here !== (inside[id(x, y, z + 1)] === 1)) quad(cid(x - 1, y - 1, z), cid(x, y - 1, z), cid(x, y, z), cid(x - 1, y, z), here);
+  }
+  compact(out); if (out.f.length && volume(out) < 0) out.f.forEach(f => f.reverse()); smoothVerts(out, null, 0.3, 1);
+  m.v = out.v; m.f = out.f; m.cr = {}; return {};
 }
