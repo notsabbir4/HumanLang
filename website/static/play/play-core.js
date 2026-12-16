@@ -27,6 +27,7 @@
     if (type === "camera") { o.name = "Camera"; o.camera = { fov: 45 }; o.position = [8, 5, 10]; o.material = null; o.castShadow = false; }
     if (type === "particles") { o.name = "Particles"; o.particles = { preset: "fire" }; o.material = null; o.castShadow = false; o.receiveShadow = false; o.position = [0, 0, 0]; }
     if (type === "model") { o.name = "Model"; o.asset = null; }
+    if (type === "mesh") { o.name = "Mesh"; }
     if (type === "terrain") { o.name = "Terrain"; o.terrain = { size: 240, height: 16, scale: 0.012, octaves: 5, seed: 1, flat: 14 }; o.material = material({ color: "#ffffff", roughness: 0.95, metalness: 0 }); o.castShadow = true; }
     if (type === "scatter") { o.name = "Forest"; o.scatter = { shape: "pine", count: 2500, radius: 90, seed: 3, scaleMin: 0.8, scaleMax: 1.6, terrain: "", maxSlope: 0.6, cell: 24, distance: 160, avoid: 6, tint: "#ffffff" }; o.material = null; o.castShadow = false; }
     if (over) Object.keys(over).forEach(function (k) {

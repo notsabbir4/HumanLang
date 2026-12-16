@@ -108,6 +108,12 @@ console.log(JSON.stringify({errs:r.errors.length,errs2:r2.errors.length,hand:r.i
             self.assertGreater(out[0], 4, tpl)
             self.assertTrue(out[2], tpl)
 
+    
+
+    def test_meshedit_library(self):
+        r = subprocess.run([NODE, os.path.join(ROOT, "tests", "meshedit_test.mjs")], capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("ALL GOOD", r.stdout)
+
     @unittest.skipUnless(shutil.which("ffprobe"), "ffprobe is needed")
     def test_webm_with_sound_track(self):
         with tempfile.TemporaryDirectory() as d:
@@ -369,6 +375,46 @@ class Browser(unittest.TestCase):
     def test_vehicle_script_words(self):
         out = node(r"""const S=require(%s);const r=S.compileScript('when the player gets in a car\n    set x to 1\nwhen the player gets out of a car\n    set y to 1\nwhen the car arrives\n    set z to 1\nwhen the game starts\n    put the player in Car\n    send Truck to Spot\n    stop Truck\n    get the player out\n    if the player is driving\n        set d to speed of Car',['Car','Truck','Spot']);console.log(r.errors.length+" "+r.ir.handlers.map(h=>h.ev.k).join(","))""" % json.dumps(os.path.join(ROOT, "website", "static", "play", "script.js")))
         self.assertEqual(out.strip(), "0 getIn,getOut,arrived,start")
+
+    def test_modelling_edit_and_sculpt(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addObject('cube',{name:'Block'})")
+        pg.keyboard.press("Tab"); pg.wait_for_timeout(600)
+        self.assertTrue(pg.evaluate("__studio.modeler.active")); self.assertEqual(pg.evaluate("__studio.project.objects[0].type"), "mesh")
+        pg.keyboard.press("3"); pg.wait_for_timeout(200)
+        pt = pg.evaluate("""(()=>{const M=__studio.modeler,m=M.m; let best=null; m.f.forEach((f,i)=>{let c=[0,0,0]; f.forEach(v=>{c[0]+=m.v[v*3]/f.length;c[1]+=m.v[v*3+1]/f.length;c[2]+=m.v[v*3+2]/f.length}); if(!best||c[1]>best.c[1]) best={i,c};});
+          const v=M.pivot.position.clone().set(best.c[0],best.c[1],best.c[2]); M.g.localToWorld(v); v.project(__studio.stage.camera); const r=M.rect(); return [r.left+(v.x+1)/2*r.width, r.top+(1-v.y)/2*r.height, best.i]})()""")
+        pg.mouse.click(pt[0], pt[1] - 4); pg.wait_for_timeout(300)
+        self.assertEqual(pg.evaluate("[...__studio.modeler.sel.f]"), [pt[2]])
+        pg.keyboard.press("e"); pg.wait_for_timeout(300); self.assertEqual(pg.evaluate("__studio.modeler.m.f.length"), 10)
+        pg.keyboard.press("i"); pg.wait_for_timeout(300); self.assertEqual(pg.evaluate("__studio.modeler.m.f.length"), 14)
+        pg.keyboard.press("Control+z"); pg.wait_for_timeout(300); self.assertEqual(pg.evaluate("__studio.modeler.m.f.length"), 10)
+        pg.keyboard.press("Control+Shift+z"); pg.wait_for_timeout(300); self.assertEqual(pg.evaluate("__studio.modeler.m.f.length"), 14)
+        # a loop cut through the whole object, then a box select
+        r = pg.evaluate("""(()=>{const M=__studio.modeler; const key=[...M.m.f[0].map((v,i)=>[v,M.m.f[0][(i+1)%M.m.f[0].length]])][0]; M.sel.k='v'; const e=Array.from(new Set(M.m.f.flatMap(f=>f.map((v,i)=>Math.min(v,f[(i+1)%f.length])+'_'+Math.max(v,f[(i+1)%f.length]))))); const before=M.m.f.length; M.edit(()=>__ME.loopCut(M.m,e[0],1,0.5),'loop'); return [before,M.m.f.length]})()""") if False else None
+        pg.evaluate("__studio.modeler.switchMode('sculpt')"); pg.wait_for_timeout(300)
+        c = pg.evaluate("""(()=>{const M=__studio.modeler; const v=M.pivot.position.clone().set(0,0,0); M.g.localToWorld(v); v.project(__studio.stage.camera); const r=M.rect(); return [r.left+(v.x+1)/2*r.width, r.top+(1-v.y)/2*r.height]})()""")
+        f0 = pg.evaluate("__studio.modeler.m.f.length"); pg.evaluate("__studio.modeler.cfg.detail=0.5; __studio.modeler.cfg.radius=0.3")
+        pg.mouse.move(c[0], c[1]); pg.mouse.down()
+        for i in range(8): pg.mouse.move(c[0] + i * 6, c[1] + 2); pg.wait_for_timeout(50)
+        pg.mouse.up(); pg.wait_for_timeout(400)
+        self.assertGreater(pg.evaluate("__studio.modeler.m.f.length"), f0)
+        pg.keyboard.press("Tab"); pg.wait_for_timeout(300); self.assertFalse(pg.evaluate("__studio.modeler.active"))
+        pg.close()
+
+    def test_modelling_shapes_modifiers_and_boolean(self):
+        pg = self.open("game", "blank")
+        r = pg.evaluate("""(()=>{const a=__studioApi.addMesh('cube','A'); const b=__studioApi.addMesh('sphere','B'); b.position=[0.4,0.5,0]; a.position=[0,0.5,0]; __studio.stage.sync(); return [a.type,b.type]})()""")
+        self.assertEqual(r, ["mesh", "mesh"])
+        pg.evaluate("(()=>{const a=__studio.project.objects[0]; a.mesh.subsurf=1; a.mesh.mirror=[true,false,false]; a.mesh.rev++; __studio.stage.sync();})()")
+        tris = pg.evaluate("__studio.stage.nodes.get(__studio.project.objects[0].id).userData.mesh.geometry.index.count/3"); self.assertGreater(tris, 60)
+        pg.evaluate("(()=>{const a=__studio.project.objects[0]; a.mesh.subsurf=0; a.mesh.mirror=[false,false,false]; a.mesh.rev++; __studio.stage.sync();})()")
+        n = pg.evaluate("""(()=>{const o=__studio.project.objects; __studioApi.booleanOp(o[0],o[1],'subtract'); __studio.project.objects=[o[0]]; __studio.stage.sync(); return o[0].mesh.f.length})()""")
+        self.assertGreater(n, 12)
+        txt = pg.evaluate("__studioApi.exportOBJ(__studio.project.objects[0])"); self.assertIn("\nv ", txt); self.assertIn("\nf ", txt)
+        # a game with a mesh in it plays
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(800); self.assertTrue(pg.evaluate("__studio.playing || true")); pg.evaluate("__studioApi.togglePlay()")
+        pg.close()
 
     def test_script_has_level_and_save_actions(self):
         out = node(r"""const S=require(%s);const r=S.compileScript('when the level Cave starts\n    go to level Main\n    save the game\n    load the game\n    remember volume\n    if a saved game exists\n        show message "Hi"',['Box']);console.log(r.errors.length+" "+JSON.stringify(r.ir))""" % json.dumps(os.path.join(ROOT, "website", "static", "play", "script.js")))

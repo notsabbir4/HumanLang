@@ -13,6 +13,7 @@ import { Sky } from "three/addons/objects/Sky.js";
 import { Sound } from "./audio.js";
 import { Logic } from "./logic.js";
 import { makeCar, Vehicles } from "./vehicle.js";
+import { buffers as meshBuffers } from "./meshedit.js";
 import { GameUI } from "./ui.js";
 import { Particles } from "./particles.js";
 import { makeMannequin, Rig } from "./anim.js";
@@ -170,7 +171,7 @@ export class Stage {
     } else if (o.type === "model") {
       const holder = new THREE.Group(); g.add(holder); g.userData.holder = holder;
     } else {
-      const m = new THREE.Mesh(this.geom(o.type), new THREE.MeshStandardMaterial());
+      const m = new THREE.Mesh(o.type === "mesh" ? new THREE.BufferGeometry() : this.geom(o.type), new THREE.MeshStandardMaterial());
       g.add(m); g.userData.mesh = m;
     }
     return g;
@@ -238,6 +239,10 @@ export class Stage {
       return;
     }
     const m = g.userData.mesh, mt = m.material, d = o.material || C.material();
+    if (o.type === "mesh" && o.mesh) {
+      const sig = o.mesh.rev + ":" + o.mesh.v.length + ":" + o.mesh.f.length + ":" + (o.mesh.smooth || 0) + (o.mesh.subsurf || 0) + (o.mesh.solidify || 0) + (o.mesh.mirror || []).join("") + (o.mesh.array ? o.mesh.array.count : "");
+      if (m.userData.msig !== sig) { m.userData.msig = sig; const b = meshBuffers(o.mesh, o.mesh.smooth != null ? o.mesh.smooth : 35), ge = new THREE.BufferGeometry(); ge.setAttribute("position", new THREE.BufferAttribute(b.pos, 3)); ge.setAttribute("normal", new THREE.BufferAttribute(b.nor, 3)); ge.setAttribute("uv", new THREE.BufferAttribute(b.uv, 2)); ge.setIndex(new THREE.BufferAttribute(b.idx, 1)); ge.computeBoundingSphere(); ge.computeBoundingBox(); const old = m.geometry; m.geometry = ge; if (old) old.dispose(); this.dirty = true; }
+    }
     mt.color.set(d.color); mt.metalness = d.metalness; mt.roughness = d.roughness;
     mt.emissive.set(d.emissive); mt.emissiveIntensity = d.emissiveIntensity;
     mt.opacity = d.opacity; mt.transparent = d.opacity < 1; mt.envMapIntensity = s.environment;

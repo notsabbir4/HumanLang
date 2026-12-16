@@ -49,6 +49,14 @@ when the game starts
 - Lists count from 1. `random item of L`, `list of 1, 2, 3` also work. Lists are saved with the game.
 - Limits: a list holds what a variable holds (numbers, words); a `for each` goes over at most 5,000 items.
 
+## Modelling (make your own shapes)
+Add > **Modelling (editable shapes)** gives a cube, plane, grid, circle, cylinder, cone, sphere, ico sphere or torus. Any basic shape can be edited too: select it and press **Tab** (or the Mesh tab > Edit shape).
+**Edit mode** (points, edges, faces: keys 1 2 3). Click, Shift+click, drag a box, Alt+click an edge for a whole loop. Move / turn / scale with the handle (G R S). Tools: **Extrude** (E), **Inset** (I), **Loop cut** (Ctrl+R, hover then click), **Subdivide**, **Delete** (X), **Dissolve**, **Join points** (M), **Weld close**, **Fill** (F), **Flip**, **Fix normals**, **Smooth points**, **Triangles**, edge **Sharp** levels, **Soft move** (nearby points follow), **See through**.
+**Modifiers** (Mesh tab, shown live, bake them in Edit mode): Mirror X/Y/Z, smooth subdivision (Catmull-Clark, edges marked Sharp stay crisp, so it also rounds corners like a bevel), thickness (solid shell), copies in a row, smooth-shading angle.
+**Sculpt mode:** brushes Draw, Clay, Inflate, Smooth, Grab, Pinch, Flatten, Crease, Nudge; size, strength, edge softness, mirror X/Y/Z, Ctrl inverts, Shift smooths. **More detail** adds small triangles under the brush as you paint, so you can keep adding detail.
+**Combine shapes:** Join, Cut out or Keep overlap between two shapes. **Tidy:** apply size, pivot to middle, export .obj. Meshes work everywhere: physics (convex shape), movies, games, the path tracer, exported games.
+Limits (honest): no true Bevel tool yet (use Inset, Extrude, or Sharp edges with smooth subdivision); no UV editor (textures use an automatic box mapping); no vertex painting; sculpting adds triangles but never removes them (use Fewer triangles); Cut out produces triangles that may need Weld close; no one-click retopology; no rigging of your own meshes yet.
+
 ## Vehicles and path finding
 - **Add > Vehicle (drivable car)** puts a car in the world. Walk up to it and press **F** to get in, **W A S D** to drive, **Space** is the handbrake, **F** gets you out. The Behaviour tab has top speed, acceleration, steering and grip (low grip = drifting).
 - The car bumps into walls and slides along them, follows hills on terrain and leans with them, and falls off edges. Coins, goals and hazards still work while you drive.

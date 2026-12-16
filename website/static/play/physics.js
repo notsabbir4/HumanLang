@@ -11,9 +11,9 @@ const V = (a) => ({ x: a[0], y: a[1], z: a[2] });
 /** a collider shape that fits an object, from its type and scale (and its mesh for models) */
 function shapeFor(R, o, g, kind) {
   const s = o.scale, ph = o.physics || {};
-  const sh = ph.shape && ph.shape !== "auto" ? ph.shape : ({ cube: "box", sphere: "sphere", plane: "box", cylinder: "cylinder", cone: "cone", torus: "sphere", model: "hull", terrain: "terrain" }[o.type] || "box");
+  const sh = ph.shape && ph.shape !== "auto" ? ph.shape : ({ cube: "box", sphere: "sphere", plane: "box", cylinder: "cylinder", cone: "cone", torus: "sphere", model: "hull", mesh: "hull", terrain: "terrain" }[o.type] || "box");
   let d;
-  if (o.type === "model" || sh === "hull" || sh === "mesh") {
+  if (o.type === "model" || o.type === "mesh" || sh === "hull" || sh === "mesh") {
     const pts = [], idx = [], bb = new THREE.Box3(), v = new THREE.Vector3(), inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
     g.updateMatrixWorld(true);
     g.traverse(m => { if (m.isMesh && !m.userData.helper && m.geometry.attributes.position) { const p = m.geometry.attributes.position, mt = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld); for (let i = 0; i < p.count; i += Math.max(1, Math.floor(p.count / 4000))) { v.fromBufferAttribute(p, i).applyMatrix4(mt); pts.push(v.x * 1, v.y, v.z); } } });

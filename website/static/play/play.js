@@ -6,6 +6,8 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { Stage } from "./stage.js";
 import { openUIDesigner } from "./uidesign.js";
 import { mountFlow } from "./flow.js";
+import * as ME from "./meshedit.js";
+import { Modeler, toMesh, booleanOp, applyScale, originToCenter, exportOBJ, nextRev } from "./modeler.js";
 const HS = () => self.HLScript;
 
 const C = window.HLStudioCore, DEG = Math.PI / 180;
@@ -35,6 +37,9 @@ window.__studio = S;
 
 // ---------------------------------------------------------------- toast and modal
 let toastT;
+function modeler() { if (!S.modeler) S.modeler = new Modeler({ S, h, toast, commit, refreshInspector, refreshAll }); return S.modeler; }
+function editShape(mode) { const o = obj(); if (!o) { toast("Click a shape first, then press Tab."); return; } if (S.playing) return; modeler().enter(o, mode); }
+function addMesh(kind, name) { const o = addObject("mesh", { name: name || kind[0].toUpperCase() + kind.slice(1), mesh: ME.newMeshData(ME.PRIMITIVES[kind]()) }); o.mesh.smooth = (kind === "cube" || kind === "plane" || kind === "grid" || kind === "circle") ? 35 : 60; o.mesh.rev = nextRev(); S.stage.sync(); S.tab = "mesh"; refreshInspector(); return o; }
 function toast(msg, ms) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), ms || 2600); }
 function modal(title, body, buttons) {
   const m = $("#modal"); m.innerHTML = ""; m.hidden = false;
@@ -149,7 +154,7 @@ function openFileDialog() {
 function stopEverything() { if (S.stage) { S.tlPlaying = false; S.stage.stopPlay(); } }
 function openProject(p, fresh) {
   if (!p.id) p.id = C.uid();
-  stopEverything();
+  stopEverything(); if (S.modeler && S.modeler.active) S.modeler.exit(true); S.modeler = null;
   if (S.stage) { S.stage.dispose(); S.stage = null; $("#stage").innerHTML = ""; }
   closeModal();
   S.project = p; S.sel = null; S.time = 0; S.camView = false; S.selKey = null; S.undo = []; S.redo = []; S.cur = JSON.stringify(strip(p)); S.tab = "object"; S.playing = false;
@@ -185,7 +190,7 @@ function commit(tag) {
 function restore(json) {
   const keepAssets = S.project.assets, p = JSON.parse(json); p.assets = keepAssets; S.project = p; S.stage.project = p; S.cur = json;
   if (S.sel && !p.objects.some(o => o.id === S.sel)) S.sel = null;
-  S.stage.sync(); if (p.kind === "movie") applyTime(); refreshAll(); if (p.kind === "game") buildBottom(); autosave(); updUndoBtns();
+  S.stage.sync(); if (S.modeler && S.modeler.active) S.modeler.rebind(); if (p.kind === "movie") applyTime(); refreshAll(); if (p.kind === "game") buildBottom(); autosave(); updUndoBtns();
 }
 function undo() { if (!S.undo.length) return; S.redo.push(S.cur); restore(S.undo.pop()); S.lastTag = ""; }
 function redo() { if (!S.redo.length) return; S.undo.push(S.cur); restore(S.redo.pop()); S.lastTag = ""; }
@@ -224,7 +229,7 @@ function setTransform(o, prop, v) {
 }
 
 // ---------------------------------------------------------------- tools
-function setTool(t) { S.tool = t; if (S.tc) S.tc.setMode(t); $$("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t)); S.stage && S.stage.invalidate(); }
+function setTool(t) { S.tool = t; if (S.tc) S.tc.setMode(t); if (S.modeler && S.modeler.active) S.modeler.setToolMode(t); $$("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t)); S.stage && S.stage.invalidate(); }
 function setSnap(on) { S.snap = on; if (S.tc) { S.tc.setTranslationSnap(on ? 0.5 : null); S.tc.setRotationSnap(on ? 15 * DEG : null); S.tc.setScaleSnap(on ? 0.1 : null); } const b = $("#b-snap"); if (b) b.classList.toggle("on", on); }
 function select(id) {
   S.sel = id || null; S.selKey = null; S.stage.select(S.sel);
@@ -240,6 +245,7 @@ function addObject(type, over) {
   S.stage.sync(); commit("add"); select(o.id); return o;
 }
 function deleteSel() {
+  if (S.modeler && S.modeler.active) return;
   if (S.selKey) { C.removeKey(S.project.anim, S.selKey.id, S.selKey.prop, S.selKey.t); S.selKey = null; applyTime(true); commit("key"); refreshAll(); return; }
   const o = obj(); if (!o) return;
   S.project.objects = S.project.objects.filter(x => x !== o); delete S.project.anim.tracks[o.id]; S.project.anim.cuts = S.project.anim.cuts.filter(c => c.id !== o.id);
@@ -365,6 +371,8 @@ function buildChrome() {
     { label: "Point light", run: () => addObject("light") }, { label: "Spot light", run: () => addObject("light", { name: "Spot", light: { kind: "spot", color: "#ffffff", intensity: 120, distance: 0, angle: 35 }, position: [0, 8, 0] }) },
     { label: "Camera", run: () => addObject("camera") }, "-", { head: "Effects" },
     ...PRESET_LIST.map(([k, n]) => ({ label: n, run: () => addEffect(k) })),
+    "-", { head: "Modelling (editable shapes)" },
+    ...[["cube", "Cube"], ["plane", "Plane"], ["grid", "Grid (10 x 10)"], ["circle", "Circle"], ["cylinder", "Cylinder"], ["cone", "Cone"], ["sphere", "Sphere"], ["icosphere", "Ico sphere (even triangles)"], ["torus", "Torus (ring)"]].map(([k, n]) => ({ label: n, run: () => addMesh(k) })),
     "-", { head: "Worlds and characters" },
     { label: "Terrain (hills, any size)", run: () => { const o = addObject("terrain", { position: [0, 0, 0] }); S.tab = "terrain"; refreshInspector(); } },
     { label: "Forest, rocks, grass (scatter)", run: () => { const o = addObject("scatter", { position: [0, 0, 0] }); S.tab = "scatter"; refreshInspector(); } },
@@ -459,6 +467,7 @@ function tabsFor() {
   const o = obj(), movie = S.project.kind === "movie", t = [["object", "Object"]];
   if (o && o.material) t.push(["material", "Material"]);
   if (!movie && o && o.type !== "light" && o.type !== "camera" && o.type !== "particles") t.push(["game", "Behaviour"]);
+  if (o && (o.type === "mesh" || C.SHAPES.indexOf(o.type) >= 0)) t.push(["mesh", "Mesh"]);
   if (o && o.type === "model") t.push(["rig", "Rig"]);
   if (o && o.type === "terrain") t.push(["terrain", "Terrain"]);
   if (o && o.type === "scatter") t.push(["scatter", "Scatter"]);
@@ -472,7 +481,7 @@ function refreshInspector() {
   const list = tabsFor(); if (!list.some(x => x[0] === S.tab)) S.tab = list[0][0];
   tabs.innerHTML = ""; list.forEach(([k, l]) => tabs.append(h("button", { role: "tab", class: k === S.tab ? "on" : "", "aria-selected": String(k === S.tab), onclick: () => { S.tab = k; refreshInspector(); } }, l)));
   ins.innerHTML = ""; S.updaters = [];
-  ({ object: panelObject, material: panelMaterial, game: panelBehaviour, keys: panelKeys, world: panelWorld, project: panelProject, rig: panelRig, terrain: panelTerrain, scatter: panelScatter, fx: panelFx }[S.tab])(ins);
+  ({ object: panelObject, material: panelMaterial, game: panelBehaviour, keys: panelKeys, world: panelWorld, project: panelProject, rig: panelRig, terrain: panelTerrain, scatter: panelScatter, fx: panelFx, mesh: panelMesh }[S.tab])(ins);
 }
 function refreshValues() { S.updaters.forEach(f => f()); }
 function refreshAll() { refreshLists(); refreshInspector(); refreshTimeline(); updPlayBtn(); S.stage && S.stage.invalidate(); }
@@ -665,6 +674,34 @@ function addEffect(k) {
   const hi = ["snow", "rain", "leaves"].includes(k), t = S.orbit.target;
   const o = addObject("particles", { name: FXP[k].name.replace(/ \(.*/, ""), particles: defaults(k), position: [r3(t.x), hi ? 10 : (k === "fireflies" ? 1.5 : 0.05), r3(t.z)] });
   S.tab = "fx"; refreshInspector(); return o;
+}
+
+function panelMesh(ins) {
+  const o = obj(); if (!o) return;
+  const isMesh = o.type === "mesh" && o.mesh, M = () => { toMesh(o); return o.mesh; }, bump = tag => { o.mesh.rev = nextRev(); S.stage.sync(); commit(tag || "mesh"); if (S.modeler && S.modeler.active) S.modeler.rebuild(); };
+  ins.append(sect("Model it", h("p", { class: "muted" }, "Shape it with points, edges and faces, or sculpt it like clay. Press Tab with the shape selected."),
+    h("div", { class: "chips" }, h("button", { class: "btn pri", onclick: () => editShape("edit") }, "Edit shape (Tab)"), h("button", { class: "btn", onclick: () => editShape("sculpt") }, "Sculpt"))));
+  if (!isMesh) { ins.append(sect("Note", h("p", { class: "muted" }, "This is a basic shape. Editing turns it into a mesh you can shape freely (it looks the same until you change it)."))); return; }
+  const m = o.mesh;
+  ins.append(sect("Look", rangeField("Smooth shading angle", () => m.smooth != null ? m.smooth : 35, v => { m.smooth = Math.round(v); bump("shade"); }, 0, 180, 1),
+    h("p", { class: "muted" }, "0 = faceted, 180 = fully smooth. Edges sharper than this angle stay sharp.")));
+  ins.append(sect("Modifiers", h("p", { class: "muted" }, "These change how the shape looks without changing the points. Use Bake modifiers in Edit mode to make them permanent."),
+    h("div", { class: "row2" }, ...["X", "Y", "Z"].map((a, i) => checkField("Mirror " + a, () => (m.mirror || [])[i], v => { m.mirror = m.mirror || [false, false, false]; m.mirror[i] = v; bump("mod"); }))),
+    numField("Smooth subdivision (0 to 4)", () => m.subsurf || 0, v => { m.subsurf = Math.max(0, Math.min(4, Math.round(v))); bump("mod"); }, { step: 1, min: 0, max: 4 }),
+    numField("Thickness (solid shell)", () => m.solidify || 0, v => { m.solidify = v; bump("mod"); }, { step: 0.02, min: 0, max: 5 }),
+    numField("Copies in a row", () => (m.array && m.array.count) || 1, v => { const c = Math.max(1, Math.min(64, Math.round(v))); m.array = c > 1 ? { count: c, offset: (m.array && m.array.offset) || [1, 0, 0] } : null; bump("mod"); }, { step: 1, min: 1, max: 64 }),
+    m.array ? h("div", { class: "vec" }, h("span", { class: "vl" }, "Gap"), ...[0, 1, 2].map(i => { const inp = h("input", { type: "number", step: 0.1, value: m.array.offset[i] }); inp.onchange = () => { m.array.offset[i] = parseFloat(inp.value) || 0; bump("mod"); }; return inp; })) : null));
+  const others = S.project.objects.filter(x => x.id !== o.id && (x.type === "mesh" || C.SHAPES.indexOf(x.type) >= 0));
+  if (others.length) {
+    const sel = h("select", { "aria-label": "Other shape" }, others.map(x => h("option", { value: x.id }, x.name)));
+    const op = kind => { const b = S.project.objects.find(x => x.id === sel.value); if (!b) return; booleanOp(o, b, kind); S.project.objects = S.project.objects.filter(x => x !== b); S.stage.sync(); commit("boolean"); select(o.id); toast("Done. The other shape was used up (Undo brings it back)."); };
+    ins.append(sect("Combine shapes", h("p", { class: "muted" }, "Cut one shape with another, or join them. The other shape is used up."), sel, h("div", { class: "chips" }, h("button", { class: "btn", onclick: () => op("union") }, "Join"), h("button", { class: "btn", onclick: () => op("subtract") }, "Cut out"), h("button", { class: "btn", onclick: () => op("intersect") }, "Keep overlap"))));
+  }
+  ins.append(sect("Tidy and share", h("div", { class: "chips" },
+    h("button", { class: "btn", title: "Make the current size the real size (scale becomes 1)", onclick: () => { applyScale(o); S.stage.sync(); commit("applyscale"); refreshAll(); } }, "Apply size"),
+    h("button", { class: "btn", title: "Put the pivot point in the middle of the shape", onclick: () => { originToCenter(o); S.stage.sync(); commit("origin"); refreshAll(); } }, "Pivot to middle"),
+    h("button", { class: "btn", onclick: () => { const t = exportOBJ(o), a = h("a", { href: URL.createObjectURL(new Blob([t], { type: "text/plain" })), download: o.name.replace(/\W+/g, "_") + ".obj" }); document.body.append(a); a.click(); a.remove(); } }, "Export .obj")),
+    h("p", { class: "muted" }, ME.vcount(m) + " points, " + m.f.length + " faces.")));
 }
 function panelFx(ins) {
   const o = obj(); if (!o || o.type !== "particles") return; o.particles = normalize(o.particles); const t = o.particles, ch = () => { S.stage.sync(); commit("fx"); };
@@ -932,7 +969,7 @@ Names of objects must match the Outliner. Put "note: ..." at the start of a line
 IN THE GAME: F uses or picks up things, X takes down a nearby character, V takes a disguise from a body, C throws a coin, hold I for instinct.
 Set up characters, items, doors, areas and waypoint markers with the Behaviour tab.`;
 function roadmapDialog() {
-  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels, remembered settings", "Both", "In Play"], ["Reusable Flow functions, arrays", "Both", "In Play"], ["Vehicles (drivable cars) and path finding", "Both", "In Play"], ["Behaviour trees (visual AI)", "App", "Planned"], ["Landscape sculpting and painting, foliage, water", "App", "Planned"], ["Animation graphs, IK, ragdolls", "App", "Planned"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
+  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels, remembered settings", "Both", "In Play"], ["Reusable Flow functions, arrays", "Both", "In Play"], ["Vehicles (drivable cars) and path finding", "Both", "In Play"], ["3D modelling: edit meshes, sculpt, booleans", "Both", "In Play"], ["Behaviour trees (visual AI)", "App", "Planned"], ["Landscape sculpting and painting, foliage, water", "App", "Planned"], ["Animation graphs, IK, ragdolls", "App", "Planned"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
   const t = h("table", { class: "road" }, h("tr", {}, h("th", {}, "Feature"), h("th", {}, "Where"), h("th", {}, "State")), ...rows.map(r => h("tr", {}, h("td", {}, r[0]), h("td", {}, r[1]), h("td", { class: "st-" + r[2].replace(/\s/g, "") }, r[2]))));
   modal("What is in Play, and what is coming", h("div", {}, h("p", { class: "muted" }, "The desktop app is the full version. The web page is a demo with the features that work well in a browser."), t), [["Close", closeModal]]);
 }
@@ -1167,7 +1204,7 @@ async function renderMovie(fmt, cancelled, progress, opt) {
 // ---------------------------------------------------------------- exporting a game as one web page
 const THREE_FILES = ["three.module.min.js", "addons/postprocessing/EffectComposer.js", "addons/postprocessing/RenderPass.js", "addons/postprocessing/UnrealBloomPass.js", "addons/postprocessing/OutputPass.js", "addons/postprocessing/Pass.js", "addons/postprocessing/MaskPass.js", "addons/postprocessing/ShaderPass.js",
   "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js", "addons/postprocessing/GTAOPass.js", "addons/shaders/GTAOShader.js", "addons/shaders/PoissonDenoiseShader.js", "addons/math/SimplexNoise.js", "addons/utils/SkeletonUtils.js", "addons/libs/meshopt_decoder.module.js"];
-const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js"];
+const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js"];
 function resolveRel(from, rel) { const parts = from.split("/").slice(0, -1); rel.split("/").forEach(p => { if (p === "..") parts.pop(); else if (p !== ".") parts.push(p); }); return parts.join("/"); }
 const specOf = f => f === "three.module.min.js" ? "three" : "three/" + f;
 async function buildGameHTML() {
@@ -1242,7 +1279,7 @@ function setupViewportInput() {
   const el = $("#stage");
   // grab an object and drag it: it sticks to the mouse pointer, drawn on every move (hold Shift to lift it up and down)
   el.addEventListener("pointerdown", e => {
-    const st = S.stage; if (e.button !== 0 || S.playing || !st || S.camView || S.tool !== "translate" || (S.tc && (S.tc.axis || S.tc.dragging))) return;
+    const st = S.stage; if (e.button !== 0 || S.playing || !st || S.camView || (S.modeler && S.modeler.active) || S.tool !== "translate" || (S.tc && (S.tc.axis || S.tc.dragging))) return;
     const r = st.renderer.domElement.getBoundingClientRect(), nx = ((e.clientX - r.left) / r.width) * 2 - 1, ny = -(((e.clientY - r.top) / r.height) * 2 - 1);
     const id = st.pick(nx, ny); if (!id) return; const g = st.nodes.get(id); if (!g) return;
     const cam = st.editCam, ray = new THREE.Raycaster(); ray.setFromCamera({ x: nx, y: ny }, cam);
@@ -1267,7 +1304,7 @@ function setupViewportInput() {
   let down = null;
   el.addEventListener("pointerdown", e => { if (e.button === 0) down = { x: e.clientX, y: e.clientY, t: Date.now() }; });
   el.addEventListener("pointerup", e => {
-    if (!down || S.playing || !S.stage || S.tc.dragging || S.justDragged) { down = null; return; }
+    if (!down || S.playing || !S.stage || S.tc.dragging || S.justDragged || (S.modeler && S.modeler.active)) { down = null; return; }
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = Date.now() - down.t; down = null;
     if (moved > 4 || dt > 500 || S.camView) return;
     const r = S.stage.renderer.domElement.getBoundingClientRect();
@@ -1285,6 +1322,7 @@ document.addEventListener("keydown", e => {
   if (ctrl && k === "y") { e.preventDefault(); redo(); return; }
   if (ctrl && k === "s") { e.preventDefault(); saveFile(); return; }
   if (ctrl) return;
+  if (k === "tab" && S.sel) { e.preventDefault(); editShape(); return; }
   if (k === "g") setTool("translate"); else if (k === "r") setTool("rotate"); else if (k === "s") setTool("scale");
   else if (k === "x" || k === "delete" || k === "backspace") { e.preventDefault(); deleteSel(); }
   else if (k === "d" && e.shiftKey) { e.preventDefault(); duplicateSel(); }
@@ -1318,4 +1356,4 @@ function boot() {
   window.__studioReady = true;
 }
 boot();
-window.__studioApi = { addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
+window.__studioApi = { addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
