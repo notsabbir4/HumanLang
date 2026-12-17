@@ -406,7 +406,7 @@ export function transferAttrs(old, m, opt = {}) {
 }
 /** flat arrays ready for a GPU: positions, normals (smooth up to `angle` degrees), uvs, indices */
 export function buffers(src, angle = 35) {
-  const m = evaluate(src), tris = [], owner = []; const FN = m.f.map(f => faceNormal(m, f));
+  const m = evaluate(src), tris = [], owner = []; const colSrc = src.disp && src.disp.length >= m.v.length ? src.disp : m.col; const FN = m.f.map(f => faceNormal(m, f));
   m.f.forEach((f, fi) => { const t = triangulate({ v: m.v, f: [f] }, true); t.forEach(x => { tris.push(x); owner.push(fi); }); });
   const vf = vertFaces(m), cosA = Math.cos(Math.min(180, Math.max(0, angle)) * Math.PI / 180), pos = [], nor = [], uv = [], idx = [];
   const cornerCache = new Map();
@@ -415,13 +415,13 @@ export function buffers(src, angle = 35) {
     if (angle <= 0) c = FN[fi]; else { let x = 0, y = 0, z = 0; const n0 = FN[fi]; vf[v].forEach(gi => { const g = FN[gi]; if (dot(n0, g) >= cosA - 1e-6) { const w = faceArea(m, m.f[gi]); x += g[0] * w; y += g[1] * w; z += g[2] * w; } }); c = norm([x, y, z]); if (!isFinite(c[0])) c = n0; }
     cornerCache.set(key, c); return c;
   };
-  const made = new Map(), col = [], sidx = [], swt = [], hasU = !!(m.uv && m.uv.length === m.f.length), hasC = !!(m.col && m.col.length >= m.v.length), hasW = !!(m.w && m.w.length >= m.v.length / 3);
+  const made = new Map(), col = [], sidx = [], swt = [], hasU = !!(m.uv && m.uv.length === m.f.length), hasC = !!(colSrc && colSrc.length >= m.v.length), hasW = !!(m.w && m.w.length);
   tris.forEach((t, ti) => {
     const fi = owner[ti], ids = t.map(v => {
       const cn = cornerNormal(fi, v), ci = hasU ? m.f[fi].indexOf(v) : 0, U = hasU ? m.uv[fi] : null, key = v + "|" + cn[0].toFixed(3) + "," + cn[1].toFixed(3) + "," + cn[2].toFixed(3) + "|" + (hasU ? U[ci * 2].toFixed(5) + "," + U[ci * 2 + 1].toFixed(5) : dominant(FN[fi])); let id = made.get(key);
       if (id == null) { id = pos.length / 3; made.set(key, id); pos.push(m.v[v * 3], m.v[v * 3 + 1], m.v[v * 3 + 2]); nor.push(cn[0], cn[1], cn[2]);
         if (hasU) uv.push(U[ci * 2], U[ci * 2 + 1]); else { const ax = dominant(FN[fi]); uv.push(ax === 0 ? m.v[v * 3 + 2] : m.v[v * 3], ax === 1 ? m.v[v * 3 + 2] : m.v[v * 3 + 1]); }
-        if (hasC) col.push(m.col[v * 3], m.col[v * 3 + 1], m.col[v * 3 + 2]);
+        if (hasC) col.push(colSrc[v * 3], colSrc[v * 3 + 1], colSrc[v * 3 + 2]);
         if (hasW) { const w = (m.w[v] || []).slice(); const a = [0, 0, 0, 0], q = [0, 0, 0, 0]; for (let k = 0; k < 4 && k * 2 < w.length; k++) { a[k] = w[k * 2]; q[k] = w[k * 2 + 1]; } sidx.push(...a); swt.push(...q); } }
       return id;
     }); idx.push(ids[0], ids[1], ids[2]);
@@ -650,3 +650,47 @@ export function remesh(m, res = 48) {
   compact(out); if (out.f.length && volume(out) < 0) out.f.forEach(f => f.reverse()); smoothVerts(out, null, 0.3, 1);
   m.v = out.v; m.f = out.f; m.cr = {}; return {};
 }
+
+// ------------------------------------------------------------------ painting point colours and bone weights
+const fall = (t, kind) => t <= 0 ? 0 : t >= 1 ? 1 : kind === "linear" ? t : kind === "sharp" ? t * t : kind === "constant" ? 1 : t * t * (3 - 2 * t);
+/** how strongly each point is touched by round brushes at `centers` (a Map point -> 0..1) */
+export function brushWeights(m, centers, radius, falloff = "smooth") {
+  const out = new Map(), n = vcount(m), r2 = radius * radius;
+  for (let i = 0; i < n; i++) { let best = 0; for (const c of centers) { const d2 = (m.v[i * 3] - c[0]) ** 2 + (m.v[i * 3 + 1] - c[1]) ** 2 + (m.v[i * 3 + 2] - c[2]) ** 2; if (d2 < r2) best = Math.max(best, fall(1 - Math.sqrt(d2) / radius, falloff)); } if (best > 0) out.set(i, best); }
+  return out;
+}
+export function ensureColors(m) { const n = vcount(m); if (!m.col || m.col.length < n * 3) { const c = m.col || []; for (let i = c.length; i < n * 3; i++) c[i] = 1; m.col = c; } return m.col; }
+/** paint colour `rgb` (0..1) with a brush. mode: mix | add | subtract | multiply | lighten | darken | blur | erase */
+export function paintColor(m, centers, radius, falloff, rgb, mode, strength) {
+  const W = brushWeights(m, centers, radius, falloff), col = ensureColors(m); let nb = null; if (mode === "blur") nb = vertNeighbours(m);
+  const next = new Map();
+  W.forEach((w, i) => { const a = Math.min(1, w * strength), c = [col[i * 3], col[i * 3 + 1], col[i * 3 + 2]]; let t;
+    if (mode === "add") t = c.map((x, k) => Math.min(1, x + rgb[k] * a)); else if (mode === "subtract") t = c.map((x, k) => Math.max(0, x - rgb[k] * a));
+    else if (mode === "multiply") t = c.map((x, k) => x + (x * rgb[k] - x) * a); else if (mode === "lighten") t = c.map((x, k) => Math.max(x, x + (rgb[k] - x) * a)); else if (mode === "darken") t = c.map((x, k) => Math.min(x, x + (rgb[k] - x) * a));
+    else if (mode === "erase") t = c.map(x => x + (1 - x) * a);
+    else if (mode === "blur") { const s = [0, 0, 0]; nb[i].forEach(j => { s[0] += col[j * 3]; s[1] += col[j * 3 + 1]; s[2] += col[j * 3 + 2]; }); const k = nb[i].size || 1; t = c.map((x, q) => x + (s[q] / k - x) * a); }
+    else t = c.map((x, k) => x + (rgb[k] - x) * a);
+    next.set(i, t); });
+  next.forEach((t, i) => { col[i * 3] = t[0]; col[i * 3 + 1] = t[1]; col[i * 3 + 2] = t[2]; }); return next.size;
+}
+export function fillColor(m, rgb, verts) { const col = ensureColors(m), set = verts || Array.from({ length: vcount(m) }, (_, i) => i); set.forEach(i => { col[i * 3] = rgb[0]; col[i * 3 + 1] = rgb[1]; col[i * 3 + 2] = rgb[2]; }); }
+export function clearColors(m) { delete m.col; }
+/** the weight of one bone on a point (0 when it is not listed) */
+export function weightOf(m, v, bone) { const w = (m.w && m.w[v]) || []; for (let k = 0; k < w.length; k += 2) if (w[k] === bone) return w[k + 1]; return 0; }
+export function setWeight(m, v, bone, value) {
+  if (!m.w) m.w = []; const w = (m.w[v] || []).slice(), pairs = []; for (let k = 0; k < w.length; k += 2) pairs.push([w[k], w[k + 1]]);
+  value = Math.max(0, Math.min(1, value)); let p = pairs.find(x => x[0] === bone); const others = pairs.filter(x => x !== p), os = others.reduce((s, x) => s + x[1], 0);
+  if (!p) { p = [bone, 0]; pairs.push(p); } p[1] = value;
+  // the other bones share what is left so the total stays 1
+  const rest = 1 - value; others.forEach(x => { x[1] = os > 1e-9 ? x[1] / os * rest : (others.length ? rest / others.length : 0); });
+  const keep = pairs.filter(x => x[1] > 1e-4).sort((a, b) => b[1] - a[1]).slice(0, 4), sum = keep.reduce((s, x) => s + x[1], 0) || 1; m.w[v] = keep.flatMap(x => [x[0], x[1] / sum]);
+}
+/** paint the weight of `bone`. mode: add | subtract | mix (towards `value`) | smooth */
+export function paintWeight(m, centers, radius, falloff, bone, mode, strength, value = 1) {
+  const W = brushWeights(m, centers, radius, falloff); if (!m.w) m.w = []; const nb = mode === "smooth" ? vertNeighbours(m) : null, next = new Map();
+  W.forEach((w, i) => { const a = Math.min(1, w * strength), cur = weightOf(m, i, bone); let t;
+    if (mode === "subtract") t = cur * (1 - a); else if (mode === "mix") t = cur + (value - cur) * a; else if (mode === "smooth") { let s = 0; nb[i].forEach(j => s += weightOf(m, j, bone)); t = cur + (s / (nb[i].size || 1) - cur) * a; } else t = cur + (1 - cur) * a; next.set(i, t); });
+  next.forEach((t, i) => setWeight(m, i, bone, t)); return next.size;
+}
+/** heat-map colours for one bone's weights (blue 0 -> red 1), one colour per point */
+export function weightColors(m, bone) { const n = vcount(m), out = new Array(n * 3); for (let i = 0; i < n; i++) { const w = weightOf(m, i, bone), r = Math.min(1, Math.max(0, w * 2 - 1)), g = w < 0.5 ? w * 2 : 2 - w * 2, b = Math.max(0, 1 - w * 2); out[i * 3] = r; out[i * 3 + 1] = g; out[i * 3 + 2] = b; } return out; }

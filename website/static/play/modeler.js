@@ -84,7 +84,7 @@ export class Modeler {
     const cg = new THREE.BufferGeometry(); cg.setAttribute("position", new THREE.BufferAttribute(pos, 3)); cg.setIndex(new THREE.BufferAttribute(idx, 1)); this.cage.geometry.dispose(); this.cage.geometry = cg; this.faceOf = faceOf; this.cage.updateMatrixWorld(true);
     // drawing: edges, points, selected faces
     this.ov.children.slice().forEach(c => { this.ov.remove(c); c.geometry.dispose(); });
-    if (this.mode === "sculpt") { if (this.stage.box) this.stage.box.visible = false; this.updatePivot(); this.stats(); return; }
+    if (this.mode !== "edit") { if (this.stage.box) this.stage.box.visible = false; this.updatePivot(); this.stats(); return; }
     if (this.stage.box) this.stage.box.visible = false;
     this.updateSelEdges(); const em = ME.edgeMap(m), lp = [], lc = []; em.forEach((r, k) => { lp.push(m.v[r.a * 3], m.v[r.a * 3 + 1], m.v[r.a * 3 + 2], m.v[r.b * 3], m.v[r.b * 3 + 1], m.v[r.b * 3 + 2]); const c = sel.e.has(k) ? ORANGE : (m.seams && m.seams.includes(k)) ? RED : (m.cr && m.cr[k]) ? PINK : DARK; lc.push(...c, ...c); });
     const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.Float32BufferAttribute(lp, 3)); lg.setAttribute("color", new THREE.Float32BufferAttribute(lc, 3));
@@ -147,11 +147,11 @@ export class Modeler {
     c.sort((a, b) => a[0] - b[0]); for (const q of c.slice(0, 8)) if (this.visible(q[2])) return { e: q[1] }; return null;
   }
   pdown(e) {
-    if (e.button !== 0 || (this.tc && (this.tc.axis || this.tc.dragging))) return; if (this.mode === "sculpt") return this.sculptDown(e);
+    if (e.button !== 0 || (this.tc && (this.tc.axis || this.tc.dragging))) return; if (this.mode === "sculpt") return this.sculptDown(e); if (this.mode === "paint") return this.paintDown(e);
     this.down = { x: e.clientX, y: e.clientY, shift: e.shiftKey || e.ctrlKey || e.metaKey, alt: e.altKey, box: false };
   }
   pmove(e) {
-    if (this.mode === "sculpt") return this.sculptMove(e);
+    if (this.mode === "sculpt") return this.sculptMove(e); if (this.mode === "paint") return this.paintMove(e);
     if (this.tool === "loop" && !this.down) { const p = (this.rect(), this.pickEdgeAny(e)); const prev = this.loopKey; this.loopKey = p; if (prev !== p) { this.loopPreview = p ? [...ME.edgeRing(this.m, p).ring.values()] : []; this.rebuild(); } return; }
     if (!this.down || !(e.buttons & 1)) return; const dx = e.clientX - this.down.x, dy = e.clientY - this.down.y;
     if (!this.down.box && Math.hypot(dx, dy) > 5) { this.down.box = true; if (!this.sbox) { this.sbox = document.createElement("div"); this.sbox.style.cssText = "position:fixed;border:1px dashed #ffb02e;background:#ffb02e22;pointer-events:none;z-index:50"; document.body.append(this.sbox); } }
@@ -159,7 +159,7 @@ export class Modeler {
   }
   pickEdgeAny(e) { const old = this.sel.k; this.sel.k = "e"; const p = this.pickAt(e); this.sel.k = old; return p ? p.e : null; }
   pup(e) {
-    if (this.mode === "sculpt") return this.sculptUp(e); const d = this.down; this.down = null; if (this.sbox) this.sbox.style.display = "none"; if (!d || e.button !== 0) return;
+    if (this.mode === "sculpt") return this.sculptUp(e); if (this.mode === "paint") return this.paintUp(e); const d = this.down; this.down = null; if (this.sbox) this.sbox.style.display = "none"; if (!d || e.button !== 0) return;
     if (this.tool === "loop") { if (this.loopKey && !d.box) { const key = this.loopKey; this.loopPreview = []; const r = this.edit(() => ME.loopCut(this.m, key, this.cfg.cuts, 0.5), "loopcut"); this.sel = { k: "v", v: new Set(r.v), e: new Set(), f: new Set() }; this.rebuild(); this.ui(); } return; }
     if (this.tool === "knife") { if (d.box) this.knifeCut(d, e); return; }
     if (d.box) return this.boxSelect(d, e);
@@ -256,7 +256,7 @@ export class Modeler {
     else if (ctrl && k === "r" && this.mode === "edit") this.loopTool(!this.tool);
     else if (ctrl && k === "i" && this.mode === "edit") this.invert();
     else if (ctrl) used = false;
-    else if (this.mode === "sculpt") { if (k === "[") this.setCfg("radius", this.cfg.radius * 0.85); else if (k === "]") this.setCfg("radius", this.cfg.radius / 0.85); else used = false; }
+    else if (this.mode !== "edit") { if (k === "[") this.setCfg("radius", this.cfg.radius * 0.85); else if (k === "]") this.setCfg("radius", this.cfg.radius / 0.85); else used = false; }
     else if (k === "1") this.setKind("v"); else if (k === "2") this.setKind("e"); else if (k === "3") this.setKind("f");
     else if (k === "a" && e.altKey) this.selectAll(false); else if (k === "a") this.selectAll(true);
     else if (k === "e") this.extrude(); else if (k === "i") this.inset(); else if (k === "x" || k === "delete" || k === "backspace") this.remove();
@@ -271,8 +271,8 @@ export class Modeler {
     const b = (label, title, fn, on) => h("button", { class: "mbtn" + (on ? " on" : ""), title, onclick: () => { fn(); } }, label);
     const num = (label, key, min, max, step, title) => { const inp = h("input", { type: "number", min, max, step, value: this.cfg[key], title: title || label, onchange: e => { let v = parseFloat(e.target.value); if (!isFinite(v)) return; v = Math.max(min, Math.min(max, v)); this.cfg[key] = v; } }); return h("label", { class: "mnum" }, h("span", {}, label), inp); };
     const row = (...k) => h("div", { class: "mrow" }, ...k), sec = (t, ...k) => h("div", { class: "msec" }, h("div", { class: "mhead" }, t), ...k);
-    const kids = [h("div", { class: "mtitle" }, h("span", {}, this.o.name + " · " + (this.mode === "sculpt" ? "Sculpt" : "Edit")), h("button", { class: "mdone", title: "Finish (Tab)", onclick: () => this.exit() }, "Done"))];
-    kids.push(row(b("Edit", "Move points, edges and faces", () => this.switchMode("edit"), this.mode === "edit"), b("Sculpt", "Paint the shape with brushes", () => this.switchMode("sculpt"), this.mode === "sculpt")));
+    const kids = [h("div", { class: "mtitle" }, h("span", {}, this.o.name + " · " + (this.mode === "sculpt" ? "Sculpt" : this.mode === "paint" ? "Paint" : "Edit")), h("button", { class: "mdone", title: "Finish (Tab)", onclick: () => this.exit() }, "Done"))];
+    kids.push(row(b("Edit", "Move points, edges and faces", () => this.switchMode("edit"), this.mode === "edit"), b("Sculpt", "Shape the surface with brushes", () => this.switchMode("sculpt"), this.mode === "sculpt"), b("Paint", "Paint colours on the points of the shape", () => this.switchMode("paint"), this.mode === "paint")));
     if (this.mode === "edit") {
       kids.push(sec("Select", row(b("Points", "Select points (1)", () => this.setKind("v"), this.sel.k === "v"), b("Edges", "Select edges (2)", () => this.setKind("e"), this.sel.k === "e"), b("Faces", "Select faces (3)", () => this.setKind("f"), this.sel.k === "f")),
         row(b("All", "Select everything (A)", () => this.selectAll(true)), b("None", "Select nothing (Alt+A)", () => this.selectAll(false)), b("Invert", "Swap selected and not selected (Ctrl+I)", () => this.invert()), b("Grow", "Select the neighbours too", () => this.grow())),
@@ -294,6 +294,8 @@ export class Modeler {
         row(b("Sharp 1", "Keep selected edges sharp when the surface is smoothed (1 level)", () => this.crease(1)), b("Sharp 3", "Keep selected edges sharp through 3 smoothing levels", () => this.crease(3)), b("Soft", "Let selected edges round off", () => this.crease(0))),
         row(b("Flip", "Turn faces inside out", () => this.flip()), b("Fix normals", "Make every face point outwards", () => this.recalc()), b("Bake modifiers", "Make Mirror, Smooth and Solid permanent", () => this.applyModifiers()))));
       kids.push(sec("Moving", row(h("label", { class: "mchk", title: "Points near the selection follow, fading out with distance" }, h("input", { type: "checkbox", checked: this.cfg.prop, onchange: e => { this.cfg.prop = e.target.checked; } }), h("span", {}, "Soft move")), num("Reach", "propR", 0.02, 2, 0.05, "How far a soft move reaches (relative to the shape size)"), h("label", { class: "mchk", title: "See and click through the shape" }, h("input", { type: "checkbox", checked: this.cfg.xray, onchange: e => { this.cfg.xray = e.target.checked; this.rebuild(); } }), h("span", {}, "See through"))), h("div", { class: "mhint" }, "G move, R turn, S scale: use the handle in the view.")));
+    } else if (this.mode === "paint") {
+      kids.push(...this.paintUi(h, b, row, sec));
     } else {
       const sel = h("select", { onchange: e => { this.cfg.brush = e.target.value; } }, BRUSHES.map(([k, n]) => h("option", { value: k, selected: k === this.cfg.brush }, n)));
       const rg = (label, key, min, max, step, scale) => { const out = h("output", {}, ""), inp = h("input", { type: "range", min, max, step }); const sync = () => { inp.value = this.cfg[key]; out.textContent = Math.round(this.cfg[key] * 100) / 100; }; sync(); inp.oninput = () => { this.cfg[key] = parseFloat(inp.value); out.textContent = Math.round(this.cfg[key] * 100) / 100; }; this.cfgUi = sync; return h("label", { class: "mrng" }, h("span", {}, label), inp, out); };
@@ -357,8 +359,35 @@ export class Modeler {
   openUV() { if (!this.uvEd) this.uvEd = new UVEditor(this); else this.uvEd.draw(); }
   toggleChecker() { this.m.checker = !this.m.checker; this.touch("checker"); this.ui(); }
   clearUV() { this.edit(() => { this.m.uv = null; }, "uv clear"); if (this.uvEd) this.uvEd.draw(); }
+  // ------------------------------------------------------------ vertex painting
+  hex(c) { const v = parseInt((c || "#ff5533").slice(1), 16); return [(v >> 16 & 255) / 255, (v >> 8 & 255) / 255, (v & 255) / 255]; }
+  paintUi(h, b, row, sec) {
+    const rg = (label, key, min, max, step, scale) => { const out = h("output", {}, ""), inp = h("input", { type: "range", min, max, step }); const sync = () => { inp.value = this.cfg[key]; out.textContent = Math.round(this.cfg[key] * 100) / 100; }; sync(); inp.oninput = () => { this.cfg[key] = parseFloat(inp.value); out.textContent = Math.round(this.cfg[key] * 100) / 100; }; return h("label", { class: "mrng" }, h("span", {}, label), inp, out); };
+    const sz = this.size(), modes = [["mix", "Paint"], ["add", "Add"], ["subtract", "Subtract"], ["multiply", "Multiply"], ["lighten", "Lighten"], ["darken", "Darken"], ["blur", "Blur"], ["erase", "Erase to white"]];
+    const colorIn = h("input", { type: "color", value: this.cfg.paintColor || "#ff5533", title: "Brush colour", oninput: e => { this.cfg.paintColor = e.target.value; } });
+    const out = [sec("Colour", row(colorIn, h("select", { onchange: e => { this.cfg.paintMode = e.target.value; } }, modes.map(([k, n]) => h("option", { value: k, selected: k === (this.cfg.paintMode || "mix") }, n)))),
+      row(rg("Size", "radius", 0.01 * sz, 0.8 * sz, 0.005 * sz)), row(rg("Strength", "pstrength", 0.05, 1, 0.05)),
+      row(h("label", { class: "mrng" }, h("span", {}, "Edge"), h("select", { onchange: e => { this.cfg.falloff = e.target.value; } }, [["smooth", "Soft"], ["linear", "Linear"], ["sharp", "Sharp"], ["constant", "Flat"]].map(([k, n]) => h("option", { value: k, selected: k === this.cfg.falloff }, n))))),
+      h("div", { class: "mhint" }, "Drag on the shape. Colours sit on the points, so a shape with more points holds finer paint. [ ] changes size.")),
+      sec("Whole shape", row(b("Fill", "Paint every point with the colour", () => this.paintFill()), b("Clear", "Remove all painted colour", () => this.paintClear()), b("Blur all", "Soften the colours", () => this.paintBlurAll())),
+        row(b("Subdivide", "Add points so there is more to paint on", () => this.edit(() => ME.subdivide(this.m, null), "subdivide"))), h("div", { class: "mhint" }, "Painted colour shows in the game too, on top of the material colour.")),
+      sec("Mirror", row(...["X", "Y", "Z"].map((a, i) => h("label", { class: "mchk" }, h("input", { type: "checkbox", checked: this.cfg.sym[i], onchange: e => { this.cfg.sym[i] = e.target.checked; } }), h("span", {}, a)))))];
+    return out;
+  }
+  paintCenters(local) { const cs = [local]; this.cfg.sym.forEach((on, ax) => { if (!on) return; const n = cs.length; for (let i = 0; i < n; i++) { const c = cs[i].slice(); c[ax] = -c[ax]; cs.push(c); } }); return cs; }
+  paintApply(centers) { const mode = this.cfg.paintMode || "mix"; return ME.paintColor(this.m, centers, this.cfg.radius, this.cfg.falloff, this.hex(this.cfg.paintColor), mode, this.cfg.pstrength != null ? this.cfg.pstrength : 0.5); }
+  paintDown(e) { const h = this.sculptHit(e); if (!h) return; this.S.orbit.enabled = false; this.stroke = { last: h.local, hit: h, paint: true }; this.paintApply(this.paintCenters(h.local)); this.flush(); }
+  paintMove(e) {
+    const st = this.stroke; if (!st) { this.placeRing(this.sculptHit(e)); return; } if (!(e.buttons & 1)) { this.paintUp(e); return; }
+    const h = this.sculptHit(e); this.placeRing(h || st.hit); if (!h) return; const d = [h.local[0] - st.last[0], h.local[1] - st.last[1], h.local[2] - st.last[2]], dist = Math.hypot(...d), sp = this.cfg.radius * 0.25;
+    if (dist < sp) return; const steps = Math.min(12, Math.ceil(dist / sp)); for (let i = 1; i <= steps; i++) { const t = i / steps; this.paintApply(this.paintCenters([st.last[0] + d[0] * t, st.last[1] + d[1] * t, st.last[2] + d[2] * t])); } st.last = h.local; this.flush();
+  }
+  paintUp() { if (!this.stroke) return; this.stroke = null; this.S.orbit.enabled = true; this.m.rev = nextRev(); this.stage.updateNode(this.g, this.o); this.c.commit("paint"); this.rebuild(); }
+  paintFill() { this.edit(() => ME.fillColor(this.m, this.hex(this.cfg.paintColor)), "paint fill"); }
+  paintClear() { this.edit(() => { delete this.m.col; }, "paint clear"); }
+  paintBlurAll() { this.edit(() => { const all = [this.m.v.length ? [0, 0, 0] : [0, 0, 0]]; ME.paintColor(this.m, all, 1e9, "constant", [1, 1, 1], "blur", 0.6); }, "paint blur"); }
   sculptSubdivide() { const m = this.m, tri = m.f.every(f => f.length === 3); if (!tri) ME.cutIntoTriangles(m); const e = ME.edgeMap(m), mids = new Map(); e.forEach((r, k) => { mids.set(k, m.v.length / 3); m.v.push((m.v[r.a * 3] + m.v[r.b * 3]) / 2, (m.v[r.a * 3 + 1] + m.v[r.b * 3 + 1]) / 2, (m.v[r.a * 3 + 2] + m.v[r.b * 3 + 2]) / 2); }); const nf = []; m.f.forEach(f => { const a = mids.get(ME.ekey(f[0], f[1])), b = mids.get(ME.ekey(f[1], f[2])), c = mids.get(ME.ekey(f[2], f[0])); nf.push([f[0], a, c], [f[1], b, a], [f[2], c, b], [a, b, c]); }); m.f = nf; m.cr = {}; this.sc && this.sc.touch(); }
-  switchMode(mode) { if (this.mode === mode) return; this.mode = mode; this.tool = null; this.sc = mode === "sculpt" ? new Sculpt(this.m) : null; this.ring.visible = false; if (mode === "sculpt") { this.tc.detach(); } this.rebuild(); this.ui(); }
+  switchMode(mode) { if (this.mode === mode) return; this.mode = mode; this.tool = null; this.sc = mode === "sculpt" ? new Sculpt(this.m) : null; this.ring.visible = false; if (mode !== "edit") { this.tc.detach(); } this.rebuild(); this.ui(); }
 }
 // ------------------------------------------------------------ whole-object tools (used from the inspector)
 function worldMesh(o) { const base = o.type === "mesh" && o.mesh ? o.mesh : ME.fromPrimitive(o.type), ev = ME.evaluate(base), M = matrixOf(o), v = new THREE.Vector3(), out = { v: [], f: ev.f.map(f => f.slice()), cr: {} }; for (let i = 0; i < ev.v.length; i += 3) { v.set(ev.v[i], ev.v[i + 1], ev.v[i + 2]).applyMatrix4(M); out.v.push(v.x, v.y, v.z); } if (M.determinant() < 0) out.f.forEach(f => f.reverse()); return out; }

@@ -91,4 +91,11 @@ d.subsurf=0;d.solidify=0.1; const e4=M.evaluate(d); ok(e4.uv.length===e4.f.lengt
 
 }
 { const m=M.icoSphere(4,0.5); const s=new Sculpt(m), f0=m.f.length; s.collapse([0,0.5,0],0.3,0.5,[false,false,false]); ok(m.f.length<f0&&M.isClosed(m)&&Math.abs(M.volume(m)-0.522)<0.02,'sculpt collapse removes triangles'); }
+{ const m=M.uvSphere(16,8,0.5); const n=M.paintColor(m,[[0,0.5,0]],0.3,"smooth",[1,0,0],"mix",1); ok(n>0&&n<M.vcount(m),"paint touches some points "+n); ok(m.col.length===M.vcount(m)*3,"colours sized");
+  const top=m.v.findIndex((x,i)=>i%3===1&&x>0.49)/1|0; const vi=Math.floor(m.v.findIndex((x,i)=>i%3===1&&x>0.499)/3); ok(m.col[vi*3]===1&&m.col[vi*3+1]<0.01,"tip painted red");
+  M.paintColor(m,[[0,0,0]],9,"constant",[1,1,1],"erase",1); ok(m.col.every(x=>Math.abs(x-1)<1e-9),"erase to white"); M.fillColor(m,[0,1,0]); ok(m.col[1]===1&&m.col[0]===0,"fill");
+  const b=M.buffers(m,35); ok(b.col&&b.col.length===b.pos.length,"buffer colours");
+  M.paintWeight(m,[[0,0.5,0]],0.3,"smooth",1,"add",1); ok(M.weightOf(m,vi,1)>0.99,"weight painted"); M.paintWeight(m,[[0,0.5,0]],0.3,"smooth",2,"add",1); const t2=M.weightOf(m,vi,1)+M.weightOf(m,vi,2); ok(Math.abs(t2-1)<1e-6,"weights keep total 1");
+  const b2=M.buffers(m,35); ok(b2.skinIndex&&b2.skinWeight,"skin buffers"); }
+
 if (bad) { console.log('FAILED ' + bad); process.exit(1); } console.log('ALL GOOD');

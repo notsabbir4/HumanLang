@@ -430,6 +430,16 @@ class Browser(unittest.TestCase):
           return out; function ME_keys(M){return []} })()""")
         self.assertTrue(r["uv"] and r["checker"] and r["win"] and r["moved"] and r["afterInset"] and r["closed"], r)
 
+    def test_modelling_vertex_paint(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addObject('sphere',{name:'Ball'})")
+        pg.keyboard.press("Tab"); pg.wait_for_timeout(600)
+        r = pg.evaluate("""(()=>{const M=__studio.modeler,out={}; M.switchMode('paint'); out.mode=M.mode; M.cfg.paintColor='#ff0000'; M.cfg.pstrength=1;
+          M.paintApply([[0,0.5,0]]); M.stroke={}; M.paintUp(); out.col=!!M.m.col&&M.m.col.length===M.m.v.length;
+          const g=__studio.stage.nodes.get(M.o.id).userData.mesh; out.attr=!!g.geometry.attributes.color; out.vc=g.material.vertexColors;
+          M.paintFill(); out.fill=M.m.col[0]===1&&M.m.col[1]===0; M.paintClear(); out.clear=!M.m.col; M.switchMode('edit'); out.back=M.mode; return out;})()""")
+        self.assertEqual(r["mode"], "paint"); self.assertTrue(r["col"] and r["attr"] and r["vc"] and r["fill"] and r["clear"], r); self.assertEqual(r["back"], "edit")
+
     def test_modelling_shapes_modifiers_and_boolean(self):
         pg = self.open("game", "blank")
         r = pg.evaluate("""(()=>{const a=__studioApi.addMesh('cube','A'); const b=__studioApi.addMesh('sphere','B'); b.position=[0.4,0.5,0]; a.position=[0,0.5,0]; __studio.stage.sync(); return [a.type,b.type]})()""")
