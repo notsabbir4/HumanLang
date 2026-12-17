@@ -68,6 +68,7 @@ function geometryFor(type) {
   }
 }
 
+function checkerTexture() { const c = document.createElement("canvas"); c.width = c.height = 512; const x = c.getContext("2d"); for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) { x.fillStyle = (i + j) % 2 ? "#c9ced6" : "#5b6472"; x.fillRect(i * 32, j * 32, 32, 32); } x.fillStyle = "#e0555c"; x.font = "bold 48px sans-serif"; x.fillText("↑ V", 20, 70); x.fillStyle = "#4aa3ff"; x.fillText("U →", 20, 500); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }
 export class Stage {
   constructor(host, project, opts) {
     opts = opts || {};
@@ -241,12 +242,13 @@ export class Stage {
     const m = g.userData.mesh, mt = m.material, d = o.material || C.material();
     if (o.type === "mesh" && o.mesh) {
       const sig = o.mesh.rev + ":" + o.mesh.v.length + ":" + o.mesh.f.length + ":" + (o.mesh.smooth || 0) + (o.mesh.subsurf || 0) + (o.mesh.solidify || 0) + (o.mesh.mirror || []).join("") + (o.mesh.array ? o.mesh.array.count : "");
-      if (m.userData.msig !== sig) { m.userData.msig = sig; const b = meshBuffers(o.mesh, o.mesh.smooth != null ? o.mesh.smooth : 35), ge = new THREE.BufferGeometry(); ge.setAttribute("position", new THREE.BufferAttribute(b.pos, 3)); ge.setAttribute("normal", new THREE.BufferAttribute(b.nor, 3)); ge.setAttribute("uv", new THREE.BufferAttribute(b.uv, 2)); ge.setIndex(new THREE.BufferAttribute(b.idx, 1)); ge.computeBoundingSphere(); ge.computeBoundingBox(); const old = m.geometry; m.geometry = ge; if (old) old.dispose(); this.dirty = true; }
+      if (m.userData.msig !== sig) { m.userData.msig = sig; const b = meshBuffers(o.mesh, o.mesh.smooth != null ? o.mesh.smooth : 35), ge = new THREE.BufferGeometry(); ge.setAttribute("position", new THREE.BufferAttribute(b.pos, 3)); ge.setAttribute("normal", new THREE.BufferAttribute(b.nor, 3)); ge.setAttribute("uv", new THREE.BufferAttribute(b.uv, 2)); if (b.col) ge.setAttribute("color", new THREE.BufferAttribute(b.col, 3)); if (!!b.col !== !!mt.vertexColors) { mt.vertexColors = !!b.col; mt.needsUpdate = true; } ge.setIndex(new THREE.BufferAttribute(b.idx, 1)); ge.computeBoundingSphere(); ge.computeBoundingBox(); const old = m.geometry; m.geometry = ge; if (old) old.dispose(); this.dirty = true; }
     }
+    if (o.type === "mesh" && o.mesh && o.mesh.checker) { if (!this._checker) this._checker = checkerTexture(); if (mt.map !== this._checker) { mt.map = this._checker; mt.needsUpdate = true; } m.userData.tex = "__checker"; } else if (m.userData.tex === "__checker") { m.userData.tex = null; mt.map = null; mt.needsUpdate = true; }
     mt.color.set(d.color); mt.metalness = d.metalness; mt.roughness = d.roughness;
     mt.emissive.set(d.emissive); mt.emissiveIntensity = d.emissiveIntensity;
     mt.opacity = d.opacity; mt.transparent = d.opacity < 1; mt.envMapIntensity = s.environment;
-    const tk = d.texture;
+    const tk = o.type === "mesh" && o.mesh && o.mesh.checker ? "__checker" : d.texture;
     if (tk !== m.userData.tex) {
       m.userData.tex = tk;
       if (!tk || !this.project.assets[tk]) { mt.map = null; mt.needsUpdate = true; }

@@ -1,5 +1,6 @@
 import * as M from '../website/static/play/meshedit.js';
 import {boolean} from '../website/static/play/csg.js';
+import * as U from '../website/static/play/uvtools.js';
 import {Sculpt} from '../website/static/play/sculpt.js';
 let bad=0; const ok=(c,msg)=>{ if(!c){bad++;console.log('FAIL',msg);} };
 {
@@ -65,4 +66,29 @@ c=M.uvSphere(24,12,0.5); M.remesh(c,24); ok(M.isClosed(c)&&Math.abs(M.volume(c)-
 c=M.cube(); M.remesh(c,20); ok(M.isClosed(c)&&M.volume(c)>0.7,"remesh cube "+M.volume(c).toFixed(3));
 console.log(bad?"BAD "+bad:"ALL GOOD");
 }
+{
+const finite=m=>m.uv.length===m.f.length&&m.uv.every((u,i)=>u.length===m.f[i].length*2&&u.every(Number.isFinite));
+const inside=m=>{const b=U.uvBounds(m);return b.u0>=-1e-6&&b.v0>=-1e-6&&b.u1<=1+1e-6&&b.v1<=1+1e-6};
+for (const [n,mk] of [["cube",()=>M.cube()],["sphere",()=>M.uvSphere(16,8,0.5)],["torus",()=>M.torus(16,8)],["cyl",()=>M.cylinder(16,1)]]) for (const meth of ["smart","box","cylinder","sphere","flat"]) { const m=mk(); U.unwrap(m,meth); ok(finite(m)&&inside(m),n+" "+meth+" finite inside"); }
+{ const m=M.cube(); U.unwrap(m,"smart"); ok(U.islandsOf(m).length===6,"smart cube 6 islands "+U.islandsOf(m).length); const d=U.distortion(m); ok(d.every(x=>x>0),"area>0"); const mean=d.reduce((a,b)=>a+b)/d.length; console.log("density",d.map(x=>x.toFixed(3)).join(" ")); }
+// seams: sphere cut along a meridian + unfold
+{ const m=M.uvSphere(16,8,0.5); const e=M.edgeMap(m); const seams=[]; e.forEach((r,k)=>{ const a=[m.v[r.a*3],m.v[r.a*3+1],m.v[r.a*3+2]],b=[m.v[r.b*3],m.v[r.b*3+1],m.v[r.b*3+2]]; if(Math.abs(a[2])<1e-6&&Math.abs(b[2])<1e-6&&a[0]>-1e-6&&b[0]>-1e-6) seams.push(k); }); console.log("seams",seams.length);
+  U.unwrap(m,"seams",{seams}); ok(finite(m)&&inside(m),"seam unfold finite"); console.log("islands",U.islandsOf(m).length); const d=U.distortion(m); const mn=Math.min(...d),mx=Math.max(...d); console.log("dist min/max",mn.toExponential(2),mx.toExponential(2)); ok(mn>0&&mx/mn<80,"low stretch"); }
+// flatten a flat grid should keep it a grid
+{ const m=M.plane(1,1,4,4); m.seams=[]; U.unwrap(m,"seams",{seams:[]}); ok(finite(m),"plane"); const d=U.distortion(m); ok(Math.max(...d)/Math.min(...d)<1.05,"plane even"); }
+{ const m=M.cube(); U.unwrap(m,"box"); const f=[...m.f.keys()].slice(0,2); const b0=U.uvBounds(m,f); U.moveUV(m,f,0.1,0); U.rotateUV(m,f,90); U.scaleUV(m,f,2,2); U.flipUV(m,f,0); ok(finite(m),"transforms"); }
+}
+{
+let c=M.cube(); c.uv=c.f.map((f,i)=>f.flatMap((v,k)=>[(k===1||k===2)?1:0,(k>=2)?1:0])); c.col=new Array(24).fill(0.5); c.w=Array.from({length:8},()=>[0,1]);
+const snap=M.attrSnapshot(c); M.insetFaces(c,[0],0.3,true); M.transferAttrs(snap,c);
+ok(c.uv.length===c.f.length&&c.uv.every((u,i)=>u.length===c.f[i].length*2&&u.every(Number.isFinite)),"uv after inset");
+ok(c.col.length===c.v.length&&c.w.length===c.v.length/3,"col/w after inset");
+const b=M.buffers(c,35); ok(b.col&&b.skinIndex&&b.uv.length/2===b.pos.length/3,"buffers carry attrs");
+let d=M.cube(); d.uv=d.f.map(f=>f.flatMap((v,k)=>[k&1,k>>1])); d.mirror=[true,false,false]; const e=M.evaluate(d); ok(e.uv.length===e.f.length,"mirror uv "+e.uv.length+" "+e.f.length);
+d.mirror=[false,false,false]; d.array={count:3,offset:[2,0,0]}; const e2=M.evaluate(d); ok(e2.uv.length===e2.f.length,"array uv");
+d.array=null; d.subsurf=1; const e3=M.evaluate(d); ok(e3.uv.length===e3.f.length&&e3.uv.every(u=>u.every(Number.isFinite)),"subsurf uv");
+d.subsurf=0;d.solidify=0.1; const e4=M.evaluate(d); ok(e4.uv.length===e4.f.length,"solidify uv");
+
+}
+{ const m=M.icoSphere(4,0.5); const s=new Sculpt(m), f0=m.f.length; s.collapse([0,0.5,0],0.3,0.5,[false,false,false]); ok(m.f.length<f0&&M.isClosed(m)&&Math.abs(M.volume(m)-0.522)<0.02,'sculpt collapse removes triangles'); }
 if (bad) { console.log('FAILED ' + bad); process.exit(1); } console.log('ALL GOOD');

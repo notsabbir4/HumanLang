@@ -245,3 +245,10 @@ body.playing .rz,body.nobottom .rz.b{display:none}
 .mdl .mhint{color:var(--mu);font-size:11px;line-height:1.35}
 .mdl .mstat{border-top:1px solid var(--ln);padding-top:6px;color:var(--mu);font-size:11px}
 body.modeling #stage{cursor:crosshair}
+.uvwin{position:absolute;right:12px;top:52px;width:444px;background:color-mix(in srgb,var(--bg1) 96%,transparent);border:1px solid var(--ln2);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;z-index:31;box-shadow:0 8px 28px #0007;font-size:12px;max-width:calc(100% - 24px)}
+.uvwin .mtitle{display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:13px}
+.uvwin .mdone{background:var(--ok);color:#fff;border:0;border-radius:7px;padding:5px 12px;font-weight:700;cursor:pointer}
+.uvwin .uvc{width:100%;aspect-ratio:1;border-radius:6px;background:#1b1d22;touch-action:none;cursor:crosshair}
+.uvwin .mrow{display:flex;gap:4px;flex-wrap:wrap;align-items:center}.uvwin .mrow>*{flex:1 1 auto}
+.uvwin .mbtn,.mdl .uvsel{background:var(--bg3);color:var(--tx);border:1px solid var(--ln2);border-radius:6px;padding:5px 8px;cursor:pointer}
+.uvwin select{background:var(--bg3);color:var(--tx);border:1px solid var(--ln2);border-radius:6px;padding:4px}

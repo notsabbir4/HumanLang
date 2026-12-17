@@ -5,7 +5,7 @@
 export const ekey = (a, b) => a < b ? a + "_" + b : b + "_" + a;
 export const unkey = k => k.split("_").map(Number);
 export function create() { return { v: [], f: [], cr: {} }; }
-export function clone(m) { return { v: m.v.slice(), f: m.f.map(f => f.slice()), cr: Object.assign({}, m.cr || {}) }; }
+export function clone(m) { const c = { v: m.v.slice(), f: m.f.map(f => f.slice()), cr: Object.assign({}, m.cr || {}) }; if (m.uv) c.uv = m.uv.map(u => u.slice()); if (m.col) c.col = m.col.slice(); if (m.w) c.w = m.w.map(w => w && w.slice()); return c; }
 const P = (m, i) => [m.v[i * 3], m.v[i * 3 + 1], m.v[i * 3 + 2]];
 const addV = (m, p) => { m.v.push(p[0], p[1], p[2]); return m.v.length / 3 - 1; };
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
@@ -353,12 +353,56 @@ export function decimate(m, ratio) {
 /** the mesh as it is drawn: array, mirror, solidify and smooth subdivision applied (the stored mesh is not changed) */
 export function evaluate(src) {
   const needs = (src.array && src.array.count > 1) || (src.mirror && src.mirror.some(Boolean)) || src.solidify || src.subsurf;
-  if (!needs) return src; const m = clone(src);
-  if (src.array && src.array.count > 1) array(m, Math.min(64, src.array.count), src.array.offset || [1, 0, 0]);
-  if (src.mirror) src.mirror.forEach((on, ax) => { if (on) mirror(m, ax); });
-  if (src.solidify) solidify(m, src.solidify, src.solidifyOffset != null ? src.solidifyOffset : -1);
-  if (src.subsurf > 0 && m.f.length * Math.pow(4, src.subsurf) < 400000) catmullClark(m, Math.min(4, src.subsurf));
+  if (!needs) return src; const m = clone(src), hasA = !!(m.uv || m.col || m.w);
+  if (src.array && src.array.count > 1) { const n0 = vcount(m), f0 = m.f.length, cnt = Math.min(64, src.array.count); array(m, cnt, src.array.offset || [1, 0, 0]); if (hasA) { for (let c = 1; c < cnt; c++) { for (let i = 0; i < n0; i++) { if (m.col) for (let k = 0; k < 3; k++) m.col[(n0 * c + i) * 3 + k] = m.col[i * 3 + k]; if (m.w) m.w[n0 * c + i] = m.w[i]; } if (m.uv) for (let i = 0; i < f0; i++) m.uv.push(m.uv[i].slice()); } } }
+  if (src.mirror) src.mirror.forEach((on, ax) => { if (on) {
+    const n0 = vcount(m), f0 = m.f.length; mirror(m, ax);
+    if (hasA) { let id = n0; for (let i = 0; i < n0; i++) { if (Math.abs(m.v[i * 3 + ax]) > 1e-4) { if (m.col) for (let k = 0; k < 3; k++) m.col[id * 3 + k] = m.col[i * 3 + k]; if (m.w) m.w[id] = m.w[i]; id++; } } if (m.uv) for (let i = 0; i < f0; i++) { const u = m.uv[i], r = []; for (let j = u.length / 2 - 1; j >= 0; j--) r.push(u[j * 2], u[j * 2 + 1]); m.uv.push(r); } }
+  } });
+  if (src.solidify || src.subsurf > 0) { const keep = hasA ? { v: m.v.slice(), f: m.f.map(f => f.slice()), uv: m.uv, col: m.col, w: m.w } : null;
+    if (src.solidify) solidify(m, src.solidify, src.solidifyOffset != null ? src.solidifyOffset : -1);
+    if (src.subsurf > 0 && m.f.length * Math.pow(4, src.subsurf) < 400000) catmullClark(m, Math.min(4, src.subsurf));
+    if (keep) transferAttrs(keep, m, { twoSided: !!src.solidify }); }
   return m;
+}
+// ------------------------------------------------------------------ extra data carried on a mesh: uv (per face corner), col (per point colour), w (per point bone weights)
+const attrHash = m => { let h = m.f.length * 31 + m.v.length; m.f.forEach(f => { h = (h * 33 + f.length) | 0; f.forEach(v => { h = (h * 31 + v) | 0; }); }); return h; };
+export function attrSnapshot(m) { return (m.uv || m.col || m.w) ? { v: m.v.slice(), f: m.f.map(f => f.slice()), uv: m.uv, col: m.col, w: m.w, h: attrHash(m) } : null; }
+/** after an edit changed the faces: fill uv / col / w of the new mesh from the old one by looking at what lies nearest */
+export function transferAttrs(old, m, opt = {}) {
+  if (!old) return; if (old.h != null && old.h === attrHash(m)) return;       // same faces: nothing to carry over
+  const nv = vcount(m), ov = old.v.length / 3;
+  const grid = (pts, n, cell) => { const g = new Map(), key = (x, y, z) => x + "," + y + "," + z; for (let i = 0; i < n; i++) { const k = key(Math.floor(pts[i * 3] / cell), Math.floor(pts[i * 3 + 1] / cell), Math.floor(pts[i * 3 + 2] / cell)); (g.get(k) || g.set(k, []).get(k)).push(i); } return { g, cell, key }; };
+  const near = (G, pts, q, score, ring = 2) => { let best = -1, bs = 1e30; const cx = Math.floor(q[0] / G.cell), cy = Math.floor(q[1] / G.cell), cz = Math.floor(q[2] / G.cell);
+    for (let r = 0; r <= ring && best < 0; r++) for (let x = -r; x <= r; x++) for (let y = -r; y <= r; y++) for (let z = -r; z <= r; z++) { if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) !== r) continue; const l = G.g.get(G.key(cx + x, cy + y, cz + z)); if (l) for (const i of l) { const s = score(i); if (s < bs) { bs = s; best = i; } } }
+    return best; };
+  const bb = (() => { let lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30]; for (let i = 0; i < old.v.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], old.v[i + k]); hi[k] = Math.max(hi[k], old.v[i + k]); } return Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1; })();
+  const cell = Math.max(bb / 24, bb / Math.max(4, Math.cbrt(ov) * 1.2));
+  // points
+  if (old.col || old.w) { const G = grid(old.v, ov, cell); const col = old.col ? new Array(nv * 3) : null, w = old.w ? new Array(nv) : null;
+    for (let i = 0; i < nv; i++) { const q = [m.v[i * 3], m.v[i * 3 + 1], m.v[i * 3 + 2]]; let j = near(G, old.v, q, k => (old.v[k * 3] - q[0]) ** 2 + (old.v[k * 3 + 1] - q[1]) ** 2 + (old.v[k * 3 + 2] - q[2]) ** 2, 3); if (j < 0) { j = 0; }
+      if (col) { col[i * 3] = old.col[j * 3]; col[i * 3 + 1] = old.col[j * 3 + 1]; col[i * 3 + 2] = old.col[j * 3 + 2]; } if (w) w[i] = old.w[j]; }
+    if (col) m.col = col; if (w) m.w = w; }
+  // face corners
+  if (old.uv) {
+    const fc = old.f.map(f => { let c = [0, 0, 0]; f.forEach(v => { c[0] += old.v[v * 3] / f.length; c[1] += old.v[v * 3 + 1] / f.length; c[2] += old.v[v * 3 + 2] / f.length; }); return c; }), fcf = new Float64Array(fc.length * 3); fc.forEach((c, i) => { fcf[i * 3] = c[0]; fcf[i * 3 + 1] = c[1]; fcf[i * 3 + 2] = c[2]; });
+    const om = { v: old.v, f: old.f }, fn = old.f.map(f => faceNormal(om, f)), G = grid(fcf, fc.length, cell), uv = [];
+    const fit = fi => { const f = old.f[fi], u = old.uv[fi]; if (!u) return null; const p0 = P(om, f[0]); let best = null, ba = 1e-14; for (let i = 1; i + 1 < f.length; i++) { const e1 = sub(P(om, f[i]), p0), e2 = sub(P(om, f[i + 1]), p0), a = len(cross(e1, e2)); if (a > ba) { ba = a; best = [i, i + 1, e1, e2]; } } if (!best) return null;
+      const [i1, i2, e1, e2] = best, a11 = dot(e1, e1), a12 = dot(e1, e2), a22 = dot(e2, e2), det = a11 * a22 - a12 * a12, du1 = [u[i1 * 2] - u[0], u[i1 * 2 + 1] - u[1]], du2 = [u[i2 * 2] - u[0], u[i2 * 2 + 1] - u[1]];
+      return { p0, e1, e2, a11, a12, a22, det, u0: [u[0], u[1]], du1, du2, area: ba / 2 }; };
+    const cache = new Map(), getFit = fi => { let c = cache.get(fi); if (c === undefined) { c = fit(fi); cache.set(fi, c); } return c; };
+    m.f.forEach(f => {
+      const cen = [0, 0, 0]; f.forEach(v => { cen[0] += m.v[v * 3] / f.length; cen[1] += m.v[v * 3 + 1] / f.length; cen[2] += m.v[v * 3 + 2] / f.length; }); const n = faceNormal(m, f);
+      let j = near(G, fcf, cen, k => Math.sqrt((fcf[k * 3] - cen[0]) ** 2 + (fcf[k * 3 + 1] - cen[1]) ** 2 + (fcf[k * 3 + 2] - cen[2]) ** 2) * (2.2 - (opt.twoSided ? Math.abs(dot(n, fn[k])) : dot(n, fn[k]))), 3);
+      if (j < 0) { let bs = 1e30; for (let k = 0; k < fc.length; k++) { const s = (fcf[k * 3] - cen[0]) ** 2 + (fcf[k * 3 + 1] - cen[1]) ** 2 + (fcf[k * 3 + 2] - cen[2]) ** 2; if (s < bs) { bs = s; j = k; } } }
+      const F = getFit(j), out = []; const nd = j >= 0 ? dot(n, fn[j]) : 0, flat = F && (opt.twoSided ? Math.abs(nd) : nd) > 0.5;
+      f.forEach(v => { const q = [m.v[v * 3], m.v[v * 3 + 1], m.v[v * 3 + 2]];
+        if (F && flat && Math.abs(F.det) > 1e-20) { const d = sub(q, F.p0), b1 = dot(d, F.e1), b2 = dot(d, F.e2), a = (b1 * F.a22 - b2 * F.a12) / F.det, b = (b2 * F.a11 - b1 * F.a12) / F.det; out.push(F.u0[0] + a * F.du1[0] + b * F.du2[0], F.u0[1] + a * F.du1[1] + b * F.du2[1]); }
+        else { // a wall that has no flat neighbour: project along its own main axis at the neighbour's texel size
+          const ax = dominant(n), s = F ? Math.sqrt(Math.max(1e-12, Math.abs(F.du1[0] * F.du2[1] - F.du1[1] * F.du2[0]) / Math.max(1e-12, F.area * 2))) : 1; const U = F ? F.u0 : [0, 0]; out.push(U[0] + (ax === 0 ? q[2] : q[0]) * s, U[1] + (ax === 1 ? q[2] : q[1]) * s); } });
+      uv.push(out); });
+    m.uv = uv;
+  }
 }
 /** flat arrays ready for a GPU: positions, normals (smooth up to `angle` degrees), uvs, indices */
 export function buffers(src, angle = 35) {
@@ -371,15 +415,19 @@ export function buffers(src, angle = 35) {
     if (angle <= 0) c = FN[fi]; else { let x = 0, y = 0, z = 0; const n0 = FN[fi]; vf[v].forEach(gi => { const g = FN[gi]; if (dot(n0, g) >= cosA - 1e-6) { const w = faceArea(m, m.f[gi]); x += g[0] * w; y += g[1] * w; z += g[2] * w; } }); c = norm([x, y, z]); if (!isFinite(c[0])) c = n0; }
     cornerCache.set(key, c); return c;
   };
-  const made = new Map();
+  const made = new Map(), col = [], sidx = [], swt = [], hasU = !!(m.uv && m.uv.length === m.f.length), hasC = !!(m.col && m.col.length >= m.v.length), hasW = !!(m.w && m.w.length >= m.v.length / 3);
   tris.forEach((t, ti) => {
     const fi = owner[ti], ids = t.map(v => {
-      const cn = cornerNormal(fi, v), key = v + "|" + cn[0].toFixed(3) + "," + cn[1].toFixed(3) + "," + cn[2].toFixed(3) + "|" + dominant(FN[fi]); let id = made.get(key);
-      if (id == null) { id = pos.length / 3; made.set(key, id); pos.push(m.v[v * 3], m.v[v * 3 + 1], m.v[v * 3 + 2]); nor.push(cn[0], cn[1], cn[2]); const ax = dominant(FN[fi]); uv.push(ax === 0 ? m.v[v * 3 + 2] : m.v[v * 3], ax === 1 ? m.v[v * 3 + 2] : m.v[v * 3 + 1]); }
+      const cn = cornerNormal(fi, v), ci = hasU ? m.f[fi].indexOf(v) : 0, U = hasU ? m.uv[fi] : null, key = v + "|" + cn[0].toFixed(3) + "," + cn[1].toFixed(3) + "," + cn[2].toFixed(3) + "|" + (hasU ? U[ci * 2].toFixed(5) + "," + U[ci * 2 + 1].toFixed(5) : dominant(FN[fi])); let id = made.get(key);
+      if (id == null) { id = pos.length / 3; made.set(key, id); pos.push(m.v[v * 3], m.v[v * 3 + 1], m.v[v * 3 + 2]); nor.push(cn[0], cn[1], cn[2]);
+        if (hasU) uv.push(U[ci * 2], U[ci * 2 + 1]); else { const ax = dominant(FN[fi]); uv.push(ax === 0 ? m.v[v * 3 + 2] : m.v[v * 3], ax === 1 ? m.v[v * 3 + 2] : m.v[v * 3 + 1]); }
+        if (hasC) col.push(m.col[v * 3], m.col[v * 3 + 1], m.col[v * 3 + 2]);
+        if (hasW) { const w = (m.w[v] || []).slice(); const a = [0, 0, 0, 0], q = [0, 0, 0, 0]; for (let k = 0; k < 4 && k * 2 < w.length; k++) { a[k] = w[k * 2]; q[k] = w[k * 2 + 1]; } sidx.push(...a); swt.push(...q); } }
       return id;
     }); idx.push(ids[0], ids[1], ids[2]);
   });
-  return { pos: new Float32Array(pos), nor: new Float32Array(nor), uv: new Float32Array(uv), idx: new Uint32Array(idx), tris: tris.length };
+  const out = { pos: new Float32Array(pos), nor: new Float32Array(nor), uv: new Float32Array(uv), idx: new Uint32Array(idx), tris: tris.length };
+  if (hasC) out.col = new Float32Array(col); if (hasW) { out.skinIndex = new Uint16Array(sidx); out.skinWeight = new Float32Array(swt); } return out;
 }
 function dominant(n) { const a = Math.abs(n[0]), b = Math.abs(n[1]), c = Math.abs(n[2]); return a >= b && a >= c ? 0 : b >= c ? 1 : 2; }
 

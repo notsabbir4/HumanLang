@@ -5,10 +5,12 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import * as ME from "./meshedit.js";
 import { Sculpt, BRUSHES } from "./sculpt.js";
 import { boolean } from "./csg.js";
+import * as UVT from "./uvtools.js";
+import { UVEditor } from "./uveditor.js";
 
 let REV = Date.now() % 1e9;
 export const nextRev = () => ++REV;
-const ORANGE = [1, 0.62, 0.12], DARK = [0.1, 0.11, 0.14], PINK = [1, 0.3, 0.75], WHITE = [0.92, 0.94, 1];
+const ORANGE = [1, 0.62, 0.12], DARK = [0.1, 0.11, 0.14], PINK = [1, 0.3, 0.75], RED = [1, 0.22, 0.22], WHITE = [0.92, 0.94, 1];
 
 /** make an object an editable mesh (primitives are converted, same size and look) */
 export function toMesh(o) {
@@ -50,7 +52,7 @@ export class Modeler {
     this.tc.detach(); stage.scene.remove(this.tc); this.tc.dispose && this.tc.dispose(); stage.scene.remove(this.ring);
     [this.ov, this.cage, this.pivot].forEach(x => { if (x) { this.g && this.g.remove(x); x.traverse && x.traverse(c => { if (c.geometry) c.geometry.dispose(); }); } });
     if (this.mat) { this.mat.polygonOffset = false; this.mat.needsUpdate = true; }
-    S.orbit.mouseButtons = this.oldButtons; S.orbit.enabled = true; this.box && this.box.remove(); this.box = null; this.sbox && this.sbox.remove();
+    S.orbit.mouseButtons = this.oldButtons; S.orbit.enabled = true; this.box && this.box.remove(); this.box = null; this.sbox && this.sbox.remove(); if (this.uvEd) { this.uvEd.close(); }
     this.active = false; S.tc.visible = true; document.body.classList.remove("modeling"); this.c.commit("mesh"); stage.sync();
     if (S.sel === this.o.id && this.g) S.tc.attach(this.g); this.c.refreshInspector(); stage.dirty = true;
   }
@@ -69,7 +71,7 @@ export class Modeler {
   // ------------------------------------------------------------ changing the mesh
   touch(commit) { this.m.rev = nextRev(); this.stage.updateNode(this.g, this.o); this.stage.dirty = true; if (commit) this.c.commit(commit); this.rebuild(); }
   edit(fn, tag) {
-    const before = ME.vcount(this.m); const r = fn(); this.m.rev = nextRev();
+    const snap = ME.attrSnapshot(this.m); const r = fn(); if (snap) ME.transferAttrs(snap, this.m); if (this.m.seams && this.m.seams.length) { const em = ME.edgeMap(this.m); this.m.seams = this.m.seams.filter(k => em.has(k)); } this.m.rev = nextRev();
     this.stage.updateNode(this.g, this.o); this.stage.dirty = true; this.c.commit(tag || "mesh"); this.rebuild(); return r;
   }
   // ------------------------------------------------------------ what is shown on the mesh
@@ -84,7 +86,7 @@ export class Modeler {
     this.ov.children.slice().forEach(c => { this.ov.remove(c); c.geometry.dispose(); });
     if (this.mode === "sculpt") { if (this.stage.box) this.stage.box.visible = false; this.updatePivot(); this.stats(); return; }
     if (this.stage.box) this.stage.box.visible = false;
-    this.updateSelEdges(); const em = ME.edgeMap(m), lp = [], lc = []; em.forEach((r, k) => { lp.push(m.v[r.a * 3], m.v[r.a * 3 + 1], m.v[r.a * 3 + 2], m.v[r.b * 3], m.v[r.b * 3 + 1], m.v[r.b * 3 + 2]); const c = sel.e.has(k) ? ORANGE : (m.cr && m.cr[k]) ? PINK : DARK; lc.push(...c, ...c); });
+    this.updateSelEdges(); const em = ME.edgeMap(m), lp = [], lc = []; em.forEach((r, k) => { lp.push(m.v[r.a * 3], m.v[r.a * 3 + 1], m.v[r.a * 3 + 2], m.v[r.b * 3], m.v[r.b * 3 + 1], m.v[r.b * 3 + 2]); const c = sel.e.has(k) ? ORANGE : (m.seams && m.seams.includes(k)) ? RED : (m.cr && m.cr[k]) ? PINK : DARK; lc.push(...c, ...c); });
     const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.Float32BufferAttribute(lp, 3)); lg.setAttribute("color", new THREE.Float32BufferAttribute(lc, 3));
     const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: !this.cfg.xray, transparent: true })); lines.renderOrder = 5; lines.userData.helper = true; this.ov.add(lines);
     if (sel.k === "v" || sel.v.size < 4000) {
@@ -94,7 +96,7 @@ export class Modeler {
     }
     if (sel.f.size) { const fp = []; sel.f.forEach(fi => { ME.triangulate({ v: m.v, f: [m.f[fi]] }, true).forEach(tr => tr.forEach(i => fp.push(m.v[i * 3], m.v[i * 3 + 1], m.v[i * 3 + 2]))); }); const fg = new THREE.BufferGeometry(); fg.setAttribute("position", new THREE.Float32BufferAttribute(fp, 3)); const fm = new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color: 0xffa01f, transparent: true, opacity: 0.38, depthTest: !this.cfg.xray, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); fm.renderOrder = 4; fm.userData.helper = true; this.ov.add(fm); }
     if (this.loopPreview && this.loopPreview.length) { const lp2 = []; this.loopPreview.forEach(([p, q]) => lp2.push(m.v[p * 3] * 0.5 + m.v[q * 3] * 0.5, m.v[p * 3 + 1] * 0.5 + m.v[q * 3 + 1] * 0.5, m.v[p * 3 + 2] * 0.5 + m.v[q * 3 + 2] * 0.5)); /* mid points joined in ring order are drawn as the ring's edges */ const lg2 = new THREE.BufferGeometry(); const pr = []; this.loopPreview.forEach(([p, q]) => pr.push(m.v[p * 3], m.v[p * 3 + 1], m.v[p * 3 + 2], m.v[q * 3], m.v[q * 3 + 1], m.v[q * 3 + 2])); lg2.setAttribute("position", new THREE.Float32BufferAttribute(pr, 3)); const l2 = new THREE.LineSegments(lg2, new THREE.LineBasicMaterial({ color: 0x38e1ff, depthTest: false })); l2.renderOrder = 8; l2.userData.helper = true; this.ov.add(l2); }
-    this.updatePivot(); this.stats(); this.stage.dirty = true;
+    this.updatePivot(); this.stats(); this.stage.dirty = true; if (this.uvEd) this.uvEd.draw();
   }
   updateSelEdges() { // keep the edge selection in step with the vertex or face selection
     const sel = this.sel; if (sel.k === "e") return; sel.e = new Set(); const m = this.m;
@@ -227,7 +229,7 @@ export class Modeler {
   placeRing(h) { if (!h) { this.ring.visible = false; return; } const sc = this.g.matrixWorld.getMaxScaleOnAxis(); this.ring.visible = true; this.ring.position.copy(h.world).addScaledVector(h.normal, 0.002); this.ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), h.normal); this.ring.scale.setScalar(this.cfg.radius * sc); this.stage.dirty = true; }
   sculptDown(e) {
     const h = this.sculptHit(e); if (!h) return; this.stroke = { last: h.local, lastW: h.world, mode: e.shiftKey ? "smooth" : this.cfg.brush, sign: e.ctrlKey || e.metaKey ? -1 : 1, hit: h, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(this.stage.camera.getWorldDirection(new THREE.Vector3()).negate(), h.world), lastP: h.world.clone() };
-    this.S.orbit.enabled = false; this.sc = this.sc || new Sculpt(this.m);
+    this.S.orbit.enabled = false; this.sc = this.sc || new Sculpt(this.m); this.snap = ME.attrSnapshot(this.m);
     if (this.stroke.mode === "grab") { this.sc.grabStart({ center: h.local, normal: h.localNormal.toArray(), radius: this.cfg.radius, falloff: this.cfg.falloff, sym: this.cfg.sym }); }
     else this.dab(h.local, h.localNormal.toArray(), null);
     this.flush();
@@ -243,7 +245,7 @@ export class Modeler {
     for (let i = 1; i <= steps; i++) { const t = i / (steps + 1), c = [st.last[0] + d[0] * t, st.last[1] + d[1] * t, st.last[2] + d[2] * t]; this.dab(c, h.localNormal.toArray(), st.mode === "move" ? d.map(x => x / (steps + 1)) : null); }
     if (steps > 0 || dist > sp) { if (steps === 0) this.dab(h.local, h.localNormal.toArray(), st.mode === "move" ? d : null); st.last = h.local; this.flush(); }
   }
-  sculptUp(e) { if (!this.stroke) return; const st = this.stroke; this.stroke = null; this.S.orbit.enabled = true; if (st.mode === "grab") this.sc.grabEnd(); this.sc.touch(); this.m.rev = nextRev(); this.stage.updateNode(this.g, this.o); this.rebuild(); this.c.commit("sculpt"); }
+  sculptUp(e) { if (!this.stroke) return; const st = this.stroke; this.stroke = null; this.S.orbit.enabled = true; if (st.mode === "grab") this.sc.grabEnd(); this.sc.touch(); if (this.snap) { ME.transferAttrs(this.snap, this.m); this.snap = null; } this.m.rev = nextRev(); this.stage.updateNode(this.g, this.o); this.rebuild(); this.c.commit("sculpt"); }
   flush() { if (this._fl) return; this._fl = requestAnimationFrame(() => { this._fl = 0; if (!this.active) return; this.m.rev = nextRev(); this.stage.updateNode(this.g, this.o); this.stage.dirty = true; this.cageSoft(); this.stats(); }); }
   cageSoft() { const m = this.m, pos = this.cage.geometry.attributes.position; if (pos && pos.count === ME.vcount(m) && this.cage.geometry.index.count / 3 >= 0 && !this._topo) { pos.array.set(m.v); pos.needsUpdate = true; this.cage.geometry.computeBoundingSphere(); this.cage.geometry.computeBoundingBox(); } else this.rebuild(); this.cage.updateMatrixWorld(true); }
   // ------------------------------------------------------------ keys
@@ -285,6 +287,9 @@ export class Modeler {
         row(b("Fatten", "Push the selection outwards", () => this.fatten(1)), b("Shrink", "Pull the selection inwards", () => this.fatten(-1)), num("Amount", "fatten", 0.005, 0.5, 0.005, "How far, as a part of the shape size")),
         row(b("Separate", "Move the selected faces into their own shape", () => this.separate()), b("Duplicate", "Copy the selected faces and move them", () => this.duplicate()), b("Symmetrize", "Copy the +X half over to the other side", () => this.mirrorEdit(0))),
         row(b("Remesh", "Rebuild the shape with even, clean faces", () => this.remeshAll()), num("Detail", "remeshRes", 8, 160, 4, "Grid size: bigger = more faces"), b("Clean up", "Merge doubles, remove flat extra edges and tiny faces", () => this.cleanUp()))));
+      kids.push(sec("UVs and textures", row(b("Mark seam", "Edges where the surface is cut open for unwrapping (red)", () => this.markSeam(true)), b("Clear seam", "Remove seams from the selected edges", () => this.markSeam(false))),
+        row(h("select", { class: "uvsel", onchange: e => { this.cfg.unwrap = e.target.value; } }, UVT.UNWRAPS.map(([k, n]) => h("option", { value: k, selected: k === (this.cfg.unwrap || "smart") }, n))), b("Unwrap", "Make UVs with the chosen method", () => this.unwrapNow(this.cfg.unwrap || "smart"))),
+        row(b("UV editor", "Open the UV map window", () => this.openUV(), !!this.uvEd), b("Checker", "Show a test pattern on the shape", () => this.toggleChecker(), !!this.m.checker), b("Auto UV", "Forget the UVs and map automatically", () => this.clearUV()))));
       kids.push(sec("Smooth and sharp", row(b("Smooth points", "Relax the selected points (or all)", () => this.smoothSel()), b("Triangles", "Cut every face into triangles", () => this.triangulate())),
         row(b("Sharp 1", "Keep selected edges sharp when the surface is smoothed (1 level)", () => this.crease(1)), b("Sharp 3", "Keep selected edges sharp through 3 smoothing levels", () => this.crease(3)), b("Soft", "Let selected edges round off", () => this.crease(0))),
         row(b("Flip", "Turn faces inside out", () => this.flip()), b("Fix normals", "Make every face point outwards", () => this.recalc()), b("Bake modifiers", "Make Mirror, Smooth and Solid permanent", () => this.applyModifiers()))));
@@ -341,6 +346,17 @@ export class Modeler {
   mirrorEdit(axis) { /* make one half the master: copy it across, then weld the middle */
     const m = this.m; this.edit(() => { const keep = []; const n = ME.vcount(m); const side = i => m.v[i * 3 + axis]; m.f = m.f.filter(f => f.every(v => side(v) >= -1e-6)); ME.compact(m); ME.mirror(m, axis); ME.removeDoubles(m, 1e-5 * this.size()); ME.recalcNormals(m); }, "symmetrize"); this.rebuild();
   }
+  // ------------------------------------------------------------ UVs, seams, vertex colours
+  markSeam(on) {
+    const keys = this.edgesOfSelection(); if (!keys.length) { this.c.toast("Pick edges first (press 2), then mark them as seams."); return; }
+    this.m.seams = (this.m.seams || []).filter(k => !keys.includes(k)); if (on) this.m.seams.push(...keys); this.c.commit("seam"); this.rebuild();
+  }
+  unwrapNow(method) {
+    this.edit(() => { this.m.uv = null; UVT.unwrap(this.m, method, { seams: this.m.seams || [] }); }, "unwrap"); if (this.uvEd) this.uvEd.draw(); this.c.toast("UVs made. Turn on Checker to check them.");
+  }
+  openUV() { if (!this.uvEd) this.uvEd = new UVEditor(this); else this.uvEd.draw(); }
+  toggleChecker() { this.m.checker = !this.m.checker; this.touch("checker"); this.ui(); }
+  clearUV() { this.edit(() => { this.m.uv = null; }, "uv clear"); if (this.uvEd) this.uvEd.draw(); }
   sculptSubdivide() { const m = this.m, tri = m.f.every(f => f.length === 3); if (!tri) ME.cutIntoTriangles(m); const e = ME.edgeMap(m), mids = new Map(); e.forEach((r, k) => { mids.set(k, m.v.length / 3); m.v.push((m.v[r.a * 3] + m.v[r.b * 3]) / 2, (m.v[r.a * 3 + 1] + m.v[r.b * 3 + 1]) / 2, (m.v[r.a * 3 + 2] + m.v[r.b * 3 + 2]) / 2); }); const nf = []; m.f.forEach(f => { const a = mids.get(ME.ekey(f[0], f[1])), b = mids.get(ME.ekey(f[1], f[2])), c = mids.get(ME.ekey(f[2], f[0])); nf.push([f[0], a, c], [f[1], b, a], [f[2], c, b], [a, b, c]); }); m.f = nf; m.cr = {}; this.sc && this.sc.touch(); }
   switchMode(mode) { if (this.mode === mode) return; this.mode = mode; this.tool = null; this.sc = mode === "sculpt" ? new Sculpt(this.m) : null; this.ring.visible = false; if (mode === "sculpt") { this.tc.detach(); } this.rebuild(); this.ui(); }
 }

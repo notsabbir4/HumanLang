@@ -1,6 +1,6 @@
 /* HumanLang Play: sculpting. Brushes push, smooth, pinch and flatten the surface, and the surface grows more triangles under the brush
    (dynamic detail) so you can add fine wrinkles. All on the plain mesh from meshedit.js. */
-import { triangulate, edgeMap, vertNeighbours, vertexNormals, vcount, ekey, bounds } from "./meshedit.js";
+import { triangulate, edgeMap, vertNeighbours, vertexNormals, vcount, ekey, bounds, compact } from "./meshedit.js";
 
 export const BRUSHES = [
   ["draw", "Draw (raise the surface)"], ["clay", "Clay (build up flat)"], ["inflate", "Inflate (swell)"], ["smooth", "Smooth"], ["grab", "Grab (drag a part)"],
@@ -31,7 +31,7 @@ export class Sculpt {
   grabEnd() { this.grabSet = null; this.touch(); }
   /** one dab of the brush. o: { mode, center, normal, radius, strength, falloff, sign, sym, detail } */
   dab(o) {
-    const m = this.m; if (o.detail > 0) this.refine(o.center, o.radius, o.detail, o.sym);
+    const m = this.m; if (o.detail > 0) { this.refine(o.center, o.radius, o.detail, o.sym); this.collapse(o.center, o.radius, o.detail * 0.45, o.sym); }
     this.prepare(); const sg = o.sign || 1, str = o.strength != null ? o.strength : 0.5;
     this.centres(o).forEach(({ c, n }) => {
       const set = this.near(c, o.radius, o.falloff || "smooth"); if (!set.length) return;
@@ -55,6 +55,27 @@ export class Sculpt {
       edits.forEach(([i, q]) => { m.v[i * 3] = q[0]; m.v[i * 3 + 1] = q[1]; m.v[i * 3 + 2] = q[2]; });
     });
     this.stale = true;
+  }
+  /** the other half of dynamic detail: join the ends of edges shorter than `minEdge` under the brush, so smooth parts lose triangles */
+  collapse(center, radius, minEdge, sym) {
+    const m = this.m; if (m.f.some(f => f.length !== 3)) return 0;
+    const cs = this.centres({ center, normal: [0, 1, 0], sym }).map(x => x.c), r2 = radius * radius * 1.4; let total = 0;
+    for (let pass = 0; pass < 3; pass++) {
+      const e = edgeMap(m), nb = vertNeighbours(m), cand = [];
+      e.forEach((r, k) => { if (r.f.length !== 2) return; const l = Math.hypot(m.v[r.a * 3] - m.v[r.b * 3], m.v[r.a * 3 + 1] - m.v[r.b * 3 + 1], m.v[r.a * 3 + 2] - m.v[r.b * 3 + 2]); if (l >= minEdge) return; const mx = (m.v[r.a * 3] + m.v[r.b * 3]) / 2, my = (m.v[r.a * 3 + 1] + m.v[r.b * 3 + 1]) / 2, mz = (m.v[r.a * 3 + 2] + m.v[r.b * 3 + 2]) / 2; if (cs.some(c => (mx - c[0]) ** 2 + (my - c[1]) ** 2 + (mz - c[2]) ** 2 < r2)) cand.push([l, r]); });
+      if (!cand.length) break; cand.sort((p, q) => p[0] - q[0]);
+      const lock = new Set(), rep = new Map(); let n = 0;
+      cand.forEach(([l, r]) => {
+        const a = r.a, b = r.b; if (lock.has(a) || lock.has(b)) return;
+        let common = 0; nb[a].forEach(x => { if (nb[b].has(x)) common++; }); if (common !== 2) return;   // would pinch the surface
+        m.v[a * 3] = (m.v[a * 3] + m.v[b * 3]) / 2; m.v[a * 3 + 1] = (m.v[a * 3 + 1] + m.v[b * 3 + 1]) / 2; m.v[a * 3 + 2] = (m.v[a * 3 + 2] + m.v[b * 3 + 2]) / 2;
+        rep.set(b, a); lock.add(a); lock.add(b); nb[a].forEach(x => lock.add(x)); nb[b].forEach(x => lock.add(x)); n++;
+      });
+      if (!n) break; const nf = [];
+      m.f.forEach(f => { const g = f.map(v => rep.has(v) ? rep.get(v) : v); if (g[0] !== g[1] && g[1] !== g[2] && g[0] !== g[2]) nf.push(g); }); m.f = nf; total += n; this.stale = true;
+    }
+    if (total) { compact(m); this.prepare && this.prepare(); }
+    return total;
   }
   /** dynamic detail: split every edge longer than `maxEdge` that lies under the brush (the mesh becomes triangles) */
   refine(center, radius, maxEdge, sym) {

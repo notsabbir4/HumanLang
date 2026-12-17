@@ -415,6 +415,21 @@ class Browser(unittest.TestCase):
           return out;})()""")
         self.assertEqual(r["bevel"][0], 26); self.assertEqual(r["knife"], "knife"); self.assertTrue(r["remesh"]); self.assertEqual(r["sep"], 2)
 
+    def test_modelling_uv_editor(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addObject('cube',{name:'Block'})")
+        pg.keyboard.press("Tab"); pg.wait_for_timeout(600)
+        r = pg.evaluate("""(()=>{const M=__studio.modeler, out={};
+          M.unwrapNow('smart'); out.uv=M.m.uv.length===M.m.f.length;
+          M.toggleChecker(); out.checker=!!M.m.checker;
+          M.openUV(); out.win=!!document.querySelector('.uvwin canvas');
+          M.setKind('f'); M.sel.f=new Set([0]); const before=M.m.uv[0].slice(); M.uvEd.apply(f=>{ for(const fi of f){ for(let i=0;i<M.m.uv[fi].length;i+=2) M.m.uv[fi][i]+=0.25; } }); out.moved=Math.abs(M.m.uv[0][0]-before[0]-0.25)<1e-6;
+          M.sel={k:'e',v:new Set(),e:new Set(),f:new Set()}; M.setKind('e'); const e=[...ME_keys(M)].slice(0,1); out.pieces=0;
+          M.setKind('f'); M.extrude && M.sel.f.add(1); M.inset(); out.afterInset=M.m.uv.length===M.m.f.length&&M.m.uv.every((u,i)=>u.length===M.m.f[i].length*2);
+          M.uvEd.close(); out.closed=!document.querySelector('.uvwin');
+          return out; function ME_keys(M){return []} })()""")
+        self.assertTrue(r["uv"] and r["checker"] and r["win"] and r["moved"] and r["afterInset"] and r["closed"], r)
+
     def test_modelling_shapes_modifiers_and_boolean(self):
         pg = self.open("game", "blank")
         r = pg.evaluate("""(()=>{const a=__studioApi.addMesh('cube','A'); const b=__studioApi.addMesh('sphere','B'); b.position=[0.4,0.5,0]; a.position=[0,0.5,0]; __studio.stage.sync(); return [a.type,b.type]})()""")
