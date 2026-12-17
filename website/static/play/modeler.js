@@ -7,10 +7,11 @@ import { Sculpt, BRUSHES } from "./sculpt.js";
 import { boolean } from "./csg.js";
 import * as UVT from "./uvtools.js";
 import { UVEditor } from "./uveditor.js";
+import * as RT from "./rigtools.js";
 
 let REV = Date.now() % 1e9;
 export const nextRev = () => ++REV;
-const ORANGE = [1, 0.62, 0.12], DARK = [0.1, 0.11, 0.14], PINK = [1, 0.3, 0.75], RED = [1, 0.22, 0.22], WHITE = [0.92, 0.94, 1];
+const ORANGE = [1, 0.62, 0.12], DARK = [0.1, 0.11, 0.14], PINK = [1, 0.3, 0.75], BLUE = [0.35, 0.65, 1], RED = [1, 0.22, 0.22], WHITE = [0.92, 0.94, 1];
 
 /** make an object an editable mesh (primitives are converted, same size and look) */
 export function toMesh(o) {
@@ -52,7 +53,7 @@ export class Modeler {
     this.tc.detach(); stage.scene.remove(this.tc); this.tc.dispose && this.tc.dispose(); stage.scene.remove(this.ring);
     [this.ov, this.cage, this.pivot].forEach(x => { if (x) { this.g && this.g.remove(x); x.traverse && x.traverse(c => { if (c.geometry) c.geometry.dispose(); }); } });
     if (this.mat) { this.mat.polygonOffset = false; this.mat.needsUpdate = true; }
-    S.orbit.mouseButtons = this.oldButtons; S.orbit.enabled = true; this.box && this.box.remove(); this.box = null; this.sbox && this.sbox.remove(); if (this.uvEd) { this.uvEd.close(); }
+    S.orbit.mouseButtons = this.oldButtons; S.orbit.enabled = true; this.box && this.box.remove(); this.box = null; this.sbox && this.sbox.remove(); if (this.uvEd) { this.uvEd.close(); } if (this.m.disp) { delete this.m.disp; this.cfg.rigWeights = false; this.m.rev = nextRev(); }
     this.active = false; S.tc.visible = true; document.body.classList.remove("modeling"); this.c.commit("mesh"); stage.sync();
     if (S.sel === this.o.id && this.g) S.tc.attach(this.g); this.c.refreshInspector(); stage.dirty = true;
   }
@@ -84,6 +85,7 @@ export class Modeler {
     const cg = new THREE.BufferGeometry(); cg.setAttribute("position", new THREE.BufferAttribute(pos, 3)); cg.setIndex(new THREE.BufferAttribute(idx, 1)); this.cage.geometry.dispose(); this.cage.geometry = cg; this.faceOf = faceOf; this.cage.updateMatrixWorld(true);
     // drawing: edges, points, selected faces
     this.ov.children.slice().forEach(c => { this.ov.remove(c); c.geometry.dispose(); });
+    if (this.mode === "rig") { if (this.stage.box) this.stage.box.visible = false; this.drawRig(); this.stats(); return; }
     if (this.mode !== "edit") { if (this.stage.box) this.stage.box.visible = false; this.updatePivot(); this.stats(); return; }
     if (this.stage.box) this.stage.box.visible = false;
     this.updateSelEdges(); const em = ME.edgeMap(m), lp = [], lc = []; em.forEach((r, k) => { lp.push(m.v[r.a * 3], m.v[r.a * 3 + 1], m.v[r.a * 3 + 2], m.v[r.b * 3], m.v[r.b * 3 + 1], m.v[r.b * 3 + 2]); const c = sel.e.has(k) ? ORANGE : (m.seams && m.seams.includes(k)) ? RED : (m.cr && m.cr[k]) ? PINK : DARK; lc.push(...c, ...c); });
@@ -116,12 +118,14 @@ export class Modeler {
   }
   setToolMode(t) { if (this.tc && (t === "translate" || t === "rotate" || t === "scale")) this.tc.setMode(t); }
   dragBegin() {
+    if (this.mode === "rig") return this.rigDragBegin();
     this.pivot.updateMatrix(); this.m0 = this.pivot.matrix.clone(); this.m0inv = this.m0.clone().invert(); this.base = new Map(); const vs = this.selVerts(), cfg = this.cfg;
     vs.forEach(v => this.base.set(v, [this.m.v[v * 3], this.m.v[v * 3 + 1], this.m.v[v * 3 + 2], 1]));
     if (cfg.prop) { const R = cfg.propR * this.size(), c = this.pivot.position, n = ME.vcount(this.m); for (let i = 0; i < n; i++) { if (vs.has(i)) continue; let d = Infinity; vs.forEach(v => { const dd = Math.hypot(this.m.v[i * 3] - this.m.v[v * 3], this.m.v[i * 3 + 1] - this.m.v[v * 3 + 1], this.m.v[i * 3 + 2] - this.m.v[v * 3 + 2]); if (dd < d) d = dd; }); if (d < R) { const t = 1 - d / R; this.base.set(i, [this.m.v[i * 3], this.m.v[i * 3 + 1], this.m.v[i * 3 + 2], t * t * (3 - 2 * t)]); } } }
     this.moving = true;
   }
   dragMove() {
+    if (this.mode === "rig") return this.rigDragMove();
     if (!this.base) return; this.pivot.updateMatrix(); const M = new THREE.Matrix4().multiplyMatrices(this.pivot.matrix, this.m0inv), p = new THREE.Vector3(), m = this.m;
     this.base.forEach(([x, y, z, w], i) => { p.set(x, y, z).applyMatrix4(M); m.v[i * 3] = x + (p.x - x) * w; m.v[i * 3 + 1] = y + (p.y - y) * w; m.v[i * 3 + 2] = z + (p.z - z) * w; });
     m.rev = nextRev(); this.stage.updateNode(this.g, this.o); this.stage.dirty = true; this.liveOverlay();
@@ -130,7 +134,7 @@ export class Modeler {
     this.ov.children.forEach(c => { const a = c.geometry.attributes.position; if (c.isPoints) { let k = 0; const n = ME.vcount(this.m); for (let i = 0; i < n; i++) { if (this.sel.k !== "v" && !this.sel.v.has(i) && !this.selVerts().has(i)) continue; } } });
     this.rebuild();
   }
-  dragEnd() { if (!this.base) return; this.base = null; this.moving = false; this.c.commit("mesh-move"); this.rebuild(); }
+  dragEnd() { if (this.mode === "rig") return this.rigDragEnd(); if (!this.base) return; this.base = null; this.moving = false; this.c.commit("mesh-move"); this.rebuild(); }
   // ------------------------------------------------------------ clicking
   rect() { return this.stage.renderer.domElement.getBoundingClientRect(); }
   toScreen(i, out) { const m = this.m, r = this.rect(), v = out || new THREE.Vector3(); v.set(m.v[i * 3], m.v[i * 3 + 1], m.v[i * 3 + 2]); this.g.localToWorld(v); const w = v.clone(); v.project(this.stage.camera); return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height, v.z, w]; }
@@ -147,11 +151,11 @@ export class Modeler {
     c.sort((a, b) => a[0] - b[0]); for (const q of c.slice(0, 8)) if (this.visible(q[2])) return { e: q[1] }; return null;
   }
   pdown(e) {
-    if (e.button !== 0 || (this.tc && (this.tc.axis || this.tc.dragging))) return; if (this.mode === "sculpt") return this.sculptDown(e); if (this.mode === "paint") return this.paintDown(e);
+    if (e.button !== 0 || (this.tc && (this.tc.axis || this.tc.dragging))) return; if (this.mode === "sculpt") return this.sculptDown(e); if (this.mode === "paint") return this.paintDown(e); if (this.mode === "rig") return this.rigDown(e);
     this.down = { x: e.clientX, y: e.clientY, shift: e.shiftKey || e.ctrlKey || e.metaKey, alt: e.altKey, box: false };
   }
   pmove(e) {
-    if (this.mode === "sculpt") return this.sculptMove(e); if (this.mode === "paint") return this.paintMove(e);
+    if (this.mode === "sculpt") return this.sculptMove(e); if (this.mode === "paint") return this.paintMove(e); if (this.mode === "rig") return this.rigMove(e);
     if (this.tool === "loop" && !this.down) { const p = (this.rect(), this.pickEdgeAny(e)); const prev = this.loopKey; this.loopKey = p; if (prev !== p) { this.loopPreview = p ? [...ME.edgeRing(this.m, p).ring.values()] : []; this.rebuild(); } return; }
     if (!this.down || !(e.buttons & 1)) return; const dx = e.clientX - this.down.x, dy = e.clientY - this.down.y;
     if (!this.down.box && Math.hypot(dx, dy) > 5) { this.down.box = true; if (!this.sbox) { this.sbox = document.createElement("div"); this.sbox.style.cssText = "position:fixed;border:1px dashed #ffb02e;background:#ffb02e22;pointer-events:none;z-index:50"; document.body.append(this.sbox); } }
@@ -159,7 +163,7 @@ export class Modeler {
   }
   pickEdgeAny(e) { const old = this.sel.k; this.sel.k = "e"; const p = this.pickAt(e); this.sel.k = old; return p ? p.e : null; }
   pup(e) {
-    if (this.mode === "sculpt") return this.sculptUp(e); if (this.mode === "paint") return this.paintUp(e); const d = this.down; this.down = null; if (this.sbox) this.sbox.style.display = "none"; if (!d || e.button !== 0) return;
+    if (this.mode === "sculpt") return this.sculptUp(e); if (this.mode === "paint") return this.paintUp(e); if (this.mode === "rig") return this.rigUp(e); const d = this.down; this.down = null; if (this.sbox) this.sbox.style.display = "none"; if (!d || e.button !== 0) return;
     if (this.tool === "loop") { if (this.loopKey && !d.box) { const key = this.loopKey; this.loopPreview = []; const r = this.edit(() => ME.loopCut(this.m, key, this.cfg.cuts, 0.5), "loopcut"); this.sel = { k: "v", v: new Set(r.v), e: new Set(), f: new Set() }; this.rebuild(); this.ui(); } return; }
     if (this.tool === "knife") { if (d.box) this.knifeCut(d, e); return; }
     if (d.box) return this.boxSelect(d, e);
@@ -271,8 +275,8 @@ export class Modeler {
     const b = (label, title, fn, on) => h("button", { class: "mbtn" + (on ? " on" : ""), title, onclick: () => { fn(); } }, label);
     const num = (label, key, min, max, step, title) => { const inp = h("input", { type: "number", min, max, step, value: this.cfg[key], title: title || label, onchange: e => { let v = parseFloat(e.target.value); if (!isFinite(v)) return; v = Math.max(min, Math.min(max, v)); this.cfg[key] = v; } }); return h("label", { class: "mnum" }, h("span", {}, label), inp); };
     const row = (...k) => h("div", { class: "mrow" }, ...k), sec = (t, ...k) => h("div", { class: "msec" }, h("div", { class: "mhead" }, t), ...k);
-    const kids = [h("div", { class: "mtitle" }, h("span", {}, this.o.name + " · " + (this.mode === "sculpt" ? "Sculpt" : this.mode === "paint" ? "Paint" : "Edit")), h("button", { class: "mdone", title: "Finish (Tab)", onclick: () => this.exit() }, "Done"))];
-    kids.push(row(b("Edit", "Move points, edges and faces", () => this.switchMode("edit"), this.mode === "edit"), b("Sculpt", "Shape the surface with brushes", () => this.switchMode("sculpt"), this.mode === "sculpt"), b("Paint", "Paint colours on the points of the shape", () => this.switchMode("paint"), this.mode === "paint")));
+    const kids = [h("div", { class: "mtitle" }, h("span", {}, this.o.name + " · " + (this.mode === "sculpt" ? "Sculpt" : this.mode === "paint" ? "Paint" : this.mode === "rig" ? "Rig" : "Edit")), h("button", { class: "mdone", title: "Finish (Tab)", onclick: () => this.exit() }, "Done"))];
+    kids.push(row(b("Edit", "Move points, edges and faces", () => this.switchMode("edit"), this.mode === "edit"), b("Sculpt", "Shape the surface with brushes", () => this.switchMode("sculpt"), this.mode === "sculpt"), b("Paint", "Paint colours on the points of the shape", () => this.switchMode("paint"), this.mode === "paint"), b("Rig", "Add bones so the shape can move and be animated", () => this.switchMode("rig"), this.mode === "rig")));
     if (this.mode === "edit") {
       kids.push(sec("Select", row(b("Points", "Select points (1)", () => this.setKind("v"), this.sel.k === "v"), b("Edges", "Select edges (2)", () => this.setKind("e"), this.sel.k === "e"), b("Faces", "Select faces (3)", () => this.setKind("f"), this.sel.k === "f")),
         row(b("All", "Select everything (A)", () => this.selectAll(true)), b("None", "Select nothing (Alt+A)", () => this.selectAll(false)), b("Invert", "Swap selected and not selected (Ctrl+I)", () => this.invert()), b("Grow", "Select the neighbours too", () => this.grow())),
@@ -296,6 +300,8 @@ export class Modeler {
       kids.push(sec("Moving", row(h("label", { class: "mchk", title: "Points near the selection follow, fading out with distance" }, h("input", { type: "checkbox", checked: this.cfg.prop, onchange: e => { this.cfg.prop = e.target.checked; } }), h("span", {}, "Soft move")), num("Reach", "propR", 0.02, 2, 0.05, "How far a soft move reaches (relative to the shape size)"), h("label", { class: "mchk", title: "See and click through the shape" }, h("input", { type: "checkbox", checked: this.cfg.xray, onchange: e => { this.cfg.xray = e.target.checked; this.rebuild(); } }), h("span", {}, "See through"))), h("div", { class: "mhint" }, "G move, R turn, S scale: use the handle in the view.")));
     } else if (this.mode === "paint") {
       kids.push(...this.paintUi(h, b, row, sec));
+    } else if (this.mode === "rig") {
+      kids.push(...this.rigUi(h, b, row, sec));
     } else {
       const sel = h("select", { onchange: e => { this.cfg.brush = e.target.value; } }, BRUSHES.map(([k, n]) => h("option", { value: k, selected: k === this.cfg.brush }, n)));
       const rg = (label, key, min, max, step, scale) => { const out = h("output", {}, ""), inp = h("input", { type: "range", min, max, step }); const sync = () => { inp.value = this.cfg[key]; out.textContent = Math.round(this.cfg[key] * 100) / 100; }; sync(); inp.oninput = () => { this.cfg[key] = parseFloat(inp.value); out.textContent = Math.round(this.cfg[key] * 100) / 100; }; this.cfgUi = sync; return h("label", { class: "mrng" }, h("span", {}, label), inp, out); };
@@ -359,6 +365,121 @@ export class Modeler {
   openUV() { if (!this.uvEd) this.uvEd = new UVEditor(this); else this.uvEd.draw(); }
   toggleChecker() { this.m.checker = !this.m.checker; this.touch("checker"); this.ui(); }
   clearUV() { this.edit(() => { this.m.uv = null; }, "uv clear"); if (this.uvEd) this.uvEd.draw(); }
+  // ------------------------------------------------------------ rigging: bones, skin weights and clips
+  get rig() { if (!this.m.rig) this.m.rig = { bones: [], clips: [], rev: 1 }; return this.m.rig; }
+  rigTouch(tag, quiet) { this.rig.rev = nextRev(); this.m.rev = nextRev(); this.stage.updateNode(this.g, this.o); this.stage.dirty = true; if (!quiet) this.c.commit(tag || "rig"); this.rebuild(); this.ui(); }
+  bone() { return this.rig.bones[this.rigSel]; }
+  proj(p) { const r = this.rect(), v = new THREE.Vector3(p[0], p[1], p[2]); this.g.localToWorld(v); v.project(this.stage.camera); return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height, v.z]; }
+  bodyPoint(e) { // the middle of the body behind the mouse: halfway between where the ray enters and leaves the shape
+    this.cage.updateMatrixWorld(true); const rc = this.rayAt(e), hits = rc.intersectObject(this.cage, false); if (!hits.length) return null;
+    const a = hits[0].point.clone(), b = hits.length > 1 ? hits[hits.length - 1].point.clone() : a.clone().addScaledVector(rc.ray.direction, 0.05 * this.size()); const mid = a.add(b).multiplyScalar(0.5); this.g.worldToLocal(mid); return [mid.x, mid.y, mid.z];
+  }
+  descendants(i) { const out = [i], bs = this.rig.bones; for (let k = 0; k < out.length; k++) bs.forEach((b, j) => { if (b.parent === out[k] && !out.includes(j)) out.push(j); }); return out; }
+  uniqueName(base) { const names = new Set(this.rig.bones.map(b => b.name)); let n = this.rig.bones.length + 1, name = base || "Bone_" + n; while (names.has(name)) name = (base || "Bone") + "_" + (++n); return name; }
+  addBone(head, tail, parent, name) { const bs = this.rig.bones; bs.push({ name: this.uniqueName(name), parent: parent == null ? -1 : parent, head, tail }); this.rigSel = bs.length - 1; this.rigTouch("add bone"); }
+  deleteBone() {
+    const i = this.rigSel, bs = this.rig.bones; if (i == null || !bs[i]) { this.c.toast("Pick a bone first."); return; } const par = bs[i].parent, nm = bs[i].name;
+    bs.splice(i, 1); bs.forEach(b => { if (b.parent === i) b.parent = par; else if (b.parent > i) b.parent--; }); this.dropBoneRefs(nm, i); this.rigSel = Math.min(i, bs.length - 1); if (this.rigSel < 0) this.rigSel = null; this.rigTouch("delete bone");
+  }
+  dropBoneRefs(name, idx) { if (this.m.w) this.m.w = this.m.w.map(w => { if (!w) return w; const out = []; for (let k = 0; k < w.length; k += 2) { if (w[k] === idx) continue; out.push(w[k] > idx ? w[k] - 1 : w[k], w[k + 1]); } const s = out.reduce((a, x, k) => k % 2 ? a + x : a, 0) || 1; return out.map((x, k) => k % 2 ? x / s : x); }); (this.rig.clips || []).forEach(c => c.keys.forEach(k => { delete k.pose[name]; })); }
+  mirrorBone() {
+    const b = this.bone(); if (!b) { this.c.toast("Pick a bone first."); return; } const bs = this.rig.bones, idx = this.descendants(this.rigSel), map = new Map(), flip = (p) => [-p[0], p[1], p[2]], sw = n => /_L$/.test(n) ? n.replace(/_L$/, "_R") : /_R$/.test(n) ? n.replace(/_R$/, "_L") : n + "_mirror";
+    idx.forEach(i => { const o = bs[i]; const par = map.has(o.parent) ? map.get(o.parent) : (o.parent >= 0 && i !== this.rigSel ? o.parent : o.parent); bs.push({ name: this.uniqueName(sw(o.name)), parent: par, head: flip(o.head), tail: flip(o.tail) }); map.set(i, bs.length - 1); }); this.rigSel = map.get(this.rigSel); this.rigTouch("mirror bone");
+  }
+  rigTemplate(kind) {
+    const m = this.m, bone = kind === "chain" ? RT.chain(...(() => { const b = ME.bounds(m); const c = [(b.lo[0] + b.hi[0]) / 2, 0, (b.lo[2] + b.hi[2]) / 2]; return [[c[0], b.lo[1], c[2]], [c[0], b.hi[1], c[2]], 6, "Bone"]; })()) : kind === "single" ? RT.chain(...(() => { const b = ME.bounds(m); const c = [(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2]; return [c, [c[0], c[1] + 0.2 * this.size(), c[2]], 1, "Root"]; })()) : RT.humanoid(m, kind === "humanoidA" ? "A" : kind === "humanoidD" ? "down" : "T");
+    this.rig.bones = bone; this.rigSel = 0; if (this.m.w) delete this.m.w; this.autoWeights(true); this.c.toast(bone.length + " bones added and skinned. Check the weights with Paint weights."); }
+  autoWeights(quiet) { if (!this.rig.bones.length) { this.c.toast("Add bones first."); return; } this.edit(() => { RT.autoWeights(this.m, this.rig.bones, { smooth: this.cfg.wSmooth != null ? this.cfg.wSmooth : 4 }); }, "weights"); this.rig.rev = nextRev(); this.rigTouch("rig", quiet); }
+  rigidWeights() { if (!this.rig.bones.length) return; this.edit(() => RT.rigidWeights(this.m, this.rig.bones), "weights"); this.rigTouch("rig"); }
+  clearRig() { this.edit(() => { delete this.m.rig; delete this.m.w; }, "clear rig"); this.rigSel = null; this.o.pose = {}; this.rigTouch("clear rig"); }
+  // ---- picking and moving bones
+  rigDown(e) {
+    if (e.button !== 0 || (this.tc && (this.tc.axis || this.tc.dragging))) return;
+    if (this.cfg.rigWeights && this.rigSel != null) { const h = this.sculptHit(e); if (!h) return; this.S.orbit.enabled = false; this.stroke = { last: h.local, hit: h, weights: true }; this.weightApply(this.paintCenters(h.local), e); this.flush(); return; }
+    if (this.tool === "addbone") { const p = this.bodyPoint(e); if (!p) return; this.S.orbit.enabled = false; this.bdown = { x: e.clientX, y: e.clientY, head: p }; return; }
+    this.rigPick = { x: e.clientX, y: e.clientY };
+  }
+  rigMove(e) {
+    if (this.cfg.rigWeights) { const st = this.stroke; if (!st) { this.placeRing(this.sculptHit(e)); return; } if (!(e.buttons & 1)) { this.rigUp(e); return; } const h = this.sculptHit(e); this.placeRing(h || st.hit); if (!h) return; const d = [h.local[0] - st.last[0], h.local[1] - st.last[1], h.local[2] - st.last[2]], dist = Math.hypot(...d), sp = this.cfg.radius * 0.25; if (dist < sp) return; const steps = Math.min(12, Math.ceil(dist / sp)); for (let i = 1; i <= steps; i++) { const t = i / steps; this.weightApply(this.paintCenters([st.last[0] + d[0] * t, st.last[1] + d[1] * t, st.last[2] + d[2] * t]), e); } st.last = h.local; this.flush(); }
+  }
+  rigUp(e) {
+    if (this.stroke && this.stroke.weights) { this.stroke = null; this.S.orbit.enabled = true; this.m.rev = nextRev(); this.rig.rev = nextRev(); this.stage.updateNode(this.g, this.o); this.c.commit("weights"); this.rebuild(); return; }
+    if (this.bdown) { const d = this.bdown; this.bdown = null; this.S.orbit.enabled = true; let tail = Math.hypot(e.clientX - d.x, e.clientY - d.y) > 8 ? this.bodyPoint(e) : null; if (!tail) tail = [d.head[0], d.head[1] + 0.15 * this.size(), d.head[2]]; this.addBone(d.head, tail, this.rigSel != null && this.cfg.rigChild !== false ? this.rigSel : -1); return; }
+    const p = this.rigPick; this.rigPick = null; if (!p || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 5) return;
+    const r = this.rect(), x = e.clientX - r.left, y = e.clientY - r.top; let best = -1, bd = 14;
+    this.rig.bones.forEach((b, i) => { const a = this.proj(b.head), c = this.proj(b.tail), vx = c[0] - a[0], vy = c[1] - a[1], l2 = vx * vx + vy * vy; let t = l2 > 1e-6 ? ((x - a[0]) * vx + (y - a[1]) * vy) / l2 : 0; t = Math.max(0, Math.min(1, t)); const d = Math.hypot(x - a[0] - vx * t, y - a[1] - vy * t); if (d < bd) { bd = d; best = i; } });
+    if (best >= 0) { this.rigSel = best; this.rebuild(); this.ui(); }
+  }
+  rigDragBegin() { const bs = this.rig.bones, b = this.bone(); if (!b) return; this.rd = { orig: bs.map(x => ({ head: x.head.slice(), tail: x.tail.slice() })), start: this.pivot.position.clone(), tol: 1e-4 * this.size() }; this.moving = true; }
+  rigDragMove() {
+    const rd = this.rd, bs = this.rig.bones, i = this.rigSel; if (!rd || i == null) return; const d = this.pivot.position.clone().sub(rd.start), D = [d.x, d.y, d.z], add = (p, k = 1) => [p[0] + D[0] * k, p[1] + D[1] * k, p[2] + D[2] * k], near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < rd.tol, part = this.cfg.rigPart || "head", o = rd.orig[i];
+    bs.forEach((b, k) => { b.head = rd.orig[k].head.slice(); b.tail = rd.orig[k].tail.slice(); });
+    if (part === "both") this.descendants(i).forEach(k => { bs[k].head = add(rd.orig[k].head); bs[k].tail = add(rd.orig[k].tail); });
+    else if (part === "tail") { bs[i].tail = add(o.tail); if (this.cfg.rigConnect !== false) bs.forEach((b, k) => { if (b.parent === i && near(rd.orig[k].head, o.tail)) b.head = add(rd.orig[k].head); }); }
+    else { bs[i].head = add(o.head); if (this.cfg.rigConnect !== false && bs[i].parent >= 0 && near(rd.orig[bs[i].parent].tail, o.head)) bs[bs[i].parent].tail = add(rd.orig[bs[i].parent].tail); }
+    this.drawRig(true); this.stage.dirty = true;
+  }
+  rigDragEnd() { if (!this.rd) return; this.rd = null; this.moving = false; this.rigTouch("move bone"); }
+  drawRig(live) {
+    this.ov.children.slice().forEach(c => { this.ov.remove(c); c.geometry.dispose(); }); const bs = this.rig.bones, lp = [], lc = [], pp = [], pc = [];
+    bs.forEach((b, i) => { const on = i === this.rigSel, col = on ? ORANGE : BLUE, par = b.parent >= 0 ? bs[b.parent] : null; const h = b.head, t = b.tail, d = [t[0] - h[0], t[1] - h[1], t[2] - h[2]], L = Math.hypot(...d) || 1, up = Math.abs(d[1] / L) < 0.9 ? [0, 1, 0] : [1, 0, 0], sx = [d[1] * up[2] - d[2] * up[1], d[2] * up[0] - d[0] * up[2], d[0] * up[1] - d[1] * up[0]], sl = Math.hypot(...sx) || 1, w = L * 0.1 / sl, sy = [d[1] * sx[2] - d[2] * sx[1], d[2] * sx[0] - d[0] * sx[2], d[0] * sx[1] - d[1] * sx[0]], yl = Math.hypot(...sy) || 1, k = 0.1 / yl;
+      const mid = [h[0] + d[0] * 0.2, h[1] + d[1] * 0.2, h[2] + d[2] * 0.2], ring = [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([a, c]) => [mid[0] + sx[0] * w * a + sy[0] * k * c, mid[1] + sx[1] * w * a + sy[1] * k * c, mid[2] + sx[2] * w * a + sy[2] * k * c]);
+      ring.forEach((p, q) => { const n = ring[(q + 1) % 4]; lp.push(...p, ...n, ...h, ...p, ...t, ...p); for (let z = 0; z < 6; z++) lc.push(...col); }); pp.push(...h); pc.push(...(on ? ORANGE : WHITE)); pp.push(...t); pc.push(...(on ? ORANGE : BLUE)); if (par && false) lp.push(...par.tail, ...h); });
+    if (lp.length) { const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.Float32BufferAttribute(lp, 3)); lg.setAttribute("color", new THREE.Float32BufferAttribute(lc, 3)); const ln = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true })); ln.renderOrder = 8; ln.userData.helper = true; this.ov.add(ln);
+      const pg = new THREE.BufferGeometry(); pg.setAttribute("position", new THREE.Float32BufferAttribute(pp, 3)); pg.setAttribute("color", new THREE.Float32BufferAttribute(pc, 3)); const pt = new THREE.Points(pg, new THREE.PointsMaterial({ size: 8, sizeAttenuation: false, vertexColors: true, depthTest: false, transparent: true })); pt.renderOrder = 9; pt.userData.helper = true; this.ov.add(pt); }
+    const b = this.bone(); if (b && !this.cfg.rigWeights) { const part = this.cfg.rigPart || "head", p = part === "tail" ? b.tail : part === "both" ? [(b.head[0] + b.tail[0]) / 2, (b.head[1] + b.tail[1]) / 2, (b.head[2] + b.tail[2]) / 2] : b.head; if (!live || !this.moving) { this.pivot.position.set(p[0], p[1], p[2]); this.pivot.rotation.set(0, 0, 0); this.pivot.scale.set(1, 1, 1); this.pivot.updateMatrix(); this.pivot.updateMatrixWorld(true); } this.tc.setMode("translate"); this.tc.attach(this.pivot); } else if (!this.moving) this.tc.detach();
+    this.stage.dirty = true;
+  }
+  // ---- weights
+  weightApply(centers) { const m = this.m, mode = this.cfg.wmode || "add"; const n = ME.paintWeight(m, centers, this.cfg.radius, this.cfg.falloff, this.rigSel, mode, this.cfg.pstrength != null ? this.cfg.pstrength : 0.5, mode === "mix" ? 0 : 1); this.showWeights(); return n; }
+  showWeights() { if (this.rigSel == null || !this.cfg.rigWeights) return; Object.defineProperty(this.m, "disp", { value: ME.weightColors(this.m, this.rigSel), configurable: true, writable: true, enumerable: false }); }
+  setWeightMode(on) { this.cfg.rigWeights = on; if (on) { if (this.rigSel == null && this.rig.bones.length) this.rigSel = 0; this.showWeights(); } else delete this.m.disp; this.m.rev = nextRev(); this.stage.updateNode(this.g, this.o); this.rebuild(); this.ui(); }
+  // ---- clips and posing
+  clip() { return (this.rig.clips || []).find(c => c.name === this.cfg.clip) || null; }
+  poseAt(c, t) {
+    const ks = c.keys.slice().sort((a, b) => a.t - b.t); if (!ks.length) return {}; let a = ks[0], b = ks[ks.length - 1]; for (const k of ks) { if (k.t <= t) a = k; } for (const k of ks) { if (k.t >= t) { b = k; break; } }
+    const f = b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 0, out = {}, names = new Set([...Object.keys(a.pose), ...Object.keys(b.pose)]); names.forEach(n => { const p = a.pose[n] || [0, 0, 0], q = b.pose[n] || [0, 0, 0]; out[n] = p.map((x, i) => x + (q[i] - x) * f); }); return out;
+  }
+  applyPose() { this.stage.refreshRig && this.g.userData.rig && this.stage.refreshRig(this.g, this.o); this.stage.dirty = true; }
+  setPoseValue(name, i, v) { const p = this.o.pose = this.o.pose || {}, cur = (p[name] || [0, 0, 0]).slice(); cur[i] = v; p[name] = cur; this.o.anim.clip = ""; this.applyPose(); }
+  setTimeCursor(t) { this.cfg.ct = t; const c = this.clip(); if (c) { this.o.pose = this.poseAt(c, t); this.o.anim.clip = ""; this.applyPose(); } this.ui(); }
+  addClip(name, c) { const clips = this.rig.clips = this.rig.clips || []; let n = name || "clip", k = 1; while (clips.some(x => x.name === n)) n = (name || "clip") + "_" + (++k); const clip = c || { name: n, duration: 1, loop: true, keys: [] }; clip.name = n; clips.push(clip); this.cfg.clip = n; this.cfg.ct = 0; this.rigTouch("clip"); }
+  presetClip(kind) { const c = RT.presetClip(kind, this.rig.bones); if (!c.keys.some(k => Object.keys(k.pose).length)) { this.c.toast("This clip is made for the person skeleton. Add one with the Person template first."); return; } this.addClip(c.name, c); }
+  deleteClip() { const c = this.clip(); if (!c) return; this.rig.clips = this.rig.clips.filter(x => x !== c); this.cfg.clip = this.rig.clips[0] ? this.rig.clips[0].name : ""; this.rigTouch("clip"); }
+  setKey() { const c = this.clip(); if (!c) { this.c.toast("Make a clip first."); return; } const t = Math.round((this.cfg.ct || 0) * 1000) / 1000, pose = {}; Object.keys(this.o.pose || {}).forEach(n => { const p = this.o.pose[n]; if (p && (p[0] || p[1] || p[2])) pose[n] = p.slice(); }); c.keys = c.keys.filter(k => Math.abs(k.t - t) > 1e-3); c.keys.push({ t, pose }); c.keys.sort((a, b) => a.t - b.t); c.duration = Math.max(c.duration, t); this.rigTouch("key"); }
+  delKey() { const c = this.clip(); if (!c) return; const t = this.cfg.ct || 0; const n = c.keys.length; c.keys = c.keys.filter(k => Math.abs(k.t - t) > 0.02); if (c.keys.length === n) { this.c.toast("There is no key at this time."); return; } this.rigTouch("key"); }
+  playClip(on) { const c = this.clip(); this.o.anim.clip = on && c ? c.name : ""; this.o.anim.loop = true; if (!on) { const cc = this.clip(); this.o.pose = cc ? this.poseAt(cc, this.cfg.ct || 0) : {}; } this.stage.sync(); this.stage.dirty = true; this.ui(); }
+  rigUi(h, b, row, sec) {
+    const rig = this.rig, bs = rig.bones, sel = this.bone(), sz = this.size(), r3 = x => Math.round(x * 1000) / 1000;
+    const fld = (label, get, set, min, max, step, title) => h("label", { class: "mnum", title: title || label }, h("span", {}, label), h("input", { type: "number", min, max, step, value: get(), onchange: e => { const v = parseFloat(e.target.value); if (isFinite(v)) set(v); } }));
+    const rgi = (label, get, set, min, max, step) => { const out = h("output", {}, ""), inp = h("input", { type: "range", min, max, step, value: get() }); out.textContent = Math.round(get() * 100) / 100; inp.oninput = () => { set(parseFloat(inp.value)); out.textContent = Math.round(parseFloat(inp.value) * 100) / 100; }; return h("label", { class: "mrng" }, h("span", {}, label), inp, out); };
+    const out = [];
+    out.push(sec("Skeleton", row(b("Person", "Add a person skeleton (arms out, T pose) and skin the shape to it", () => this.rigTemplate("humanoid")), b("Person (A)", "Arms slightly down", () => this.rigTemplate("humanoidA")), b("Arms down", "Arms at the sides", () => this.rigTemplate("humanoidD"))),
+      row(b("Chain", "A line of bones from bottom to top: tails, ropes, tentacles", () => this.rigTemplate("chain")), b("One bone", "A single bone in the middle", () => this.rigTemplate("single")), b("Clear rig", "Remove bones, weights and clips", () => this.clearRig())),
+      row(b("Add bone", "Drag on the shape from where a bone starts to where it ends. It joins the picked bone.", () => { this.tool = this.tool === "addbone" ? null : "addbone"; this.cfg.rigWeights = false; delete this.m.disp; this.rebuild(); this.ui(); }, this.tool === "addbone"), b("Delete bone", "Remove the picked bone", () => this.deleteBone()), b("Mirror bone", "Copy the picked bone (and its children) to the other side", () => this.mirrorBone())),
+      h("div", { class: "mhint" }, bs.length ? bs.length + " bones. Click a bone to pick it, then move it with the handle." : "Pick a template, or use Add bone and drag on the shape.")));
+    if (sel) {
+      const rr = (p, a) => [fld("x", () => r3(sel[p][0]), v => { sel[p][0] = v; this.rigTouch("bone"); }, -999, 999, 0.01), fld("y", () => r3(sel[p][1]), v => { sel[p][1] = v; this.rigTouch("bone"); }, -999, 999, 0.01), fld("z", () => r3(sel[p][2]), v => { sel[p][2] = v; this.rigTouch("bone"); }, -999, 999, 0.01)];
+      out.push(sec("Bone: " + sel.name, row(h("input", { type: "text", value: sel.name, title: "Bone name", onchange: e => { const old = sel.name, n = e.target.value.replace(/[^A-Za-z0-9_]/g, "_") || old; if (bs.some(x => x !== sel && x.name === n)) { this.c.toast("That name is used."); return; } sel.name = n; (rig.clips || []).forEach(c => c.keys.forEach(k => { if (k.pose[old]) { k.pose[n] = k.pose[old]; delete k.pose[old]; } })); if (this.o.pose && this.o.pose[old]) { this.o.pose[n] = this.o.pose[old]; delete this.o.pose[old]; } this.rigTouch("bone"); } })),
+        row(h("label", { class: "mrng" }, h("span", {}, "Parent"), h("select", { onchange: e => { const p = +e.target.value; if (p === this.rigSel || this.descendants(this.rigSel).includes(p)) { this.c.toast("A bone cannot be its own child."); return; } sel.parent = p; this.rigTouch("bone"); } }, [h("option", { value: -1 }, "(none)"), ...bs.map((x, i) => h("option", { value: i, selected: i === sel.parent }, x.name))].filter((_, i) => i === 0 || i - 1 !== this.rigSel)))),
+        row(b("Move start", "The handle moves the start of the bone", () => { this.cfg.rigPart = "head"; this.rebuild(); this.ui(); }, (this.cfg.rigPart || "head") === "head"), b("Move end", "The handle moves the end of the bone", () => { this.cfg.rigPart = "tail"; this.rebuild(); this.ui(); }, this.cfg.rigPart === "tail"), b("Move all", "Move the bone and everything attached below it", () => { this.cfg.rigPart = "both"; this.rebuild(); this.ui(); }, this.cfg.rigPart === "both")),
+        h("div", { class: "mhint" }, "Start"), row(...rr("head")), h("div", { class: "mhint" }, "End"), row(...rr("tail"))));
+    }
+    out.push(sec("Skin weights", row(b("Auto weights", "Work out how much each bone moves each point", () => this.autoWeights()), b("Rigid", "Every point follows only its nearest bone", () => this.rigidWeights()), fld("Smooth", () => this.cfg.wSmooth != null ? this.cfg.wSmooth : 4, v => { this.cfg.wSmooth = v; }, 0, 20, 1, "How much the weights are blended over the surface")),
+      row(b(this.cfg.rigWeights ? "Done painting" : "Paint weights", "Paint how strongly the picked bone moves the shape (blue none, red full)", () => this.setWeightMode(!this.cfg.rigWeights), !!this.cfg.rigWeights)),
+      ...(this.cfg.rigWeights ? [row(h("select", { onchange: e => { this.cfg.wmode = e.target.value; } }, [["add", "Add"], ["subtract", "Remove"], ["smooth", "Smooth"], ["mix", "Set to zero"]].map(([k, n]) => h("option", { value: k, selected: k === (this.cfg.wmode || "add") }, n)))), row(rgi("Size", () => this.cfg.radius, v => { this.cfg.radius = v; }, 0.01 * sz, 0.8 * sz, 0.005 * sz)), row(rgi("Strength", () => this.cfg.pstrength != null ? this.cfg.pstrength : 0.5, v => { this.cfg.pstrength = v; }, 0.05, 1, 0.05)), h("div", { class: "mhint" }, "Pick a bone, then paint where it should move the shape. Mirror options work too.")] : [])));
+    const clips = rig.clips || [], c = this.clip(), dur = c ? c.duration : 1, ct = this.cfg.ct || 0;
+    if (!c && clips.length) this.cfg.clip = clips[0].name;
+    out.push(sec("Animation", row(h("select", { onchange: e => { this.cfg.clip = e.target.value; this.cfg.ct = 0; this.setTimeCursor(0); } }, clips.length ? clips.map(x => h("option", { value: x.name, selected: x.name === this.cfg.clip }, x.name)) : [h("option", {}, "(no clips)")]), b("New", "A new empty clip", () => this.addClip()), b("Delete", "Remove this clip", () => this.deleteClip())),
+      row(h("select", { id: "mpre" }, ["idle", "walk", "run", "wave", "jump"].map(k => h("option", { value: k }, k))), b("Add ready-made", "Walk, run, idle, wave and jump for the person skeleton", () => this.presetClip(document.getElementById("mpre").value))),
+      ...(this.clip() ? [row(fld("Length (s)", () => this.clip().duration, v => { this.clip().duration = Math.max(0.1, v); this.rigTouch("clip"); }, 0.1, 60, 0.1), h("label", { class: "mchk" }, h("input", { type: "checkbox", checked: this.clip().loop !== false, onchange: e => { this.clip().loop = e.target.checked; this.rigTouch("clip"); } }), h("span", {}, "Repeat"))),
+        row(rgi("Time", () => this.cfg.ct || 0, v => { this.cfg.ct = v; const cc = this.clip(); if (cc) { this.o.pose = this.poseAt(cc, v); this.o.anim.clip = ""; this.applyPose(); } }, 0, dur, 0.01)),
+        row(b("Set key", "Store the current pose at this time", () => this.setKey()), b("Delete key", "Remove the key at this time", () => this.delKey()), b(this.o.anim && this.o.anim.clip ? "Stop" : "Play", "Preview the clip", () => this.playClip(!(this.o.anim && this.o.anim.clip)))),
+        row(...this.clip().keys.map(k => h("button", { class: "mbtn", title: "Go to this key", onclick: () => this.setTimeCursor(k.t) }, k.t.toFixed(2))))] : []),
+      ...(sel ? [h("div", { class: "mhint" }, "Pose: turn " + sel.name), row(...["X", "Y", "Z"].map((a, i) => rgi(a, () => ((this.o.pose || {})[sel.name] || [0, 0, 0])[i], v => this.setPoseValue(sel.name, i, v), -180, 180, 1)))] : []),
+      h("div", { class: "mhint" }, "Turn bones, move the time, press Set key. Clips show up in the Rig tab for the Player.")));
+    return out;
+  }
   // ------------------------------------------------------------ vertex painting
   hex(c) { const v = parseInt((c || "#ff5533").slice(1), 16); return [(v >> 16 & 255) / 255, (v >> 8 & 255) / 255, (v & 255) / 255]; }
   paintUi(h, b, row, sec) {
@@ -387,7 +508,7 @@ export class Modeler {
   paintClear() { this.edit(() => { delete this.m.col; }, "paint clear"); }
   paintBlurAll() { this.edit(() => { const all = [this.m.v.length ? [0, 0, 0] : [0, 0, 0]]; ME.paintColor(this.m, all, 1e9, "constant", [1, 1, 1], "blur", 0.6); }, "paint blur"); }
   sculptSubdivide() { const m = this.m, tri = m.f.every(f => f.length === 3); if (!tri) ME.cutIntoTriangles(m); const e = ME.edgeMap(m), mids = new Map(); e.forEach((r, k) => { mids.set(k, m.v.length / 3); m.v.push((m.v[r.a * 3] + m.v[r.b * 3]) / 2, (m.v[r.a * 3 + 1] + m.v[r.b * 3 + 1]) / 2, (m.v[r.a * 3 + 2] + m.v[r.b * 3 + 2]) / 2); }); const nf = []; m.f.forEach(f => { const a = mids.get(ME.ekey(f[0], f[1])), b = mids.get(ME.ekey(f[1], f[2])), c = mids.get(ME.ekey(f[2], f[0])); nf.push([f[0], a, c], [f[1], b, a], [f[2], c, b], [a, b, c]); }); m.f = nf; m.cr = {}; this.sc && this.sc.touch(); }
-  switchMode(mode) { if (this.mode === mode) return; this.mode = mode; this.tool = null; this.sc = mode === "sculpt" ? new Sculpt(this.m) : null; this.ring.visible = false; if (mode !== "edit") { this.tc.detach(); } this.rebuild(); this.ui(); }
+  switchMode(mode) { if (this.mode === mode) return; this.mode = mode; this.tool = null; this.sc = mode === "sculpt" ? new Sculpt(this.m) : null; this.ring.visible = false; if (mode !== "edit") { this.tc.detach(); } if (this.m.disp) { delete this.m.disp; this.cfg.rigWeights = false; this.m.rev = nextRev(); this.stage.updateNode(this.g, this.o); } if (mode === "rig" && !this.m.rig) { this.m.rig = { bones: [], clips: [], rev: 1 }; } this.rebuild(); this.ui(); }
 }
 // ------------------------------------------------------------ whole-object tools (used from the inspector)
 function worldMesh(o) { const base = o.type === "mesh" && o.mesh ? o.mesh : ME.fromPrimitive(o.type), ev = ME.evaluate(base), M = matrixOf(o), v = new THREE.Vector3(), out = { v: [], f: ev.f.map(f => f.slice()), cr: {} }; for (let i = 0; i < ev.v.length; i += 3) { v.set(ev.v[i], ev.v[i + 1], ev.v[i + 2]).applyMatrix4(M); out.v.push(v.x, v.y, v.z); } if (M.determinant() < 0) out.f.forEach(f => f.reverse()); return out; }

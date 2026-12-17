@@ -469,7 +469,7 @@ function tabsFor() {
   if (o && o.material) t.push(["material", "Material"]);
   if (!movie && o && o.type !== "light" && o.type !== "camera" && o.type !== "particles") t.push(["game", "Behaviour"]);
   if (o && (o.type === "mesh" || C.SHAPES.indexOf(o.type) >= 0)) t.push(["mesh", "Mesh"]);
-  if (o && o.type === "model") t.push(["rig", "Rig"]);
+  if (o && (o.type === "model" || (o.type === "mesh" && o.mesh && o.mesh.rig && o.mesh.rig.bones.length))) t.push(["rig", "Rig"]);
   if (o && o.type === "terrain") t.push(["terrain", "Terrain"]);
   if (o && o.type === "scatter") t.push(["scatter", "Scatter"]);
   if (o && o.type === "particles") t.push(["fx", "Particles"]);
@@ -626,7 +626,7 @@ function importSound(after) {
   });
 }
 function panelRig(ins) {
-  const o = obj(); if (!o || o.type !== "model") return; const st = S.stage, clips = st.clipNames(o.id), a = o.anim, bones = st.bonesOf(o.id), movie = S.project.kind === "movie";
+  const o = obj(); if (!o || !(o.type === "model" || (o.type === "mesh" && o.mesh && o.mesh.rig))) return; const st = S.stage, clips = st.clipNames(o.id), a = o.anim, bones = st.bonesOf(o.id), movie = S.project.kind === "movie";
   if (!st.nodes.get(o.id) || !st.nodes.get(o.id).userData.rig) { ins.append(h("p", { class: "muted pad" }, "Loading the model…")); st.onRig = id => { if (id === o.id) refreshInspector(); }; return; }
   const clipOpts = [["", "None"]].concat(clips.map(c => [c, c]));
   ins.append(sect("Animation clips (" + clips.length + ")", clips.length ? null : h("p", { class: "muted" }, "This model has no animation clips. You can still pose its bones below."),
@@ -1205,7 +1205,7 @@ async function renderMovie(fmt, cancelled, progress, opt) {
 // ---------------------------------------------------------------- exporting a game as one web page
 const THREE_FILES = ["three.module.min.js", "addons/postprocessing/EffectComposer.js", "addons/postprocessing/RenderPass.js", "addons/postprocessing/UnrealBloomPass.js", "addons/postprocessing/OutputPass.js", "addons/postprocessing/Pass.js", "addons/postprocessing/MaskPass.js", "addons/postprocessing/ShaderPass.js",
   "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js", "addons/postprocessing/GTAOPass.js", "addons/shaders/GTAOShader.js", "addons/shaders/PoissonDenoiseShader.js", "addons/math/SimplexNoise.js", "addons/utils/SkeletonUtils.js", "addons/libs/meshopt_decoder.module.js"];
-const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js"];
+const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js", "meshrig.js"];
 function resolveRel(from, rel) { const parts = from.split("/").slice(0, -1); rel.split("/").forEach(p => { if (p === "..") parts.pop(); else if (p !== ".") parts.push(p); }); return parts.join("/"); }
 const specOf = f => f === "three.module.min.js" ? "three" : "three/" + f;
 async function buildGameHTML() {

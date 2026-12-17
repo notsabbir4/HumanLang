@@ -14,6 +14,7 @@ import { Sound } from "./audio.js";
 import { Logic } from "./logic.js";
 import { makeCar, Vehicles } from "./vehicle.js";
 import { buffers as meshBuffers } from "./meshedit.js";
+import { applyRig } from "./meshrig.js";
 import { GameUI } from "./ui.js";
 import { Particles } from "./particles.js";
 import { makeMannequin, Rig } from "./anim.js";
@@ -239,10 +240,10 @@ export class Stage {
       this.styleModel(holder, o); this.refreshRig(g, o);
       return;
     }
-    const m = g.userData.mesh, mt = m.material, d = o.material || C.material();
+    let m = g.userData.mesh, mt = m.material; const d = o.material || C.material();
     if (o.type === "mesh" && o.mesh) {
       const sig = o.mesh.rev + ":" + o.mesh.v.length + ":" + o.mesh.f.length + ":" + (o.mesh.smooth || 0) + (o.mesh.subsurf || 0) + (o.mesh.solidify || 0) + (o.mesh.mirror || []).join("") + (o.mesh.array ? o.mesh.array.count : "");
-      if (m.userData.msig !== sig) { m.userData.msig = sig; const b = meshBuffers(o.mesh, o.mesh.smooth != null ? o.mesh.smooth : 35), ge = new THREE.BufferGeometry(); ge.setAttribute("position", new THREE.BufferAttribute(b.pos, 3)); ge.setAttribute("normal", new THREE.BufferAttribute(b.nor, 3)); ge.setAttribute("uv", new THREE.BufferAttribute(b.uv, 2)); if (b.col) ge.setAttribute("color", new THREE.BufferAttribute(b.col, 3)); if (!!b.col !== !!mt.vertexColors) { mt.vertexColors = !!b.col; mt.needsUpdate = true; } ge.setIndex(new THREE.BufferAttribute(b.idx, 1)); ge.computeBoundingSphere(); ge.computeBoundingBox(); const old = m.geometry; m.geometry = ge; if (old) old.dispose(); this.dirty = true; }
+      if (m.userData.msig !== sig) { m.userData.msig = sig; const b = meshBuffers(o.mesh, o.mesh.smooth != null ? o.mesh.smooth : 35), ge = new THREE.BufferGeometry(); ge.setAttribute("position", new THREE.BufferAttribute(b.pos, 3)); ge.setAttribute("normal", new THREE.BufferAttribute(b.nor, 3)); ge.setAttribute("uv", new THREE.BufferAttribute(b.uv, 2)); if (b.col) ge.setAttribute("color", new THREE.BufferAttribute(b.col, 3)); if (b.skinIndex) { ge.setAttribute("skinIndex", new THREE.BufferAttribute(b.skinIndex, 4)); ge.setAttribute("skinWeight", new THREE.BufferAttribute(b.skinWeight, 4)); } if (!!b.col !== !!mt.vertexColors) { mt.vertexColors = !!b.col; mt.needsUpdate = true; } ge.setIndex(new THREE.BufferAttribute(b.idx, 1)); ge.computeBoundingSphere(); ge.computeBoundingBox(); const old = m.geometry; m.geometry = ge; if (old) old.dispose(); const had = m.userData.msig; m = applyRig(g, o, ge); m.userData.msig = had; this.dirty = true; if (g.userData.rig) this.rigChanged = true; }
     }
     if (o.type === "mesh" && o.mesh && o.mesh.checker) { if (!this._checker) this._checker = checkerTexture(); if (mt.map !== this._checker) { mt.map = this._checker; mt.needsUpdate = true; } m.userData.tex = "__checker"; } else if (m.userData.tex === "__checker") { m.userData.tex = null; mt.map = null; mt.needsUpdate = true; }
     mt.color.set(d.color); mt.metalness = d.metalness; mt.roughness = d.roughness;
@@ -255,6 +256,7 @@ export class Stage {
       else this.loadTexture(tk).then(t => { if (m.userData.tex === tk) { mt.map = t; mt.needsUpdate = true; this.dirty = true; } });
     }
     m.castShadow = !!(o.castShadow && s.shadows && d.opacity >= 1); m.receiveShadow = !!(o.receiveShadow && s.shadows);
+    if (o.type === "mesh" && g.userData.rig) this.refreshRig(g, o);
   }
 
   /** the terrain (if any) a scatter sits on: its height function in world space */

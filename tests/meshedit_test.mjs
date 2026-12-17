@@ -1,6 +1,7 @@
 import * as M from '../website/static/play/meshedit.js';
 import {boolean} from '../website/static/play/csg.js';
 import * as U from '../website/static/play/uvtools.js';
+import * as RT from '../website/static/play/rigtools.js';
 import {Sculpt} from '../website/static/play/sculpt.js';
 let bad=0; const ok=(c,msg)=>{ if(!c){bad++;console.log('FAIL',msg);} };
 {
@@ -97,5 +98,16 @@ d.subsurf=0;d.solidify=0.1; const e4=M.evaluate(d); ok(e4.uv.length===e4.f.lengt
   const b=M.buffers(m,35); ok(b.col&&b.col.length===b.pos.length,"buffer colours");
   M.paintWeight(m,[[0,0.5,0]],0.3,"smooth",1,"add",1); ok(M.weightOf(m,vi,1)>0.99,"weight painted"); M.paintWeight(m,[[0,0.5,0]],0.3,"smooth",2,"add",1); const t2=M.weightOf(m,vi,1)+M.weightOf(m,vi,2); ok(Math.abs(t2-1)<1e-6,"weights keep total 1");
   const b2=M.buffers(m,35); ok(b2.skinIndex&&b2.skinWeight,"skin buffers"); }
+
+{ // a person made of boxes: weights should follow the right limbs
+  const box=(cx,cy,cz,sx,sy,sz)=>{ const b=M.cube(); for(let i=0;i<b.v.length;i+=3){ b.v[i]=b.v[i]*sx+cx; b.v[i+1]=b.v[i+1]*sy+cy; b.v[i+2]=b.v[i+2]*sz+cz; } for(let k=0;k<2;k++) M.subdivide(b,null); return b; };
+  let p=box(0,1.1,0,0.35,0.55,0.2); [[0,1.8,0,0.15,0.2,0.15],[0.9,1.55,0,0.6,0.08,0.08],[-0.9,1.55,0,0.6,0.08,0.08],[0.12,0.45,0,0.08,0.45,0.09],[-0.12,0.45,0,0.08,0.45,0.09]].forEach(a=>M.joinMeshes(p,box(...a)));
+  const bones=RT.humanoid(p,"T"); ok(bones.length===17&&bones.every(b=>b.parent<bones.indexOf(b)),"person skeleton "+bones.length);
+  RT.autoWeights(p,bones,{smooth:3}); ok(p.w.length===M.vcount(p)&&p.w.every(w=>w.length>=2&&w.length<=8),"weights per point");
+  ok(p.w.every(w=>{let s=0;for(let k=1;k<w.length;k+=2)s+=w[k];return Math.abs(s-1)<1e-5}),"weights add up to 1");
+  const top=(i)=>bones[p.w[i][0]].name; let best=-1,bx=-9; for(let i=0;i<M.vcount(p);i++){ if(p.v[i*3]>bx){bx=p.v[i*3];best=i} } ok(/_L$/.test(top(best))&&/Arm|Hand/.test(top(best)),"hand tip follows the left arm: "+top(best));
+  let lo=-1,ly=9; for(let i=0;i<M.vcount(p);i++){ if(p.v[i*3+1]<ly&&p.v[i*3]>0){ly=p.v[i*3+1];lo=i} } ok(/Leg|Foot/.test(top(lo)),"foot follows the leg: "+top(lo));
+  const clip=RT.presetClip("walk",bones); ok(clip.keys.length===9&&Object.keys(clip.keys[2].pose).length>5,"walk preset"); ok(RT.presetClip("walk",[{name:"X"}]).keys.every(k=>Object.keys(k.pose).length===0),"preset skips missing bones");
+  const q=M.cube(); RT.rigidWeights(q,RT.chain([0,-1,0],[0,1,0],3)); ok(q.w.every(w=>w.length===2&&w[1]===1),"rigid weights"); }
 
 if (bad) { console.log('FAILED ' + bad); process.exit(1); } console.log('ALL GOOD');

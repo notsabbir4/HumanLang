@@ -440,6 +440,22 @@ class Browser(unittest.TestCase):
           M.paintFill(); out.fill=M.m.col[0]===1&&M.m.col[1]===0; M.paintClear(); out.clear=!M.m.col; M.switchMode('edit'); out.back=M.mode; return out;})()""")
         self.assertEqual(r["mode"], "paint"); self.assertTrue(r["col"] and r["attr"] and r["vc"] and r["fill"] and r["clear"], r); self.assertEqual(r["back"], "edit")
 
+    def test_modelling_rigging_own_mesh(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addObject('cylinder',{name:'Tail'})")
+        pg.keyboard.press("Tab"); pg.wait_for_timeout(600)
+        r = pg.evaluate("""(async()=>{const M=__studio.modeler,out={}; M.switchMode('subdiv'===0?'edit':'edit'); M.edit(()=>{ME_sub(M)},'x'); function ME_sub(M){}
+          M.switchMode('rig'); out.mode=M.mode; M.rigTemplate('chain'); const g=__studio.stage.nodes.get(M.o.id);
+          out.bones=M.rig.bones.length; out.skinned=!!g.userData.mesh.isSkinnedMesh; out.hasRig=!!g.userData.rig&&g.userData.rig.bones.length;
+          out.weights=M.m.w.length===M.m.v.length/3&&M.m.w.every(w=>w&&w.length>=2);
+          M.addClip('bend'); M.cfg.ct=0; M.setKey(); M.setPoseValue('Bone_3',0,60); M.cfg.ct=1; M.setKey(); out.keys=M.clip().keys.length;
+          out.clipNames=__studio.stage.clipNames(M.o.id);
+          const b0=g.userData.rig.bones[3], before=b0.quaternion.clone(); M.playClip(true); g.userData.rig.setTime('bend',1,true); out.rot=Math.abs(g.userData.rig.bones[2].quaternion.x)>0.1;
+          M.setWeightMode(true); out.disp=!!M.m.disp&&!Object.keys(M.m).includes('disp'); M.setWeightMode(false); out.noDisp=!M.m.disp;
+          M.deleteBone(); out.afterDel=M.rig.bones.length; M.clearRig(); out.cleared=(!M.m.rig||M.m.rig.bones.length===0)&&!M.m.w; const g2=__studio.stage.nodes.get(M.o.id); out.plain=!g2.userData.mesh.isSkinnedMesh;
+          return out;})()""")
+        self.assertEqual(r["bones"], 6); self.assertTrue(r["skinned"] and r["hasRig"] and r["weights"] and r["rot"] and r["disp"] and r["noDisp"] and r["cleared"] and r["plain"], r); self.assertIn("bend", r["clipNames"]); self.assertEqual(r["afterDel"], 5)
+
     def test_modelling_shapes_modifiers_and_boolean(self):
         pg = self.open("game", "blank")
         r = pg.evaluate("""(()=>{const a=__studioApi.addMesh('cube','A'); const b=__studioApi.addMesh('sphere','B'); b.position=[0.4,0.5,0]; a.position=[0,0.5,0]; __studio.stage.sync(); return [a.type,b.type]})()""")
