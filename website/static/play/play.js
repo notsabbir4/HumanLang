@@ -39,7 +39,7 @@ window.__studio = S;
 // ---------------------------------------------------------------- toast and modal
 let toastT;
 function modeler() { if (!S.modeler) S.modeler = new Modeler({ S, h, toast, commit, refreshInspector, refreshAll, addMeshObject }); return S.modeler; }
-function landscape() { if (!S.landscape) S.landscape = new Landscape({ S, h, toast, commit, refreshInspector, refreshAll }); return S.landscape; }
+function landscape() { if (!S.landscape) S.landscape = new Landscape({ S, h, toast, commit, refreshInspector, refreshAll, addObject, select }); return S.landscape; }
 const busyEdit = () => (S.modeler && S.modeler.active) || (S.landscape && S.landscape.active);
 function editShape(mode) { const o = obj(); if (!o) { toast("Click a shape first, then press Tab."); return; } if (S.playing) return; if (o.type === "terrain") { landscape().enter(o); return; } modeler().enter(o, mode); }
 function addMeshObject(name, mesh, from) { const o = C.makeObject("mesh", { name, mesh: Object.assign(ME.newMeshData(mesh), { smooth: from && from.mesh ? from.mesh.smooth : 35 }) }); S.project.objects.push(o); if (from) { o.position = from.position.slice(); o.rotation = from.rotation.slice(); o.scale = from.scale.slice(); if (from.material) o.material = JSON.parse(JSON.stringify(from.material)); } o.mesh.rev = nextRev(); S.stage.sync(); commit("separate"); return o; }

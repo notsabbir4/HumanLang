@@ -140,14 +140,20 @@ function shapeGeo(kind) {
   const g = keep(new THREE.BoxGeometry(1, 1, 1)); g.translate(0, 0.5, 0); return colored(g, 0xffffff);
 }
 function rnd(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-export function scatterParams(s) { return Object.assign({ shape: "pine", count: 2000, radius: 80, seed: 3, scaleMin: 0.8, scaleMax: 1.6, terrain: "", maxSlope: 0.6, cell: 24, distance: 160, avoid: 6, tint: "#ffffff" }, s || {}); }
+export function scatterSig(s) { const c = Object.assign({}, s || {}); if (c.points) c.points = c.points.length + ":" + (c.rev || 0); return JSON.stringify(c); }
+export function scatterParams(s) { return Object.assign({ mode: "random", points: [], shape: "pine", count: 2000, radius: 80, seed: 3, scaleMin: 0.8, scaleMax: 1.6, terrain: "", maxSlope: 0.6, cell: 24, distance: 160, avoid: 6, tint: "#ffffff" }, s || {}); }
 /** `ground(x, z)` gives the surface height at world x, z (or null off the ground); the group is positioned by the caller */
 export function makeScatter(o, ground) {
   const sp = scatterParams(o.scatter), g = new THREE.Group(), r = rnd(sp.seed), geo = shapeGeo(sp.shape);
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: sp.shape === "rock" ? 0.95 : 0.85, color: new THREE.Color(sp.tint), side: sp.shape === "grass" ? THREE.DoubleSide : THREE.FrontSide });
   const cells = new Map(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const R = sp.radius, cx = o.position[0], cz = o.position[2];
-  for (let i = 0; i < sp.count; i++) {
+  if (sp.mode === "paint") {
+    const P = sp.points || [], R2 = r;
+    for (let i = 0; i + 3 < P.length; i += 4) { const x = P[i], z = P[i + 1], s = P[i + 2], yaw = P[i + 3], lean = (R2() - 0.5) * 0.1; const y = ground ? ground(x + cx, z + cz) : 0; if (y == null) continue;
+      const key = Math.floor(x / sp.cell) + "," + Math.floor(z / sp.cell); (cells.get(key) || cells.set(key, []).get(key)).push({ x, y: y - o.position[1], z, s, yaw, lean }); }
+  }
+  for (let i = 0; i < (sp.mode === "paint" ? 0 : sp.count); i++) {
     const a = r() * Math.PI * 2, d = Math.sqrt(r()) * R, x = Math.cos(a) * d, z = Math.sin(a) * d, s = sp.scaleMin + r() * (sp.scaleMax - sp.scaleMin), yaw = r() * Math.PI * 2, lean = (r() - 0.5) * 0.12;
     if (Math.hypot(x + cx, z + cz) < sp.avoid) continue;      // keep the start area clear
     const y = ground ? ground(x + cx, z + cz) : 0; if (y == null) continue;
@@ -162,7 +168,7 @@ export function makeScatter(o, ground) {
     list.forEach((it, k) => { e.set(it.lean, it.yaw, it.lean * 0.7, "YXZ"); q.setFromEuler(e); sc.set(it.s, it.s * (0.9 + (k % 5) * 0.04), it.s); m4.compose(pos.set(it.x, it.y, it.z), q, sc); im.setMatrixAt(k, m4); c.add(pos); });
     c.multiplyScalar(1 / list.length); im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.userData.center = c; g.add(im); g.userData.cells.push(im);
   });
-  g.userData.count = sp.count; g.userData.distance = sp.distance;
+  g.userData.count = sp.mode === "paint" ? Math.floor((sp.points || []).length / 4) : sp.count; g.userData.distance = sp.distance;
   return g;
 }
 /** hide cells that are far away (the drawing of a forest costs almost nothing this way) */

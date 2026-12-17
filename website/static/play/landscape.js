@@ -8,7 +8,7 @@ const FALL = (t, k) => t <= 0 ? 0 : t >= 1 ? 1 : k === "linear" ? t : k === "sha
 export const LAND_BRUSHES = [["raise", "Raise"], ["lower", "Lower"], ["smooth", "Smooth"], ["flatten", "Flatten"], ["noise", "Rough (noise)"], ["terrace", "Terrace (steps)"], ["erode", "Erode (slides)"], ["ridge", "Mountain ridge"]];
 
 export class Landscape {
-  constructor(ctx) { this.c = ctx; this.active = false; this.cfg = { brush: "raise", radius: 12, strength: 0.5, falloff: "smooth", mode: "sculpt", layer: 0, paintErase: false, step: 2, flatH: null, flatFromClick: true, hmHeight: 30, erodeIters: 20 }; }
+  constructor(ctx) { this.c = ctx; this.active = false; this.cfg = { brush: "raise", radius: 12, strength: 0.5, falloff: "smooth", mode: "sculpt", layer: 0, paintErase: false, step: 2, flatH: null, flatFromClick: true, hmHeight: 30, erodeIters: 20, density: 0.5, spacing: 2, erase: false, slope: true, target: "" }; }
   get S() { return this.c.S; } get stage() { return this.c.S.stage; }
   enter(o) {
     if (!o || o.type !== "terrain") { this.c.toast("Pick a Terrain first (Add > Terrain)."); return; }
@@ -38,7 +38,7 @@ export class Landscape {
   save(tag) { // write the grid to the project and keep the drawn land as it is (so nothing is rebuilt)
     const t = this.o.terrain; writeEdits(t, this.E); this.g.userData.tkey = terrainSig(t); refreshTerrainHeights(this.tg); this.g.userData.heights = this.tg.userData.heights; this.stage.invalidateScatter = true; this.stage.dirty = true; this.c.commit(tag || "landscape");
   }
-  finish(quiet) { if (this.dirtyEdit) { this.dirtyEdit = false; this.save("landscape"); } }
+  finish(quiet) { if (!this.dirtyEdit) return; this.dirtyEdit = false; if (this.cfg.mode === "foliage" || this.foliageObj) { this.foliageObj = null; this.fh = null; this.stage.sync(); this.c.commit("foliage"); if (this.cfg.mode === "foliage") return; } this.save("landscape"); }
   // ------------------------------------------------------------ brushes
   hit(e) {
     const r = this.stage.renderer.domElement.getBoundingClientRect(), rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1)), this.stage.camera);
@@ -48,6 +48,7 @@ export class Landscape {
   region(x, z, r) { const n = this.E.res, k = (n - 1) / this.tp.size, u = (x + this.tp.size / 2) * k, v = (z + this.tp.size / 2) * k, rr = r * k + 1; return { i0: Math.max(0, Math.floor(u - rr)), i1: Math.min(n - 1, Math.ceil(u + rr)), j0: Math.max(0, Math.floor(v - rr)), j1: Math.min(n - 1, Math.ceil(v + rr)) }; }
   dab(x, z, sign, startH) {
     const E = this.E, n = E.res, cfg = this.cfg, r = cfg.radius, R = this.region(x, z, r), a0 = cfg.strength, d = E.delta, mode = cfg.mode === "paint" ? "paint" : cfg.brush;
+    if (cfg.mode === "foliage") return this.foliageDab(x, z, sign);
     if (mode === "paint") return this.paintDab(x, z, R);
     const tot = []; // snapshot of the totals for smoothing / erosion
     const snap = (mode === "smooth" || mode === "erode") ? (() => { const w = R.i1 - R.i0 + 1, h = R.j1 - R.j0 + 1, a = new Float32Array(w * h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) a[j * w + i] = this.total(R.i0 + i, R.j0 + j); return { a, w, h }; })() : null;
@@ -73,6 +74,29 @@ export class Landscape {
   }
   touchArea(x0, z0, x1, z1) { const m = this.tp.size / (this.E.res - 1) * 2; this.pend = this.pend ? [Math.min(this.pend[0], x0 - m), Math.min(this.pend[1], z0 - m), Math.max(this.pend[2], x1 + m), Math.max(this.pend[3], z1 + m)] : [x0 - m, z0 - m, x1 + m, z1 + m]; this.flush(); }
   flush() { if (this._fl) return; this._fl = requestAnimationFrame(() => { this._fl = 0; if (!this.active || !this.pend) return; const p = this.pend; this.pend = null; refreshTerrainArea(this.tg, p[0], p[1], p[2], p[3]); this.stage.dirty = true; }); }
+  // ------------------------------------------------------------ foliage painting (trees, rocks, grass placed by hand)
+  paintedTargets() { return this.S.project.objects.filter(o => o.type === "scatter" && o.scatter && o.scatter.mode === "paint"); }
+  target() { const list = this.paintedTargets(); return list.find(o => o.id === this.cfg.target) || list[0] || null; }
+  newFoliage(shape) {
+    const names = { pine: "Trees", rock: "Rocks", bush: "Bushes", grass: "Grass" }, o = this.c.addObject("scatter", { name: names[shape] || "Foliage", position: [0, 0, 0], scatter: { mode: "paint", points: [], shape, count: 0, radius: 1000, seed: 3, scaleMin: shape === "grass" ? 0.35 : 0.8, scaleMax: shape === "grass" ? 0.7 : 1.6, terrain: this.o.id, maxSlope: 0.7, cell: 24, distance: shape === "grass" ? 80 : 200, avoid: 0, tint: "#ffffff" } });
+    this.cfg.target = o.id; this.cfg.spacing = shape === "grass" ? 0.5 : shape === "rock" ? 3 : 2.5; this.c.select && this.c.select(this.o.id); this.ui();
+  }
+  foliageDab(x, z, sign) {
+    const sc = this.target(); if (!sc) { if (!this.warned) { this.warned = true; this.c.toast("Add foliage first (a tree, rock or grass button)."); } return; }
+    const cfg = this.cfg, S = sc.scatter, tpos = this.o.position, ox = tpos[0] + x - sc.position[0], oz = tpos[2] + z - sc.position[2], r = cfg.radius, P = S.points, erase = cfg.erase || sign < 0;
+    if (erase) { const keep = []; let n = 0; for (let i = 0; i < P.length; i += 4) { if (Math.hypot(P[i] - ox, P[i + 1] - oz) < r) { n++; continue; } keep.push(P[i], P[i + 1], P[i + 2], P[i + 3]); } if (n) { S.points = keep; this.foliageTouch(sc); } return; }
+    const sp = Math.max(0.2, cfg.spacing), cell = sp, key = (a, b) => Math.floor(a / cell) + "," + Math.floor(b / cell);
+    if (!this.fh || this.fh.id !== sc.id || this.fh.n !== P.length) { const m = new Map(); for (let i = 0; i < P.length; i += 4) { const k = key(P[i], P[i + 1]); (m.get(k) || m.set(k, []).get(k)).push(i); } this.fh = { id: sc.id, m, n: P.length }; }
+    const tries = Math.min(80, Math.max(1, Math.round(cfg.density * r * r * 0.25))), ground = this.stage.groundFor ? this.stage.groundFor(sc) : null; let added = 0;
+    for (let t = 0; t < tries && P.length < 240000; t++) {
+      const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r, px = ox + Math.cos(a) * d, pz = oz + Math.sin(a) * d; let ok = true, cx = Math.floor(px / cell), cz = Math.floor(pz / cell);
+      for (let i = -1; i <= 1 && ok; i++) for (let j = -1; j <= 1 && ok; j++) { const l = this.fh.m.get((cx + i) + "," + (cz + j)); if (l) for (const q of l) if (Math.hypot(P[q] - px, P[q + 1] - pz) < sp) { ok = false; break; } }
+      if (!ok) continue; if (ground && cfg.slope) { const wx = px + sc.position[0], wz = pz + sc.position[2], y0 = ground.fn(wx, wz); if (y0 == null) continue; const sl = Math.hypot(ground.fn(wx + 1, wz) - ground.fn(wx - 1, wz), ground.fn(wx, wz + 1) - ground.fn(wx, wz - 1)) / 2; if (sl > S.maxSlope) continue; }
+      const s = S.scaleMin + Math.random() * (S.scaleMax - S.scaleMin), idx = P.length; P.push(Math.round(px * 100) / 100, Math.round(pz * 100) / 100, Math.round(s * 100) / 100, Math.round(Math.random() * 628) / 100); const k = key(px, pz); (this.fh.m.get(k) || this.fh.m.set(k, []).get(k)).push(idx); added++;
+    }
+    if (added) { this.fh.n = P.length; this.foliageTouch(sc); }
+  }
+  foliageTouch(sc) { this.dirtyEdit = true; this.foliageObj = sc; sc.scatter.rev = (sc.scatter.rev || 0) + 1; if (this._ff) return; this._ff = requestAnimationFrame(() => { this._ff = 0; const n = this.stage.nodes.get(sc.id); if (n && this.active) this.stage.updateNode(n, sc); this.stage.dirty = true; }); }
   // ------------------------------------------------------------ pointer
   ringAt(h) { if (!h) { this.ring.visible = false; return; } this.ring.visible = true; this.ringHolder.position.copy(h.world).add(new THREE.Vector3(0, 0.15, 0)); this.ring.scale.setScalar(this.cfg.radius); this.stage.dirty = true; }
   pdown(e) {
@@ -123,7 +147,7 @@ export class Landscape {
     const rg = (label, get, set, min, max, step) => { const out = h("output", {}, ""), inp = h("input", { type: "range", min, max, step, value: get() }); out.textContent = Math.round(get() * 100) / 100; inp.oninput = () => { set(parseFloat(inp.value)); out.textContent = Math.round(parseFloat(inp.value) * 100) / 100; }; return h("label", { class: "mrng" }, h("span", {}, label), inp, out); };
     const fld = (label, get, set, min, max, step, title) => h("label", { class: "mnum", title: title || label }, h("span", {}, label), h("input", { type: "number", min, max, step, value: get(), onchange: e => { const v = parseFloat(e.target.value); if (isFinite(v)) set(v); } }));
     const kids = [h("div", { class: "mtitle" }, h("span", {}, this.o.name + " · Landscape"), h("button", { class: "mdone", title: "Finish (Tab)", onclick: () => this.exit() }, "Done"))];
-    kids.push(row(b("Sculpt", "Shape the ground", () => { cfg.mode = "sculpt"; this.ui(); }, cfg.mode === "sculpt"), b("Paint", "Paint ground layers", () => { cfg.mode = "paint"; this.ui(); }, cfg.mode === "paint")));
+    kids.push(row(b("Sculpt", "Shape the ground", () => { cfg.mode = "sculpt"; this.ui(); }, cfg.mode === "sculpt"), b("Paint", "Paint ground layers", () => { cfg.mode = "paint"; this.ui(); }, cfg.mode === "paint"), b("Foliage", "Plant trees, rocks and grass by hand", () => { cfg.mode = "foliage"; this.warned = false; this.ui(); }, cfg.mode === "foliage")));
     const falloff = h("label", { class: "mrng" }, h("span", {}, "Edge"), h("select", { onchange: e => { cfg.falloff = e.target.value; } }, [["smooth", "Soft"], ["linear", "Linear"], ["sharp", "Sharp"], ["constant", "Flat"]].map(([k, n]) => h("option", { value: k, selected: k === cfg.falloff }, n))));
     if (cfg.mode === "sculpt") {
       kids.push(sec("Brush", h("select", { onchange: e => { cfg.brush = e.target.value; this.ui(); } }, LAND_BRUSHES.map(([k, n]) => h("option", { value: k, selected: k === cfg.brush }, n))), row(rg("Size (m)", () => cfg.radius, v => { cfg.radius = v; }, 1, Math.max(20, t.size / 4), 0.5)), row(rg("Strength", () => cfg.strength, v => { cfg.strength = v; }, 0.05, 1, 0.05)), row(falloff),
@@ -134,6 +158,13 @@ export class Landscape {
         row(b("Raise all +5", "Move the whole ground up", () => this.levelAll(5)), b("Lower all -5", "Move the whole ground down", () => this.levelAll(-5)), b("Flatten to 0", "Make everything flat at height 0", () => this.flattenAll(0))),
         row(b("Import height picture", "A grey picture: white is high, black is low", () => this.pick()), fld("White = (m)", () => cfg.hmHeight, v => { cfg.hmHeight = v; }, 1, 2000, 1), b("Export picture", "Save the ground as a grey picture", () => this.exportHeightmap())),
         row(b("Reset edits", "Throw away all sculpting and painting", () => this.resetEdits()))));
+    } else if (cfg.mode === "foliage") {
+      const list = this.paintedTargets(), cur = this.target(), sc = cur && cur.scatter;
+      kids.push(sec("Plant", row(b("+ Trees", "A new group of hand-placed pine trees", () => this.newFoliage("pine")), b("+ Rocks", "A new group of hand-placed rocks", () => this.newFoliage("rock")), b("+ Bushes", "A new group of hand-placed bushes", () => this.newFoliage("bush")), b("+ Grass", "A new group of hand-placed grass", () => this.newFoliage("grass"))),
+        list.length ? row(h("label", { class: "mrng" }, h("span", {}, "Painting"), h("select", { onchange: e => { cfg.target = e.target.value; this.fh = null; this.ui(); } }, list.map(o => h("option", { value: o.id, selected: cur && o.id === cur.id }, o.name + " (" + Math.floor((o.scatter.points || []).length / 4) + ")"))))) : h("div", { class: "mhint" }, "Press a + button to make a group, then paint on the land."),
+        ...(sc ? [row(h("select", { onchange: e => { sc.shape = e.target.value; this.stage.sync(); this.c.commit("foliage"); } }, [["pine", "Pine trees"], ["rock", "Rocks"], ["bush", "Bushes"], ["grass", "Grass tufts"], ["cube", "Cubes"], ["sphere", "Spheres"]].map(([k, n]) => h("option", { value: k, selected: k === sc.shape }, n)))), row(rg("Smallest", () => sc.scaleMin, v => { sc.scaleMin = v; }, 0.1, 4, 0.05), rg("Biggest", () => sc.scaleMax, v => { sc.scaleMax = v; }, 0.1, 6, 0.05))] : [])));
+      kids.push(sec("Brush", row(rg("Size (m)", () => cfg.radius, v => { cfg.radius = v; }, 1, Math.max(20, t.size / 4), 0.5)), row(rg("Density", () => cfg.density, v => { cfg.density = v; }, 0.05, 2, 0.05)), row(fld("Space between (m)", () => cfg.spacing, v => { cfg.spacing = v; }, 0.1, 50, 0.1, "Nothing is planted closer than this")),
+        row(h("label", { class: "mchk" }, h("input", { type: "checkbox", checked: cfg.slope, onchange: e => { cfg.slope = e.target.checked; } }), h("span", {}, "Skip steep ground")), b(cfg.erase ? "Erasing" : "Erase", "Remove plants under the brush (Ctrl also erases)", () => { cfg.erase = !cfg.erase; this.ui(); }, cfg.erase)), h("div", { class: "mhint" }, "Drag over the land to plant. Hold still to plant more. Ctrl erases.")));
     } else {
       const L = t.layers && t.layers.length === 4 ? t.layers : LAYER_DEFAULTS;
       kids.push(sec("Layers", ...L.map((l, i) => row(h("button", { class: "mbtn" + (cfg.layer === i && !cfg.paintErase ? " on" : ""), title: "Paint with this layer", onclick: () => { cfg.layer = i; cfg.paintErase = false; this.ui(); } }, l.name), h("input", { type: "color", value: l.color, title: "Colour of " + l.name, onchange: e => { t.layers = L.map((x, k) => k === i ? Object.assign({}, x, { color: e.target.value }) : Object.assign({}, x)); this.g.userData.tkey = null; this.recolour(); } }))),

@@ -18,7 +18,7 @@ import { applyRig } from "./meshrig.js";
 import { GameUI } from "./ui.js";
 import { Particles } from "./particles.js";
 import { makeMannequin, Rig } from "./anim.js";
-import { terrainSig, makeTerrain, makeScatter, updateTerrainLOD, updateScatterLOD, autoLOD } from "./world.js";
+import { scatterSig, terrainSig, makeTerrain, makeScatter, updateTerrainLOD, updateScatterLOD, autoLOD } from "./world.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -221,7 +221,7 @@ export class Stage {
       return;
     }
     if (o.type === "scatter") {
-      const terr = this.groundFor(o), key = JSON.stringify([o.scatter, o.position, terr ? terr.key : ""]);
+      const terr = this.groundFor(o), key = JSON.stringify([scatterSig(o.scatter), o.position, terr ? terr.key : ""]);
       if (g.userData.skey !== key) { g.userData.skey = key; const h = g.userData.holder; h.clear(); const grp = makeScatter(o, terr ? terr.fn : null); h.add(grp); g.userData.scatterGroup = grp; g.userData.noShadowToggle = 1; }
       g.position.set(o.position[0], o.position[1], o.position[2]); g.scale.set(1, 1, 1); g.rotation.set(0, 0, 0);
       const gp = g.userData.scatterGroup; if (gp) gp.traverse(c => { if (c.isInstancedMesh) { c.material.envMapIntensity = s.environment; c.receiveShadow = !!s.shadows; } });
