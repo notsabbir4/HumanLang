@@ -18,7 +18,7 @@ import { applyRig } from "./meshrig.js";
 import { GameUI } from "./ui.js";
 import { Particles } from "./particles.js";
 import { makeMannequin, Rig } from "./anim.js";
-import { makeTerrain, makeScatter, updateTerrainLOD, updateScatterLOD, autoLOD } from "./world.js";
+import { terrainSig, makeTerrain, makeScatter, updateTerrainLOD, updateScatterLOD, autoLOD } from "./world.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -212,7 +212,7 @@ export class Stage {
       this.dirty = true; return;
     }
     if (o.type === "terrain") {
-      const key = JSON.stringify(o.terrain || {});
+      const key = terrainSig(o.terrain);
       if (g.userData.tkey !== key) {
         g.userData.tkey = key; const h = g.userData.holder; h.clear(); const t = makeTerrain(o); h.add(t); g.userData.heights = t.userData.heights; g.userData.heightAt = t.userData.heightAt; g.userData.terrainGroup = t; this.invalidateScatter = true;
       }
@@ -264,7 +264,7 @@ export class Stage {
     const want = (o.scatter && o.scatter.terrain) || "", t = this.project.objects.filter(x => x.type === "terrain" && x.visible !== false && (want ? x.id === want : true))[0];
     if (!t) return null; const g = this.nodes.get(t.id); if (!g || !g.userData.heightAt) { this.invalidateScatter = true; return null; }
     const px = t.position[0], py = t.position[1], pz = t.position[2], half = (t.terrain && t.terrain.size || 200) / 2;
-    return { key: t.id + JSON.stringify(t.terrain || {}) + t.position.join(","), fn: (x, z) => (Math.abs(x - px) > half || Math.abs(z - pz) > half) ? null : g.userData.heightAt(x - px, z - pz) + py };
+    return { key: t.id + terrainSig(t.terrain) + t.position.join(","), fn: (x, z) => (Math.abs(x - px) > half || Math.abs(z - pz) > half) ? null : g.userData.heightAt(x - px, z - pz) + py };
   }
   /** height of the ground at x, z (null if there is none), for placing things */
   groundAt(x, z) { const t = this.groundFor({ scatter: {} }); return t ? t.fn(x, z) : null; }
@@ -386,7 +386,7 @@ export class Stage {
   /** the first terrain as a picture of heights, so graphics-card particles can land on hills */
   fxTerrainTex() {
     const o = this.project.objects.find(x => x.type === "terrain" && x.visible !== false), g = o && this.nodes.get(o.id); if (!g || !g.userData.heightAt) return null;
-    const key = JSON.stringify([o.terrain, o.position]); if (this._terK === key && this._terT) return this._terT;
+    const key = terrainSig(o.terrain) + o.position.join(","); if (this._terK === key && this._terT) return this._terT;
     const N = 192, size = (o.terrain && o.terrain.size) || 100, x0 = o.position[0] - size / 2, z0 = o.position[2] - size / 2, data = new Float32Array(N * N);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) data[j * N + i] = g.userData.heightAt(((i + 0.5) / N - 0.5) * size, ((j + 0.5) / N - 0.5) * size) + o.position[1];
     const tex = new THREE.DataTexture(data, N, N, THREE.RedFormat, THREE.FloatType); tex.minFilter = tex.magFilter = THREE.NearestFilter; tex.needsUpdate = true; this._terK = key; return (this._terT = { tex, x0, z0, size });

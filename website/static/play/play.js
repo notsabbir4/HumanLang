@@ -7,6 +7,7 @@ import { Stage } from "./stage.js";
 import { openUIDesigner } from "./uidesign.js";
 import { mountFlow } from "./flow.js";
 import * as ME from "./meshedit.js";
+import { Landscape } from "./landscape.js";
 import { Modeler, toMesh, booleanOp, applyScale, originToCenter, exportOBJ, nextRev } from "./modeler.js";
 const HS = () => self.HLScript;
 
@@ -38,7 +39,9 @@ window.__studio = S;
 // ---------------------------------------------------------------- toast and modal
 let toastT;
 function modeler() { if (!S.modeler) S.modeler = new Modeler({ S, h, toast, commit, refreshInspector, refreshAll, addMeshObject }); return S.modeler; }
-function editShape(mode) { const o = obj(); if (!o) { toast("Click a shape first, then press Tab."); return; } if (S.playing) return; modeler().enter(o, mode); }
+function landscape() { if (!S.landscape) S.landscape = new Landscape({ S, h, toast, commit, refreshInspector, refreshAll }); return S.landscape; }
+const busyEdit = () => (S.modeler && S.modeler.active) || (S.landscape && S.landscape.active);
+function editShape(mode) { const o = obj(); if (!o) { toast("Click a shape first, then press Tab."); return; } if (S.playing) return; if (o.type === "terrain") { landscape().enter(o); return; } modeler().enter(o, mode); }
 function addMeshObject(name, mesh, from) { const o = C.makeObject("mesh", { name, mesh: Object.assign(ME.newMeshData(mesh), { smooth: from && from.mesh ? from.mesh.smooth : 35 }) }); S.project.objects.push(o); if (from) { o.position = from.position.slice(); o.rotation = from.rotation.slice(); o.scale = from.scale.slice(); if (from.material) o.material = JSON.parse(JSON.stringify(from.material)); } o.mesh.rev = nextRev(); S.stage.sync(); commit("separate"); return o; }
 function addMesh(kind, name) { const o = addObject("mesh", { name: name || kind[0].toUpperCase() + kind.slice(1), mesh: ME.newMeshData(ME.PRIMITIVES[kind]()) }); o.mesh.smooth = (kind === "cube" || kind === "plane" || kind === "grid" || kind === "circle") ? 35 : 60; o.mesh.rev = nextRev(); S.stage.sync(); S.tab = "mesh"; refreshInspector(); return o; }
 function toast(msg, ms) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), ms || 2600); }
@@ -155,7 +158,7 @@ function openFileDialog() {
 function stopEverything() { if (S.stage) { S.tlPlaying = false; S.stage.stopPlay(); } }
 function openProject(p, fresh) {
   if (!p.id) p.id = C.uid();
-  stopEverything(); if (S.modeler && S.modeler.active) S.modeler.exit(true); S.modeler = null;
+  stopEverything(); if (S.modeler && S.modeler.active) S.modeler.exit(true); S.modeler = null; if (S.landscape && S.landscape.active) S.landscape.exit(true); S.landscape = null;
   if (S.stage) { S.stage.dispose(); S.stage = null; $("#stage").innerHTML = ""; }
   closeModal();
   S.project = p; S.sel = null; S.time = 0; S.camView = false; S.selKey = null; S.undo = []; S.redo = []; S.cur = JSON.stringify(strip(p)); S.tab = "object"; S.playing = false;
@@ -191,7 +194,7 @@ function commit(tag) {
 function restore(json) {
   const keepAssets = S.project.assets, p = JSON.parse(json); p.assets = keepAssets; S.project = p; S.stage.project = p; S.cur = json;
   if (S.sel && !p.objects.some(o => o.id === S.sel)) S.sel = null;
-  S.stage.sync(); if (S.modeler && S.modeler.active) S.modeler.rebind(); if (p.kind === "movie") applyTime(); refreshAll(); if (p.kind === "game") buildBottom(); autosave(); updUndoBtns();
+  S.stage.sync(); if (S.modeler && S.modeler.active) S.modeler.rebind(); if (S.landscape && S.landscape.active) S.landscape.rebind(); if (p.kind === "movie") applyTime(); refreshAll(); if (p.kind === "game") buildBottom(); autosave(); updUndoBtns();
 }
 function undo() { if (!S.undo.length) return; S.redo.push(S.cur); restore(S.undo.pop()); S.lastTag = ""; }
 function redo() { if (!S.redo.length) return; S.undo.push(S.cur); restore(S.redo.pop()); S.lastTag = ""; }
@@ -246,7 +249,7 @@ function addObject(type, over) {
   S.stage.sync(); commit("add"); select(o.id); return o;
 }
 function deleteSel() {
-  if (S.modeler && S.modeler.active) return;
+  if (busyEdit()) return;
   if (S.selKey) { C.removeKey(S.project.anim, S.selKey.id, S.selKey.prop, S.selKey.t); S.selKey = null; applyTime(true); commit("key"); refreshAll(); return; }
   const o = obj(); if (!o) return;
   S.project.objects = S.project.objects.filter(x => x !== o); delete S.project.anim.tracks[o.id]; S.project.anim.cuts = S.project.anim.cuts.filter(c => c.id !== o.id);
@@ -669,6 +672,7 @@ function panelTerrain(ins) {
     rangeField("Height", () => t.height, v => { t.height = v; ch(); }, 1, 120, 1), rangeField("Hill size (small = big hills)", () => t.scale * 1000, v => { t.scale = v / 1000; ch(); }, 2, 40, 0.5),
     rangeField("Detail", () => t.octaves, v => { t.octaves = v; ch(); }, 1, 8, 1), numField("Seed (a different land)", () => t.seed, v => { t.seed = Math.round(v); ch(); }, { step: 1 }),
     rangeField("Flat area in the middle", () => t.flat, v => { t.flat = v; ch(); }, 0, 80, 1),
+    h("div", { class: "chips" }, h("button", { class: "btn pri", onclick: () => editShape() }, "Sculpt and paint the land (Tab)")),
     h("p", { class: "muted" }, "Big lands are cut into pieces that become simpler with distance, so even 4 km stays smooth. Colours follow height and slope; the Material tab tints them. Heavy lands need a strong graphics card.")));
 }
 function addEffect(k) {
@@ -1280,7 +1284,7 @@ function setupViewportInput() {
   const el = $("#stage");
   // grab an object and drag it: it sticks to the mouse pointer, drawn on every move (hold Shift to lift it up and down)
   el.addEventListener("pointerdown", e => {
-    const st = S.stage; if (e.button !== 0 || S.playing || !st || S.camView || (S.modeler && S.modeler.active) || S.tool !== "translate" || (S.tc && (S.tc.axis || S.tc.dragging))) return;
+    const st = S.stage; if (e.button !== 0 || S.playing || !st || S.camView || busyEdit() || S.tool !== "translate" || (S.tc && (S.tc.axis || S.tc.dragging))) return;
     const r = st.renderer.domElement.getBoundingClientRect(), nx = ((e.clientX - r.left) / r.width) * 2 - 1, ny = -(((e.clientY - r.top) / r.height) * 2 - 1);
     const id = st.pick(nx, ny); if (!id) return; const g = st.nodes.get(id); if (!g) return;
     const cam = st.editCam, ray = new THREE.Raycaster(); ray.setFromCamera({ x: nx, y: ny }, cam);
@@ -1305,7 +1309,7 @@ function setupViewportInput() {
   let down = null;
   el.addEventListener("pointerdown", e => { if (e.button === 0) down = { x: e.clientX, y: e.clientY, t: Date.now() }; });
   el.addEventListener("pointerup", e => {
-    if (!down || S.playing || !S.stage || S.tc.dragging || S.justDragged || (S.modeler && S.modeler.active)) { down = null; return; }
+    if (!down || S.playing || !S.stage || S.tc.dragging || S.justDragged || busyEdit()) { down = null; return; }
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = Date.now() - down.t; down = null;
     if (moved > 4 || dt > 500 || S.camView) return;
     const r = S.stage.renderer.domElement.getBoundingClientRect();
@@ -1357,4 +1361,4 @@ function boot() {
   window.__studioReady = true;
 }
 boot();
-window.__studioApi = { addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
+window.__studioApi = { landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };

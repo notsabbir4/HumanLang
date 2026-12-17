@@ -5,12 +5,41 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 // ---- noise -------------------------------------------------------------------------------------------------------------
 function hash(ix, iz, seed) { let h = (ix * 374761393 + iz * 668265263 + seed * 2147483647) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
-function vnoise(x, z, seed) {
+export function vnoise(x, z, seed) {
   const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
   const a = hash(ix, iz, seed), b = hash(ix + 1, iz, seed), c = hash(ix, iz + 1, seed), d = hash(ix + 1, iz + 1, seed);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 export function terrainParams(t) { return Object.assign({ size: 200, height: 14, scale: 0.012, octaves: 5, seed: 1, flat: 0.0, water: -100 }, t || {}); }
+// ---- hand-made changes on top of the noise: a grid of height changes and a grid of paint (4 layers) ---------------------------------
+export const LAYER_DEFAULTS = [{ name: "Grass", color: "#4f8a38" }, { name: "Dirt", color: "#7a5a3a" }, { name: "Rock", color: "#7d786f" }, { name: "Sand", color: "#cdb98a" }];
+function b64ToBytes(b) { const s = atob(b), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+function bytesToB64(a) { let s = ""; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); }
+/** the saved edits of a terrain as live arrays. res = points along one side (0 when nothing was edited). Heights are saved in centimetres */
+export function readEdits(t) {
+  const res = t && t.res > 1 ? t.res : 0, e = { res, delta: null, paint: null }; if (!res) return e;
+  e.delta = new Float32Array(res * res); if (t.delta) { const b = b64ToBytes(t.delta), v = new Int16Array(b.buffer, b.byteOffset, Math.floor(b.length / 2)); for (let i = 0; i < Math.min(v.length, e.delta.length); i++) e.delta[i] = v[i] / 100; }
+  if (t.paint) { const b = b64ToBytes(t.paint); e.paint = new Uint8Array(res * res * 4); e.paint.set(b.subarray(0, e.paint.length)); }
+  return e;
+}
+export function writeEdits(t, e) {
+  const v = new Int16Array(e.delta.length); for (let i = 0; i < v.length; i++) v[i] = Math.max(-32768, Math.min(32767, Math.round(e.delta[i] * 100)));
+  t.res = e.res; t.delta = bytesToB64(new Uint8Array(v.buffer)); if (e.paint) { let any = false; for (let i = 0; i < e.paint.length; i++) if (e.paint[i]) { any = true; break; } t.paint = any ? bytesToB64(e.paint) : ""; } else t.paint = ""; t.rev = (t.rev || 0) + 1;
+}
+export function newEdits(tp) { const res = Math.min(257, Math.max(65, Math.round(tp.size / 1.5) + 1)); return { res, delta: new Float32Array(res * res), paint: null }; }
+/** a short text that changes whenever the land changes (without the big saved grids) */
+export function terrainSig(t) { const c = Object.assign({}, t || {}); if (c.delta) c.delta = c.delta.length + ":" + (c.rev || 0); if (c.paint) c.paint = c.paint.length + ":" + (c.rev || 0); return JSON.stringify(c); }
+function gridAt(e, tp, x, z) { // 0..res-1 grid position of local x, z
+  const u = (x / tp.size + 0.5) * (e.res - 1), v = (z / tp.size + 0.5) * (e.res - 1); return [u, v];
+}
+function sampleDelta(e, tp, x, z) {
+  let [u, v] = gridAt(e, tp, x, z); const R = e.res - 1; u = Math.max(0, Math.min(R, u)); v = Math.max(0, Math.min(R, v)); const i = Math.min(R - 1, Math.floor(u)), j = Math.min(R - 1, Math.floor(v)), fu = u - i, fv = v - j, d = e.delta, n = e.res;
+  const a = d[j * n + i], b = d[j * n + i + 1], c = d[(j + 1) * n + i], f = d[(j + 1) * n + i + 1]; return a + (b - a) * fu + (c - a) * fv + (a - b - c + f) * fu * fv;
+}
+function samplePaint(e, tp, x, z) {
+  if (!e.paint) return null; let [u, v] = gridAt(e, tp, x, z); const R = e.res - 1; u = Math.max(0, Math.min(R, u)); v = Math.max(0, Math.min(R, v)); const i = Math.min(R - 1, Math.floor(u)), j = Math.min(R - 1, Math.floor(v)), fu = u - i, fv = v - j, p = e.paint, n = e.res, out = [0, 0, 0, 0];
+  for (let k = 0; k < 4; k++) { const a = p[(j * n + i) * 4 + k], b = p[(j * n + i + 1) * 4 + k], c = p[((j + 1) * n + i) * 4 + k], d = p[((j + 1) * n + i + 1) * 4 + k]; out[k] = (a + (b - a) * fu + (c - a) * fv + (a - b - c + d) * fu * fv) / 255; } return out;
+}
 /** the ground height at x, z (local to the terrain) */
 export function makeHeightFn(tp) {
   const p = terrainParams(tp);
@@ -27,21 +56,22 @@ export function makeHeightFn(tp) {
 
 // ---- terrain ----------------------------------------------------------------------------------------------------------------
 const LEVELS = [48, 24, 12, 6];   // squares along the side of one piece, for near ... far
-function colorAt(h, slope, tp) {
+function colorAt(h, slope, tp, paint) {
   // sand near water level, grass, rock on steep ground, snow high up
   const t = h / Math.max(1, tp.height);
   let c = new THREE.Color(0x5f8f3e).lerp(new THREE.Color(0x3f6b2a), Math.min(1, Math.max(0, t * 0.8 + 0.3)));
   if (t < -0.55) c = new THREE.Color(0xc9b784);
   if (slope > 0.32) c = c.lerp(new THREE.Color(0x7d786f), Math.min(1, (slope - 0.32) * 4));
   if (t > 0.62) c = c.lerp(new THREE.Color(0xf2f5f7), Math.min(1, (t - 0.62) * 5));
+  if (paint) { const sum = paint[0] + paint[1] + paint[2] + paint[3]; if (sum > 0.001) { const L = (tp.layers && tp.layers.length === 4 ? tp.layers : LAYER_DEFAULTS), m = new THREE.Color(0, 0, 0); for (let k = 0; k < 4; k++) m.add(new THREE.Color(L[k].color).multiplyScalar(paint[k] / sum)); c = c.lerp(m, Math.min(1, sum)); } }
   return c;
 }
-function pieceGeometry(hf, tp, x0, z0, w, seg) {
+function pieceGeometry(hf, tp, x0, z0, w, seg, pf) {
   const skirt = Math.max(1.5, tp.height * 0.12), n = seg + 1, pos = [], col = [], idx = [], nor = [];
   const e = w / seg * 0.5;
   function vert(x, z, drop) {
     const y = hf(x, z), dx = (hf(x + e, z) - hf(x - e, z)) / (2 * e), dz = (hf(x, z + e) - hf(x, z - e)) / (2 * e), nl = Math.hypot(dx, 1, dz);
-    pos.push(x, y - drop, z); nor.push(-dx / nl, 1 / nl, -dz / nl); const c = colorAt(y, Math.hypot(dx, dz), tp); col.push(c.r, c.g, c.b);
+    pos.push(x, y - drop, z); nor.push(-dx / nl, 1 / nl, -dz / nl); const c = colorAt(y, Math.hypot(dx, dz), tp, pf ? pf(x, z) : null); col.push(c.r, c.g, c.b);
   }
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) vert(x0 + w * i / seg, z0 + w * j / seg, 0);
   for (let j = 0; j < seg; j++) for (let i = 0; i < seg; i++) { const a = j * n + i, b = a + 1, c = a + n, d = c + 1; idx.push(a, c, b, b, c, d); }
@@ -61,24 +91,24 @@ function pieceGeometry(hf, tp, x0, z0, w, seg) {
 
 /** a terrain: a group of pieces, each with 4 levels of detail that are made when first needed */
 export function makeTerrain(o) {
-  const tp = terrainParams(o.terrain), hf = makeHeightFn(tp), g = new THREE.Group();
+  const tp = terrainParams(o.terrain), edit = readEdits(o.terrain), base = makeHeightFn(tp), hf = edit.res ? (x, z) => base(x, z) + sampleDelta(edit, tp, x, z) : base, pf = edit.res && edit.paint ? (x, z) => samplePaint(edit, tp, x, z) : null, g = new THREE.Group();
   const pieces = Math.max(2, Math.min(24, Math.round(tp.size / 60))), w = tp.size / pieces, half = tp.size / 2;
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
-  g.userData.terrain = { tp, hf, pieces: [], mat };
+  g.userData.terrain = { tp, hf, base, edit, pieces: [], mat, pf: () => (edit.res && edit.paint) ? ((x, z) => samplePaint(edit, tp, x, z)) : null };
   for (let j = 0; j < pieces; j++) for (let i = 0; i < pieces; i++) {
     const x0 = -half + i * w, z0 = -half + j * w, cx = x0 + w / 2, cz = z0 + w / 2;
     const m = new THREE.Mesh(new THREE.BufferGeometry(), mat); m.castShadow = true; m.receiveShadow = true;
-    m.userData = { x0, z0, w, cx, cz, geos: [], level: -1, tp, hf };
+    m.userData = { x0, z0, w, cx, cz, geos: [], level: -1, tp, hf, pf, T: g.userData.terrain };
     m.matrixAutoUpdate = false; g.add(m); g.userData.terrain.pieces.push(m);
     setLevel(m, 0);
   }
-  g.userData.heightAt = (x, z) => hf(x, z);
+  g.userData.heightAt = (x, z) => g.userData.terrain.hf(x, z);
   g.userData.heights = heightsFor(tp, hf);
   return g;
 }
 function setLevel(m, lv) {
   const u = m.userData; if (u.level === lv) return;
-  if (!u.geos[lv]) u.geos[lv] = pieceGeometry(u.hf, u.tp, u.x0, u.z0, u.w, LEVELS[lv]);
+  if (!u.geos[lv]) u.geos[lv] = pieceGeometry(u.hf, u.tp, u.x0, u.z0, u.w, LEVELS[lv], u.T.pf());
   m.geometry = u.geos[lv]; u.level = lv;
 }
 function heightsFor(tp, hf) {
@@ -170,3 +200,18 @@ export async function autoLOD(root, camLike) {
   }
   return stats;
 }
+
+// ---- live editing of a terrain (used by the landscape tools) ---------------------------------------------------------------------------
+export function terrainEditable(g) { const T = g.userData.terrain; return T && T.edit; }
+/** make the saved-grid editable (a terrain that was never edited gets an empty grid) and keep drawing from it */
+export function enableTerrainEdit(g) {
+  const T = g.userData.terrain; if (T.edit.res) return T.edit; const e = newEdits(T.tp); T.edit.res = e.res; T.edit.delta = e.delta; T.edit.paint = null;
+  T.hf = (x, z) => T.base(x, z) + sampleDelta(T.edit, T.tp, x, z); T.pieces.forEach(m => { m.userData.hf = T.hf; }); return T.edit;
+}
+export function ensurePaint(g) { const T = g.userData.terrain, e = enableTerrainEdit(g); if (!e.paint) e.paint = new Uint8Array(e.res * e.res * 4); return e; }
+/** the pieces that touch the square (x0..x1, z0..z1) are drawn again */
+export function refreshTerrainArea(g, x0, z0, x1, z1) {
+  const T = g.userData.terrain; T.pieces.forEach(m => { const u = m.userData; if (u.x0 > x1 || u.x0 + u.w < x0 || u.z0 > z1 || u.z0 + u.w < z0) return; const lv = u.level; u.geos.forEach(ge => ge && ge.dispose()); u.geos = []; u.level = -1; setLevel(m, Math.max(0, lv)); });
+}
+export function refreshTerrainHeights(g) { const T = g.userData.terrain; g.userData.heights = heightsFor(T.tp, T.hf); return g.userData.heights; }
+export { sampleDelta, samplePaint, gridAt };

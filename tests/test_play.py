@@ -456,6 +456,22 @@ class Browser(unittest.TestCase):
           return out;})()""")
         self.assertEqual(r["bones"], 6); self.assertTrue(r["skinned"] and r["hasRig"] and r["weights"] and r["rot"] and r["disp"] and r["noDisp"] and r["cleared"] and r["plain"], r); self.assertIn("bend", r["clipNames"]); self.assertEqual(r["afterDel"], 5)
 
+    def test_landscape_sculpt_and_paint(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addObject('terrain',{name:'Land'})"); pg.wait_for_timeout(500)
+        pg.keyboard.press("Tab"); pg.wait_for_timeout(800)
+        r = pg.evaluate("""(()=>{const L=__studio.landscape||__studio.S&&__studio.S.landscape, out={}; out.active=L&&L.active; if(!L||!L.active) return out;
+          const g=__studio.stage.nodes.get(L.o.id), h0=g.userData.heightAt(30,30); L.cfg.brush='raise'; L.cfg.strength=1; L.cfg.radius=20; L.stroke={sign:1}; for(let i=0;i<5;i++) L.dab(30,30,1,0);
+          L.stroke=null; L.finish(); const h1=g.userData.heightAt(30,30); out.raised=h1-h0; out.saved=!!L.o.terrain.delta&&L.o.terrain.res>1;
+          L.cfg.brush='lower'; for(let i=0;i<5;i++) L.dab(30,30,1,0); L.finish(); out.lowered=h1-g.userData.heightAt(30,30);
+          L.cfg.brush='flatten'; L.cfg.flatFromClick=true; L.dab(30,30,1,3); L.dab(30,30,1,3); L.dab(30,30,1,3); out.flat=Math.abs(g.userData.heightAt(30,30)-3)<2;
+          L.cfg.brush='smooth'; L.dab(30,30,1,0); L.cfg.brush='terrace'; L.dab(30,30,1,0); L.cfg.brush='erode'; L.dab(30,30,1,0); L.cfg.brush='noise'; L.dab(30,30,1,0); L.cfg.brush='ridge'; L.dab(30,30,1,0);
+          L.cfg.mode='paint'; L.cfg.layer=2; L.dab(-30,-30,1,0); out.paint=!!L.E.paint&&L.E.paint.some(v=>v>0); L.finish(); out.paintSaved=!!L.o.terrain.paint;
+          L.autoPaint(); L.smoothAll(); L.erodeAll(); out.heights=!!g.userData.heights;
+          const n=__studio.project.objects.length; L.exit(); out.exited=!L.active; return out;})()""")
+        self.assertTrue(r["active"], r); self.assertGreater(r["raised"], 0.3); self.assertGreater(r["lowered"], 0.2); self.assertTrue(r["saved"] and r["flat"] and r["paint"] and r["paintSaved"] and r["heights"] and r["exited"], r)
+        pg.keyboard.press("Control+z"); pg.wait_for_timeout(300)
+
     def test_modelling_shapes_modifiers_and_boolean(self):
         pg = self.open("game", "blank")
         r = pg.evaluate("""(()=>{const a=__studioApi.addMesh('cube','A'); const b=__studioApi.addMesh('sphere','B'); b.position=[0.4,0.5,0]; a.position=[0,0.5,0]; __studio.stage.sync(); return [a.type,b.type]})()""")
