@@ -262,7 +262,7 @@ function duplicateSel() {
 function fitView() {
   const st = S.stage; const box = new THREE.Box3(), one = new THREE.Box3(), v = new THREE.Vector3();
   // frame the things you work with, not the huge scenery (terrain, forests, mountains, clouds, the lava sea)
-  st.nodes.forEach(g => { const t = g.userData.type; if (t === "light" || t === "camera" || t === "plane" || t === "terrain" || t === "scatter") return; one.setFromObject(g); if (one.isEmpty()) return; one.getSize(v); if (Math.max(v.x, v.y, v.z) > 60) return; one.getCenter(v); if (Math.abs(v.x) > 70 || Math.abs(v.z) > 70 || v.y > 25 || v.y < -4) return; box.union(one); });
+  st.nodes.forEach(g => { const t = g.userData.type; if (t === "light" || t === "camera" || t === "plane" || t === "terrain" || t === "scatter" || t === "water") return; one.setFromObject(g); if (one.isEmpty()) return; one.getSize(v); if (Math.max(v.x, v.y, v.z) > 60) return; one.getCenter(v); if (Math.abs(v.x) > 70 || Math.abs(v.z) > 70 || v.y > 25 || v.y < -4) return; box.union(one); });
   if (box.isEmpty()) { st.editCam.position.set(9, 7, 11); S.orbit.target.set(0, 0.8, 0); return; }
   const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()), r = Math.min(30, Math.max(3, Math.max(sz.x, sz.z, sz.y) * 0.5));
   S.orbit.target.copy(c); st.editCam.position.copy(c).add(new THREE.Vector3(1, 0.75, 1.15).normalize().multiplyScalar(r * 2.2)); S.orbit.update(); st.invalidate();
@@ -379,6 +379,7 @@ function buildChrome() {
     ...[["cube", "Cube"], ["plane", "Plane"], ["grid", "Grid (10 x 10)"], ["circle", "Circle"], ["cylinder", "Cylinder"], ["cone", "Cone"], ["sphere", "Sphere"], ["icosphere", "Ico sphere (even triangles)"], ["torus", "Torus (ring)"]].map(([k, n]) => ({ label: n, run: () => addMesh(k) })),
     "-", { head: "Worlds and characters" },
     { label: "Terrain (hills, any size)", run: () => { const o = addObject("terrain", { position: [0, 0, 0] }); S.tab = "terrain"; refreshInspector(); } },
+    { label: "Water (lake, sea, river)", run: () => { const o = addObject("water", { position: [S.orbit.target.x, 0, S.orbit.target.z] }); S.tab = "water"; refreshInspector(); } },
     { label: "Forest, rocks, grass (scatter)", run: () => { const o = addObject("scatter", { position: [0, 0, 0] }); S.tab = "scatter"; refreshInspector(); } },
     { label: "Vehicle (drivable car)", run: () => { const o = addObject("model", { name: "Car", asset: "builtin:car", position: [S.orbit.target.x, 0, S.orbit.target.z] }); o.behaviour = Object.assign({}, o.behaviour, { kind: "vehicle", top: 26, accel: 11, turn: 1.9, grip: 6, color: "#c0392b" }); S.stage.sync(); changed("beh"); } },
     { label: "Character (rigged, with animations)", run: () => { const o = addObject("model", { name: "Character", asset: "builtin:mannequin", position: [S.orbit.target.x, 0, S.orbit.target.z] }); o.anim.clip = "Idle"; S.stage.sync(); changed("anim"); } },
@@ -475,6 +476,7 @@ function tabsFor() {
   if (o && (o.type === "model" || (o.type === "mesh" && o.mesh && o.mesh.rig && o.mesh.rig.bones.length))) t.push(["rig", "Rig"]);
   if (o && o.type === "terrain") t.push(["terrain", "Terrain"]);
   if (o && o.type === "scatter") t.push(["scatter", "Scatter"]);
+  if (o && o.type === "water") t.push(["water", "Water"]);
   if (o && o.type === "particles") t.push(["fx", "Particles"]);
   if (movie && o) t.push(["keys", "Keys"]);
   t.push(["world", "World"], ["project", movie ? "Movie" : "Game"]);
@@ -485,7 +487,7 @@ function refreshInspector() {
   const list = tabsFor(); if (!list.some(x => x[0] === S.tab)) S.tab = list[0][0];
   tabs.innerHTML = ""; list.forEach(([k, l]) => tabs.append(h("button", { role: "tab", class: k === S.tab ? "on" : "", "aria-selected": String(k === S.tab), onclick: () => { S.tab = k; refreshInspector(); } }, l)));
   ins.innerHTML = ""; S.updaters = [];
-  ({ object: panelObject, material: panelMaterial, game: panelBehaviour, keys: panelKeys, world: panelWorld, project: panelProject, rig: panelRig, terrain: panelTerrain, scatter: panelScatter, fx: panelFx, mesh: panelMesh }[S.tab])(ins);
+  ({ object: panelObject, material: panelMaterial, game: panelBehaviour, keys: panelKeys, world: panelWorld, project: panelProject, rig: panelRig, terrain: panelTerrain, scatter: panelScatter, water: panelWater, fx: panelFx, mesh: panelMesh }[S.tab])(ins);
 }
 function refreshValues() { S.updaters.forEach(f => f()); }
 function refreshAll() { refreshLists(); refreshInspector(); refreshTimeline(); updPlayBtn(); S.stage && S.stage.invalidate(); }
@@ -757,6 +759,15 @@ function panelScatter(ins) {
     rangeField("Draw distance", () => t.distance, v => { t.distance = v; commit("scatter"); S.stage.invalidate(); }, 20, 1000, 10),
     h("p", { class: "muted" }, "Thousands of copies are drawn together in a few steps, and groups that are far away or out of view are skipped. Their shadows are real.")));
 }
+function panelWater(ins) {
+  const o = obj(); if (!o || o.type !== "water") return; const w = o.water, ch = () => { S.stage.sync(); commit("water"); };
+  ins.append(sect("Water", numField("Size (metres across)", () => w.size, v => { w.size = clamp(v, 10, 8000); ch(); }, { step: 20, min: 10, max: 8000 }),
+    colorField("Shallow colour", () => w.color, v => { w.color = v; ch(); }), colorField("Deep colour", () => w.deep, v => { w.deep = v; ch(); }),
+    rangeField("See-through", () => 1 - w.opacity, v => { w.opacity = 1 - v; ch(); }, 0, 0.9, 0.02),
+    rangeField("Wave height", () => w.waves, v => { w.waves = v; ch(); }, 0, 3, 0.05), rangeField("Wave size (small = long waves)", () => w.scale, v => { w.scale = v; ch(); }, 0.02, 1, 0.01),
+    rangeField("Speed", () => w.speed, v => { w.speed = v; ch(); }, 0, 4, 0.1), rangeField("Ripples", () => w.ripple, v => { w.ripple = v; ch(); }, 0, 2, 0.05), rangeField("Shine", () => w.shine, v => { w.shine = v; ch(); }, 0, 1, 0.05),
+    h("p", { class: "muted" }, "Move the water up and down with its height in the Object tab. The player wades in shallow water and swims in deep water (Space swims up). In Script: when the player is swimming.")));
+}
 function panelKeys(ins) {
   const o = obj(); if (!o) { ins.append(h("p", { class: "muted pad" }, "Select an object to see its keyframes.")); return; }
   const tr = S.project.anim.tracks[o.id] || {};
@@ -974,7 +985,7 @@ Names of objects must match the Outliner. Put "note: ..." at the start of a line
 IN THE GAME: F uses or picks up things, X takes down a nearby character, V takes a disguise from a body, C throws a coin, hold I for instinct.
 Set up characters, items, doors, areas and waypoint markers with the Behaviour tab.`;
 function roadmapDialog() {
-  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels, remembered settings", "Both", "In Play"], ["Reusable Flow functions, arrays", "Both", "In Play"], ["Vehicles (drivable cars) and path finding", "Both", "In Play"], ["3D modelling: edit meshes, sculpt, booleans", "Both", "In Play"], ["Behaviour trees (visual AI)", "App", "Planned"], ["Landscape sculpting and painting, foliage, water", "App", "Planned"], ["Animation graphs, IK, ragdolls", "App", "Planned"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
+  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels, remembered settings", "Both", "In Play"], ["Reusable Flow functions, arrays", "Both", "In Play"], ["Vehicles (drivable cars) and path finding", "Both", "In Play"], ["3D modelling: edit meshes, sculpt, booleans", "Both", "In Play"], ["Behaviour trees (visual AI)", "App", "Planned"], ["Landscape sculpting and painting, foliage, water", "Both", "In Play"], ["Animation graphs, IK, ragdolls", "App", "Planned"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
   const t = h("table", { class: "road" }, h("tr", {}, h("th", {}, "Feature"), h("th", {}, "Where"), h("th", {}, "State")), ...rows.map(r => h("tr", {}, h("td", {}, r[0]), h("td", {}, r[1]), h("td", { class: "st-" + r[2].replace(/\s/g, "") }, r[2]))));
   modal("What is in Play, and what is coming", h("div", {}, h("p", { class: "muted" }, "The desktop app is the full version. The web page is a demo with the features that work well in a browser."), t), [["Close", closeModal]]);
 }
@@ -1209,7 +1220,7 @@ async function renderMovie(fmt, cancelled, progress, opt) {
 // ---------------------------------------------------------------- exporting a game as one web page
 const THREE_FILES = ["three.module.min.js", "addons/postprocessing/EffectComposer.js", "addons/postprocessing/RenderPass.js", "addons/postprocessing/UnrealBloomPass.js", "addons/postprocessing/OutputPass.js", "addons/postprocessing/Pass.js", "addons/postprocessing/MaskPass.js", "addons/postprocessing/ShaderPass.js",
   "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js", "addons/postprocessing/GTAOPass.js", "addons/shaders/GTAOShader.js", "addons/shaders/PoissonDenoiseShader.js", "addons/math/SimplexNoise.js", "addons/utils/SkeletonUtils.js", "addons/libs/meshopt_decoder.module.js"];
-const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js", "meshrig.js"];
+const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js", "meshrig.js", "water.js"];
 function resolveRel(from, rel) { const parts = from.split("/").slice(0, -1); rel.split("/").forEach(p => { if (p === "..") parts.pop(); else if (p !== ".") parts.push(p); }); return parts.join("/"); }
 const specOf = f => f === "three.module.min.js" ? "three" : "three/" + f;
 async function buildGameHTML() {

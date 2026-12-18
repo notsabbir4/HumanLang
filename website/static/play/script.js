@@ -117,6 +117,7 @@
     randitem: { title: "A random item of a list", f: [["list", "List", "name", "scores"]], type: "any" },
     savedgame: { title: "A saved game exists", f: [["slot", "Slot", "name", "main"]], type: "bool" },
     driving: { title: "The player is driving", f: [], type: "bool" },
+    swimming: { title: "The player is swimming", f: [], type: "bool" },
     carspeed: { title: "Speed of a vehicle", f: [["obj", "Vehicle", "obj", "Car"]], type: "num" },
     inlevel: { title: "The current level is", f: [["name", "Level", "name", "Main"]], type: "bool" },
     count: { title: "Number of (name starts with)", f: [["name", "Name", "str", "Enemy"]], type: "num" },
@@ -187,6 +188,7 @@
       take(/\bsuspicion\b/gi, function () { return { t: "fn", k: "susp", f: {} }; });
       take(/\ba saved game exists\b/gi, function () { return { t: "fn", k: "savedgame", f: { slot: "main" } }; });
       take(/\bthe player is driving\b/gi, function () { return { t: "fn", k: "driving", f: {} }; });
+      take(/\bthe player is (?:swimming|in (?:the )?water)\b/gi, function () { return { t: "fn", k: "swimming", f: {} }; });
       take(new RegExp("\\bspeed of (" + O + ")", "gi"), function (a) { return { t: "fn", k: "carspeed", f: { obj: objVal(a[1], m, n) } }; });
       take(/\bthe current level is (¶\d+¶|\w+)/gi, function (a) { return { t: "fn", k: "inlevel", f: { name: plain(a[1], m) } }; });
       take(/\b(?:the )?time\b/gi, function () { return { t: "fn", k: "time", f: {} }; });

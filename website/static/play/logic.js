@@ -147,6 +147,7 @@ export class Logic {
       case "randitem": { const L = this.listOf(f.list, false); return L.length ? L[Math.floor(Math.random() * L.length)] : 0; }
       case "has": return this.inv.has(lc(v(f.item)));
       case "driving": return !!(this.S.vehicles && this.S.vehicles.driving);
+      case "swimming": return !!this.S.inWater;
       case "carspeed": { const c = this.S.vehicles && this.S.vehicles.find(f.obj); return c ? Math.round(Math.abs(c.speed) * 10) / 10 : 0; }
       case "savedgame": return this.S.hasSave(v(f.slot));
       case "inlevel": return lc(this.S.curLevel) === lc(v(f.name));

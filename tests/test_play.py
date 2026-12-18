@@ -483,6 +483,19 @@ class Browser(unittest.TestCase):
           L.cfg.erase=true; L.dab(10,10,1,0); L.finish(); out.left=sc.scatter.points.length/4; return out;})()""")
         self.assertTrue(r["has"] and r["spaced"], r); self.assertGreater(r["n"], 5); self.assertEqual(r["drawn"], r["n"]); self.assertLess(r["left"], r["n"])
 
+    def test_water_and_swimming(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addObject('plane',{name:'Floor',scale:[40,1,40],position:[0,0,0]})")
+        pg.evaluate("__studioApi.addObject('water',{position:[0,1.5,0]})"); pg.wait_for_timeout(500)
+        r = pg.evaluate("""(()=>{const st=__studio.stage,o=__studio.project.objects.find(x=>x.type==='water'),g=st.nodes.get(o.id),out={};
+          out.group=!!g.userData.waterGroup; out.mesh=g.userData.waterGroup.userData.water.mesh.isMesh;
+          const y=st.waterAt(0,0); out.surface=y!=null&&Math.abs(y-1.5)<0.6; out.outside=st.waterAt(500,500)===null;
+          out.tab=!!document.querySelector('#inspector,.inspector'); return out;})()""")
+        self.assertTrue(r["group"] and r["mesh"] and r["surface"] and r["outside"], r)
+        errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.wait_for_timeout(600); self.assertEqual(errs, [])
+
     def test_modelling_shapes_modifiers_and_boolean(self):
         pg = self.open("game", "blank")
         r = pg.evaluate("""(()=>{const a=__studioApi.addMesh('cube','A'); const b=__studioApi.addMesh('sphere','B'); b.position=[0.4,0.5,0]; a.position=[0,0.5,0]; __studio.stage.sync(); return [a.type,b.type]})()""")

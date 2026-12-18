@@ -29,6 +29,7 @@
     if (type === "model") { o.name = "Model"; o.asset = null; }
     if (type === "mesh") { o.name = "Mesh"; }
     if (type === "terrain") { o.name = "Terrain"; o.terrain = { size: 240, height: 16, scale: 0.012, octaves: 5, seed: 1, flat: 14 }; o.material = material({ color: "#ffffff", roughness: 0.95, metalness: 0 }); o.castShadow = true; }
+    if (type === "water") { o.name = "Water"; o.water = { size: 400, color: "#3f9fc0", deep: "#0a3a55", opacity: 0.82, waves: 0.35, scale: 0.12, speed: 1, ripple: 0.6, shine: 0.9 }; o.material = null; o.castShadow = false; o.receiveShadow = false; o.physics.body = "none"; }
     if (type === "scatter") { o.name = "Forest"; o.scatter = { shape: "pine", count: 2500, radius: 90, seed: 3, scaleMin: 0.8, scaleMax: 1.6, terrain: "", maxSlope: 0.6, cell: 24, distance: 160, avoid: 6, tint: "#ffffff" }; o.material = null; o.castShadow = false; }
     if (over) Object.keys(over).forEach(function (k) {
       if (k === "material") o.material = material(over.material);

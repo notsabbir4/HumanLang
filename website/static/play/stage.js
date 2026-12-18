@@ -18,6 +18,7 @@ import { applyRig } from "./meshrig.js";
 import { GameUI } from "./ui.js";
 import { Particles } from "./particles.js";
 import { makeMannequin, Rig } from "./anim.js";
+import { makeWater, waveHeight } from "./water.js";
 import { scatterSig, terrainSig, makeTerrain, makeScatter, updateTerrainLOD, updateScatterLOD, autoLOD } from "./world.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -168,7 +169,7 @@ export class Stage {
       const pick = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25, 0), new THREE.MeshBasicMaterial({ color: 0xffb02e, wireframe: true }));
       pick.userData.helper = true; pick.castShadow = false; g.add(pick); g.userData.gizmo = pick;
       g.userData.fx = new Particles(g, this.fxCtx());
-    } else if (o.type === "terrain" || o.type === "scatter") {
+    } else if (o.type === "terrain" || o.type === "scatter" || o.type === "water") {
       const holder = new THREE.Group(); g.add(holder); g.userData.holder = holder;
     } else if (o.type === "model") {
       const holder = new THREE.Group(); g.add(holder); g.userData.holder = holder;
@@ -220,6 +221,10 @@ export class Stage {
       g.userData.terrainGroup.children.forEach(c => { c.castShadow = !!(o.castShadow && s.shadows); c.receiveShadow = !!(o.receiveShadow && s.shadows); });
       return;
     }
+    if (o.type === "water") {
+      const key = JSON.stringify(o.water || {}); if (g.userData.wkey !== key) { g.userData.wkey = key; const h = g.userData.holder; h.clear(); const w = makeWater(o); h.add(w); g.userData.waterGroup = w; }
+      g.position.set(o.position[0], o.position[1], o.position[2]); g.scale.set(1, 1, 1); g.rotation.set(0, o.rotation[1] * Math.PI / 180, 0); const wg = g.userData.waterGroup; if (wg) { wg.userData.water.mat.envMapIntensity = s.environment * 1.5; wg.userData.water.mesh.receiveShadow = !!s.shadows; } this.dirty = true; return;
+    }
     if (o.type === "scatter") {
       const terr = this.groundFor(o), key = JSON.stringify([scatterSig(o.scatter), o.position, terr ? terr.key : ""]);
       if (g.userData.skey !== key) { g.userData.skey = key; const h = g.userData.holder; h.clear(); const grp = makeScatter(o, terr ? terr.fn : null); h.add(grp); g.userData.scatterGroup = grp; g.userData.noShadowToggle = 1; }
@@ -267,9 +272,16 @@ export class Stage {
     return { key: t.id + terrainSig(t.terrain) + t.position.join(","), fn: (x, z) => (Math.abs(x - px) > half || Math.abs(z - pz) > half) ? null : g.userData.heightAt(x - px, z - pz) + py };
   }
   /** height of the ground at x, z (null if there is none), for placing things */
+  /** the top of the water at x, z in world space (null when there is none there): used for swimming */
+  waterAt(x, z) {
+    let best = null; const t = (performance.now() / 1000) % 3600;
+    this.project.objects.forEach(o => { if (o.type !== "water" || o.visible === false) return; const w = o.water || {}, half = (w.size || 400) / 2; if (Math.abs(x - o.position[0]) > half || Math.abs(z - o.position[2]) > half) return; const p = Object.assign({ waves: 0.35, scale: 0.12, speed: 1 }, w), y = o.position[1] + waveHeight(p, x, z, t); if (best == null || y > best) best = y; });
+    return best;
+  }
   groundAt(x, z) { const t = this.groundFor({ scatter: {} }); return t ? t.fn(x, z) : null; }
   updateLODs() {
     const cp = this.camera.getWorldPosition(new THREE.Vector3());
+    const wt = (performance.now() / 1000) % 3600; this.nodes.forEach(g => { if (g.userData.type === "water" && g.userData.waterGroup && g.visible) { g.userData.waterGroup.userData.waterTick(wt); this.dirty = true; } });
     this.nodes.forEach(g => { if (g.userData.type === "terrain" && g.userData.terrainGroup) updateTerrainLOD(g.userData.terrainGroup, cp); else if (g.userData.type === "scatter" && g.userData.scatterGroup) updateScatterLOD(g.userData.scatterGroup, cp); });
   }
 
@@ -801,21 +813,24 @@ export class Stage {
       if (!driving) {
       if (st.mode !== "top" && st.mode !== "side") { if (k.KeyQ) st.yaw += 1.8 * dt; if (k.KeyE) st.yaw -= 1.8 * dt; }
       const f = st.mode === "side" ? 0 : (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), r = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
+      const wl = this.waterAt(st.pos.x, st.pos.z), depth = wl == null ? 0 : wl - st.pos.y, swim = depth > 1.1, wade = depth > 0.25; st.swimming = swim; this.inWater = swim;
+      const spd = S.speed * (swim ? 0.55 : wade ? 0.8 : 1);
       let mx = -Math.sin(st.yaw) * f + Math.cos(st.yaw) * r, mz = -Math.cos(st.yaw) * f - Math.sin(st.yaw) * r;
       const len = Math.hypot(mx, mz); if (len > 0) { mx /= len; mz /= len; const want = Math.atan2(mx, mz); let d = want - pl.g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); pl.g.rotation.y += d * Math.min(1, dt * 14); }
-      if (!st.W && k.Space && st.ground) { st.vy = S.jump; st.ground = false; this.emit("jump"); }
-      if (!st.W) { st.vy -= S.gravity * dt; if (st.vy < -50) st.vy = -50; }
+      if (swim) { const target = k.Space ? 3 : -0.5; st.vy += (target - st.vy) * Math.min(1, dt * 4); }
+      if (!st.W && k.Space && st.ground && !swim) { st.vy = S.jump; st.ground = false; this.emit("jump"); }
+      if (!st.W && !swim) { st.vy -= S.gravity * dt; if (st.vy < -50) st.vy = -50; }
       if (st.W && st.pc) {
         if (st.pc.grounded && st.vy < 0) st.vy = 0;
-        if (k.Space && st.pc.grounded) { st.vy = S.jump; this.emit("jump"); }
-        st.vy -= S.gravity * dt; if (st.vy < -50) st.vy = -50;
-        const m = st.W.moveCharacter({ x: mx * S.speed * dt, y: st.vy * dt, z: mz * S.speed * dt });
+        if (k.Space && st.pc.grounded && !swim) { st.vy = S.jump; this.emit("jump"); }
+        if (!swim) { st.vy -= S.gravity * dt; if (st.vy < -50) st.vy = -50; }
+        const m = st.W.moveCharacter({ x: mx * spd * dt, y: st.vy * dt, z: mz * spd * dt });
         if (m.grounded && st.vy < 0) st.vy = 0;
         if (Math.abs(m.y) < 1e-5 && st.vy > 0) st.vy = 0;   // bumped a ceiling
         st.ground = m.grounded; st.W.step(dt);
         const t = st.item.rb.translation(); st.pos.set(t.x, t.y, t.z);
       } else {
-        this.moveAxis(0, mx * S.speed * dt); this.moveAxis(2, mz * S.speed * dt); this.moveAxis(1, st.vy * dt);
+        this.moveAxis(0, mx * spd * dt); this.moveAxis(2, mz * spd * dt); this.moveAxis(1, st.vy * dt);
       }
       pl.g.position.copy(st.pos);
       { const r = pl.g.userData.rig, a = pl.o.anim || {}; if (r) { const moving = len > 0, air = !st.ground; const want = air ? (st.vy > 0 ? (a.jump || a.walk) : (a.fall || a.jump || a.idle)) : moving ? ((k.ShiftLeft || k.ShiftRight) && a.run ? a.run : a.walk) : a.idle; if (want) r.play(want, { speed: moving && !air ? ((k.ShiftLeft || k.ShiftRight) && a.run ? 1 : 1) : 1, fade: 0.18 }); } }
