@@ -56,7 +56,7 @@ export class Logic {
     g.traverse(m => { if (!m.isMesh) return; if (!m.userData._tm) { m.material = Array.isArray(m.material) ? m.material.map(x => x.clone()) : m.material.clone(); m.userData._tm = 1; } (Array.isArray(m.material) ? m.material : [m.material]).forEach(x => { if (x.color) x.color.set(color); }); });
   }
   playAnim(n, which) {
-    const r = n.rig; if (!r) return; const a = n.o.anim || {}, want = which === "walk" ? (a.walk || "Walk") : (a.idle || "Idle");
+    const r = n.rig; if (!r || r.graph || r.frozen) return; const a = n.o.anim || {}, want = which === "walk" ? (a.walk || "Walk") : (a.idle || "Idle");
     if (n.cur !== want && r.action(want)) { r.play(want, { fade: 0.15 }); n.cur = want; }
   }
 
@@ -217,6 +217,12 @@ export class Logic {
         case "calmDown": this.calm(); break;
         case "goto": { const p = this.posOf(f.target); const n = this.npcs.find(x => lc(x.name) === lc(f.obj)); if (n && p && !n.dead) { n.state = "goto"; n.goal = p; n.waitT = 0; } break; }
         case "patrol": { const n = this.npcs.find(x => lc(x.name) === lc(f.obj)); if (n && !n.dead) { n.state = "patrol"; } break; }
+        case "ragdoll": { const L = this.objs(f.obj); const who = lc(f.obj) === "player" ? this.st.player : L[0]; if (who) { const n = this.npcs.find(x => x.g === who.g); if (n) n.ragdoll = true; const dir = new THREE.Vector3(Math.sin(who.g.rotation.y), 0.4, Math.cos(who.g.rotation.y)).multiplyScalar(-1); this.S.startRagdoll(who.o.id, { impulse: dir.multiplyScalar(Number(v(f.force)) || 0) }); } break; }
+        case "getUp": { const L = this.objs(f.obj); const who = lc(f.obj) === "player" ? this.st.player : L[0]; if (who) { const n = this.npcs.find(x => x.g === who.g); if (n) n.ragdoll = false; this.S.stopRagdoll(who.o.id); } break; }
+        case "lookAt": { const L = this.objs(f.obj); const who = lc(f.obj) === "player" ? this.st.player : L[0]; if (who) { this.st.lookAt = this.st.lookAt || {}; this.st.lookAt[who.o.id] = lc(f.target); } break; }
+        case "stopLooking": { const L = this.objs(f.obj); const who = lc(f.obj) === "player" ? this.st.player : L[0]; if (who && this.st.lookAt) delete this.st.lookAt[who.o.id]; break; }
+        case "setParam": { const L = this.objs(f.obj); const who = lc(f.obj) === "player" ? this.st.player : L[0]; const r = who && who.g.userData.rig; if (r && r.graph) { const x = v(f.value); r.graph.set(lc(f.name), x === "true" ? true : x === "false" ? false : isNaN(Number(x)) ? x : Number(x)); } break; }
+        case "trigger": { const L = this.objs(f.obj); const who = lc(f.obj) === "player" ? this.st.player : L[0]; const r = who && who.g.userData.rig; if (r && r.graph) r.graph.trigger(lc(f.name)); break; }
         case "kill": { const n = this.npcs.find(x => lc(x.name) === lc(f.obj)); if (n && !n.dead) this.kill(n, false); break; }
         case "damage": this.damage(f.obj, Number(v(f.amount)) || 0); break;
         case "heal": this.heal(f.obj, Number(v(f.amount)) || 0); break;
@@ -320,7 +326,8 @@ export class Logic {
   raise() { if (!this.alert) { this.alert = true; this.alertT = 12; this.sound("hurt"); } this.alertT = Math.max(this.alertT, 12); this.npcs.forEach(n => { if (!n.dead && n.role === "guard" && n.state !== "goto") n.state = "chase"; }); }
   calm() { if (!this.alert) return; this.alert = false; this.npcs.forEach(n => { if (!n.dead && n.state === "chase") n.state = "patrol"; n.susp = 0; }); this.say("The guards calm down.", 2.5); this.fire("calm"); }
   kill(n, byPlayer) {
-    if (n.dead) return; n.dead = true; n.state = "dead"; n.susp = 0; if (n.rig) n.rig.stop(); n.g.rotation.x = -Math.PI / 2; n.g.position.y += 0.2; this.sound("hurt");
+    if (n.dead) return; n.dead = true; n.state = "dead"; n.susp = 0; this.sound("hurt");
+    if (n.o && n.o.ragdoll && n.o.ragdoll.onDeath && this.S.startRagdoll(n.o.id)) { n.ragdoll = true; } else { if (n.rig) n.rig.stop(); n.g.rotation.x = -Math.PI / 2; n.g.position.y += 0.2; }
     if (byPlayer) { this.stats.kills++; if (n.role === "target") this.stats.targets++; else this.stats.innocents++; }
     this.fire("eliminated", h => lc(h.obj) === lc(n.name)); this.fire("destroyed", h => lc(h.obj) === lc(n.name));
     if (this.carry === n) this.carry = null;
@@ -493,7 +500,7 @@ export class Logic {
     const want = Math.atan2(dx, dz); let da = want - g.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); g.rotation.y += da * Math.min(1, dt * 8); return false;
   }
   updateNpc(n, dt) {
-    if (n.dead || n.hidden) return; const p = this.st.pos, g = n.g;
+    if (n.dead || n.hidden || n.ragdoll) return; const p = this.st.pos, g = n.g;
     if (n.role === "enemy") { this.updateEnemy(n, dt); return; }
     // seeing the player
     if (this.st.state === "run") {

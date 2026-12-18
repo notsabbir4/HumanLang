@@ -483,6 +483,46 @@ class Browser(unittest.TestCase):
           L.cfg.erase=true; L.dab(10,10,1,0); L.finish(); out.left=sc.scatter.points.length/4; return out;})()""")
         self.assertTrue(r["has"] and r["spaced"], r); self.assertGreater(r["n"], 5); self.assertEqual(r["drawn"], r["n"]); self.assertLess(r["left"], r["n"])
 
+    def test_animation_graph_ik_and_ragdoll(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addObject('plane',{name:'Floor',scale:[40,1,40],position:[0,0,0],behaviour:{kind:'solid'}})")
+        pg.evaluate("__studioApi.addObject('model',{name:'Guy',asset:'builtin:mannequin',position:[0,0,0]})"); pg.wait_for_timeout(900)
+        r = pg.evaluate("""(()=>{const st=__studio.stage,o=__studio.project.objects.find(x=>x.name==='Guy'),g=st.nodes.get(o.id),rig=g.userData.rig,out={};
+          out.clips=rig.names().length; out.bones=rig.bones.length;
+          return out;})()""")
+        self.assertGreater(r["clips"], 3, r)
+        # a walking graph is made, runs while playing, and changes state when a value changes
+        r = pg.evaluate("""(async()=>{const m=await import('/play/animgraph.js'),o=__studio.project.objects.find(x=>x.name==='Guy'),st=__studio.stage,rig=st.nodes.get(o.id).userData.rig;
+          o.animGraph=m.locomotion(rig.names()); o.ik={feet:{on:true,weight:1},look:{on:true,target:'camera',weight:1,limit:80,range:50},hands:[]}; o.ragdoll={onDeath:true};
+          const out={states:o.animGraph.states.length,trans:o.animGraph.transitions.length}; return out;})()""")
+        self.assertEqual(r["states"], 4, r)
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(1500)
+        r = pg.evaluate("""(()=>{const st=__studio.stage,o=__studio.project.objects.find(x=>x.name==='Guy'),rig=st.nodes.get(o.id).userData.rig;
+          const out={graph:!!rig.graph,start:rig.graph&&rig.graph.state.name}; rig.graph.set('moving',true); return out;})()""")
+        self.assertTrue(r["graph"], r); self.assertEqual(r["start"], "Idle", r)
+        pg.wait_for_timeout(700)
+        r = pg.evaluate("""(()=>{const st=__studio.stage,o=__studio.project.objects.find(x=>x.name==='Guy'),rig=st.nodes.get(o.id).userData.rig;
+          return {state:rig.graph.state.name, ik:!!rig.ik, weights:Object.keys(rig.graph.w).length}})()""")
+        self.assertIn(r["state"], ("Move", "Idle")); self.assertTrue(r["ik"], r)
+        # ragdoll: the body falls and the bones move
+        r = pg.evaluate("""(async()=>{const st=__studio.stage,o=__studio.project.objects.find(x=>x.name==='Guy'),g=st.nodes.get(o.id),rig=g.userData.rig;
+          g.position.y=3; const ok=st.startRagdoll(o.id,{impulse:{x:0,y:0,z:2}}); const out={ok,on:st.isRagdoll(o.id)};
+          const hb=rig.bones.find(b=>/hips/i.test(b.name)); for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,300)); if(hb.getWorldPosition(new g.position.constructor()).y<1.0) break;} out.hipsY=hb.getWorldPosition(new g.position.constructor()).y; out.moved=g.position.y<2.9; 
+          st.stopRagdoll(o.id); out.after=st.isRagdoll(o.id); return out;})()""")
+        self.assertTrue(r["ok"] and r["on"] and r["moved"] and not r["after"], r)
+        self.assertLess(r["hipsY"], 1.0, r); self.assertGreater(r["hipsY"], -0.5, r)
+        # two-bone IK: the right hand reaches a point, and a foot is lifted onto a step
+        r = pg.evaluate("""(async()=>{const k=await import('/play/rigik.js'),T=(await import('three')).Vector3||null,st=__studio.stage,o=__studio.project.objects.find(x=>x.name==='Guy'),g=st.nodes.get(o.id),rig=g.userData.rig;
+          const V=g.position.constructor; rig.frozen=false; rig.graph=null; rig.ik=null; rig.stop(); g.position.set(0,0,0); g.updateMatrixWorld(true);
+          const ch=k.limbOf(rig.bones,'arm','R'); const hand=ch.c.getWorldPosition(new V()); const t=hand.clone().add(new V(0.1,0.25,0.15));
+          const miss=k.twoBone(ch,t,null,1); const foot=k.limbOf(rig.bones,'leg','L'); const f0=foot.c.getWorldPosition(new V());
+          const miss2=k.twoBone(foot,f0.clone().add(new V(0,0.2,0)),null,1); const f1=foot.c.getWorldPosition(new V());
+          return {miss,miss2,lift:f1.y-f0.y,look:!!k.findBone(rig.bones,'head')};})()""")
+        self.assertLess(r["miss"], 0.03, r); self.assertLess(r["miss2"], 0.03, r); self.assertGreater(r["lift"], 0.15, r); self.assertTrue(r["look"])
+        pg.evaluate("__studioApi.togglePlay()")
+        self.assertEqual(self.errors, [])
+        pg.close()
+
     def test_water_and_swimming(self):
         pg = self.open("game", "blank")
         pg.evaluate("__studioApi.addObject('plane',{name:'Floor',scale:[40,1,40],position:[0,0,0]})")

@@ -119,6 +119,16 @@ The desktop app has two extra quality levels (the web page does not show them, i
 - **Live bounce light** (Ultra): a grid of light probes (up to ~900) that keep re-looking around, a few per frame, and store the bounced light as spherical harmonics in 3D textures. Every surface reads them, so a red wall tints the floor next to it, a lit room lights its dark corners, and it follows moving objects and lights in real time. Settings: Project > Quality (on/off, strength).
 - **Live path tracing while you play**: press **T** in Play mode (desktop app). The path tracer draws every frame at half size with 3 bounces, follows the camera at once and re-reads moving objects about twice a second. It needs a strong graphics card; on weak ones it is slow and noisy (press T again to go back).
 
+## Animation graphs, IK and ragdolls
+
+Select a rigged character (the built-in person, an imported model, or a shape you rigged yourself) and open the **Rig** tab.
+
+- **Animation graph** (like Unreal's Animation Blueprint). Press *Make a walking graph* for Idle, Move (blends Walk into Run by speed), Jump and Fall with ready transitions, or start empty. A state plays a clip, or blends clips by a number. A transition moves between states when conditions are true (moving, running, on the ground, going up, falling, swimming, hurt, dead, speed, or your own values), with a blend time, and can wait for a clip to end. It drives the player and any character. In Script: *set animation value hurt of Guard to 1*, *fire animation trigger attack of Guard*.
+- **IK (inverse kinematics).** Feet follow uneven ground and steps (the hips drop to the lowest foot), hands reach for any object by name, and the head looks at the player, the camera or an object, with a turn limit and a range. In Script: *make Guard look at the player*, *make Guard stop looking*.
+- **Ragdoll.** Every limb becomes a physics body joined like a skeleton; the bones follow. *Go limp when eliminated* in the Rig tab, or in Script *make Guard go limp with a shove of 3* and *get up Guard*. Works without any other physics set up.
+
+Limits, honestly: IK is two-bone (arms and legs) with a look-at, not a full-body solver, and has no foot rotation to the slope. Ragdoll joints are ball joints without angle limits, so knees can bend backwards, and a ragdoll gets up where it lies (it does not blend back into a clip). Graph blending is 1D (one number), not a full blend-space grid.
+
 ## Honest limits
 - Play draws with WebGL, so it is still not Unreal Engine 5. What is *equivalent in purpose* but not the same: the terrain/scatter/auto-LOD system is not Nanite (no virtualised micro-polygon streaming of photo-scanned assets; a multi-million-polygon scan is simplified, not streamed); the probe grid is soft diffuse bounce light, not Lumen (no sharp bounced shadows or mirror reflections in real time; use live path tracing or Cinematic for those); live path tracing is low resolution and noisy and depends on your graphics card; physics is Rapier rigid bodies (no soft bodies, cloth, fluids or destruction); the animation editor poses bones and plays clips but has no IK, retargeting or state-machine graph.
 - Video rendering needs a browser with WebCodecs (Chrome, Edge, the desktop app, recent Safari and Firefox). Otherwise use the PNG frames option.

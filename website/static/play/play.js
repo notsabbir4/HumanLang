@@ -1,4 +1,5 @@
 /* HumanLang Play: the editor. Pick Movie or Game, build a 3D scene with the mouse, then play it, render it or export it. */
+import * as AG from "./animgraph.js";
 import * as THREE from "three";
 import { PRESETS as FXP, PRESET_LIST, TEXTURES, defaults, normalize } from "./particles.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -648,6 +649,7 @@ function panelRig(ins) {
       h("button", { class: "btn primary", onclick: () => { const c = S.addClip || clips[0]; S.project.anim.clips = S.project.anim.clips.filter(x => !(x.id === o.id && Math.abs(x.t - S.time) < 1e-3)); S.project.anim.clips.push({ id: o.id, t: r3(S.time), clip: c, speed: 1, loop: !/wave|jump/i.test(c) }); commit("clip"); applyTime(true); refreshInspector(); refreshTimeline(); } }, "Add at " + S.time.toFixed(2) + " s"),
       ...mine.map(c => h("div", { class: "krow" }, h("button", { class: "link", onclick: () => setTime(c.t) }, c.t.toFixed(2) + " s"), h("span", {}, c.clip + (c.loop ? " (repeats)" : "")), h("button", { class: "ib", "aria-label": "Remove clip", onclick: () => { S.project.anim.clips = S.project.anim.clips.filter(x => x !== c); commit("clip"); applyTime(true); refreshInspector(); } }, "×")))));
   }
+  if (!movie) animExtras(ins, o, clips);
   // bones
   const sk = S.skelHelpers = S.skelHelpers || {};
   ins.append(sect("Skeleton (" + bones.length + " bones)", checkField("Show the bones", () => !!sk[o.id], v => { const g = st.nodes.get(o.id); if (v) { const hlp = new THREE.SkeletonHelper(g.userData.holder); hlp.userData.helper = true; hlp.material.linewidth = 2; sk[o.id] = hlp; st.scene.add(hlp); } else if (sk[o.id]) { st.scene.remove(sk[o.id]); sk[o.id] = null; } st.invalidate(); }),
@@ -660,6 +662,51 @@ function panelRig(ins) {
         movie ? h("button", { class: "btn primary", onclick: () => { const A = S.project.anim; if (!A.tracks[o.id] || !A.tracks[o.id]["bone:" + S.bone]) C.setKey(A, o.id, "bone:" + S.bone, 0, [0, 0, 0]); C.setKey(A, o.id, "bone:" + S.bone, S.time, cur().map(r3)); commit("key"); refreshTimeline(); toast("Bone key saved", 1200); } }, "◆ Key this bone") : null),
       movie ? h("p", { class: "muted" }, keyed ? "This bone is keyframed. Move the playhead, turn it, press Key." : "Turn the bone, then press Key to animate it over time.") : h("p", { class: "muted" }, "The pose is added on top of the clip. Rotation is in degrees.")));
   }
+}
+/** animation graph, IK and ragdoll sections of the Rig tab */
+function animExtras(ins, o, clips) {
+  const ch = tag => { S.stage.sync(); commit(tag); }, redo = () => { commit("animgraph"); refreshInspector(); };
+  const clipOpts = [["", "None"]].concat(clips.map(c => [c, c]));
+  // ---- animation graph
+  const G = o.animGraph, stOpts = G ? G.states.map(x => [x.id, x.name]) : [];
+  if (!G) ins.append(sect("Animation graph", h("p", { class: "muted" }, "A graph picks the right clip for you: Idle, Walk, Jump… It changes state when things happen (moving, jumping, falling, hurt) and blends smoothly. It works for the player and for any character."),
+    h("div", { class: "chips" }, clips.length ? h("button", { class: "btn pri", onclick: () => { o.animGraph = AG.locomotion(clips); redo(); } }, "Make a walking graph") : null, h("button", { class: "btn", onclick: () => { o.animGraph = AG.newGraph(); redo(); } }, "Start empty"))));
+  else {
+    const rows = G.states.map(st => h("div", { class: "krow", style: "flex-wrap:wrap;gap:4px" },
+      h("input", { class: "grow", value: st.name, onchange: e => { st.name = e.target.value || "State"; redo(); } }),
+      st.blend ? h("span", { class: "muted" }, "blends by " + st.blend.param + ": " + st.blend.points.map(p => p.clip + "@" + p.at).join(", ")) : selField("Clip", clipOpts, () => st.clip, v => { st.clip = v; ch("animgraph"); }),
+      checkField("Repeat", () => st.loop !== false, v => { st.loop = v; ch("animgraph"); }),
+      h("button", { class: "btn", title: "Start here", onclick: () => { G.start = st.id; redo(); } }, G.start === st.id ? "Start ✓" : "Start"),
+      h("button", { class: "btn", onclick: () => { st.blend = st.blend ? null : { param: "speed", points: [{ at: 0.1, clip: st.clip || clips[0] || "" }, { at: 5, clip: clips[1] || st.clip || "" }] }; redo(); } }, st.blend ? "One clip" : "Blend by speed"),
+      h("button", { class: "btn", onclick: () => { AG.removeState(G, st.id); redo(); } }, "Delete")));
+    ins.append(sect("Animation graph: states", h("p", { class: "muted" }, "Each state plays a clip. The graph starts in the Start state."), ...rows,
+      h("div", { class: "row" }, h("button", { class: "btn pri", onclick: () => { AG.addState(G, "State " + (G.states.length + 1), clips[0] || ""); redo(); } }, "Add a state"),
+        h("button", { class: "btn", onclick: () => { delete o.animGraph; redo(); } }, "Remove the graph"))));
+    const pOpts = AG.STD_PARAMS.map(p => [p[0], p[1]]).concat((G.params || []).map(p => [p.name, p.name]));
+    const trs = G.transitions.map(t => h("div", { class: "krow", style: "flex-wrap:wrap;gap:4px" },
+      selField("From", [["*", "Any state"]].concat(stOpts), () => t.from, v => { t.from = v; redo(); }), selField("To", stOpts, () => t.to, v => { t.to = v; redo(); }),
+      ...t.when.map((c, i) => h("div", { class: "row" }, selField("When", pOpts, () => c.p, v => { c.p = v; redo(); }), selField("", AG.OPS, () => c.op, v => { c.op = v; redo(); }),
+        ["true", "false"].includes(c.op) ? null : numField("", () => Number(c.v) || 0, v => { c.v = v; commit("animgraph"); }, { step: 0.1 }), h("button", { class: "btn", onclick: () => { t.when.splice(i, 1); redo(); } }, "×"))),
+      h("button", { class: "btn", onclick: () => { t.when.push({ p: "moving", op: "true" }); redo(); } }, "+ condition"),
+      numField("Blend time (s)", () => t.duration, v => { t.duration = Math.max(0, v); commit("animgraph"); }, { step: 0.05, min: 0 }),
+      checkField("Wait for the clip to end", () => !!t.exit, v => { t.exit = v; redo(); }),
+      h("button", { class: "btn", onclick: () => { G.transitions = G.transitions.filter(x => x !== t); redo(); } }, "Delete")));
+    ins.append(sect("Animation graph: transitions", h("p", { class: "muted" }, "A transition moves from one state to another when all its conditions are true. The first one that fits wins. Your Script can set your own values with “set animation value … of …”."), ...trs,
+      G.states.length > 1 ? h("button", { class: "btn pri", onclick: () => { AG.addTransition(G, G.states[0].id, G.states[1].id, [{ p: "moving", op: "true" }], 0.2); redo(); } }, "Add a transition") : h("p", { class: "muted" }, "Add two states to connect them.")));
+  }
+  // ---- IK and looking
+  const ik = o.ik = o.ik || {}; ik.feet = ik.feet || { on: false, weight: 1 }; ik.look = ik.look || { on: false, target: "player", weight: 1, limit: 70, range: 12 }; ik.hands = ik.hands || [];
+  ins.append(sect("Feet, hands and looking (IK)", h("p", { class: "muted" }, "Inverse kinematics moves arms and legs to reach a point. Feet stay on bumpy ground and steps, hands reach for things, and the head follows what you choose."),
+    checkField("Feet follow the ground", () => ik.feet.on, v => { ik.feet.on = v; ch("ik"); }), ik.feet.on ? rangeField("Strength", () => ik.feet.weight, v => { ik.feet.weight = v; ch("ik"); }, 0, 1, 0.05) : null,
+    checkField("Head looks at something", () => ik.look.on, v => { ik.look.on = v; refreshInspector(); ch("ik"); }),
+    ik.look.on ? h("div", {}, txtField("Looks at (player, camera or an object name)", () => ik.look.target, v => { ik.look.target = v; ch("ik"); }), rangeField("Turn limit (degrees)", () => ik.look.limit, v => { ik.look.limit = v; ch("ik"); }, 10, 120, 1), rangeField("Looks when closer than (m)", () => ik.look.range, v => { ik.look.range = v; ch("ik"); }, 2, 60, 1), rangeField("Strength", () => ik.look.weight, v => { ik.look.weight = v; ch("ik"); }, 0, 1, 0.05)) : null,
+    ...ik.hands.map((hd, i) => h("div", { class: "krow", style: "flex-wrap:wrap;gap:4px" }, selField("Hand", [["R", "Right"], ["L", "Left"]], () => hd.side, v => { hd.side = v; ch("ik"); }), txtField("Reaches for (object name)", () => hd.target, v => { hd.target = v; ch("ik"); }), rangeField("Strength", () => hd.weight == null ? 1 : hd.weight, v => { hd.weight = v; ch("ik"); }, 0, 1, 0.05), h("button", { class: "btn", onclick: () => { ik.hands.splice(i, 1); ch("ik"); refreshInspector(); } }, "Remove"))),
+    h("button", { class: "btn", onclick: () => { ik.hands.push({ side: "R", target: "", weight: 1 }); refreshInspector(); } }, "Add a reaching hand")));
+  // ---- ragdoll
+  const rg = o.ragdoll = o.ragdoll || { onDeath: false };
+  ins.append(sect("Ragdoll", h("p", { class: "muted" }, "A ragdoll makes the body go limp: every limb becomes a physics body joined like a skeleton. Use it for falls, knock-outs and big hits. In Script: “make Guard go limp”, “get up Guard”."),
+    checkField("Go limp when eliminated", () => rg.onDeath, v => { rg.onDeath = v; ch("ragdoll"); }),
+    h("p", { class: "muted" }, "Joints are ball joints without angle limits, so a ragdoll can bend knees and elbows the wrong way. It is meant for a moment of impact, not for acting.")));
 }
 function applyBone(o, name, v) {
   if (S.project.kind === "movie" && S.project.anim.tracks[o.id] && S.project.anim.tracks[o.id]["bone:" + name]) { if (S.autokey) C.setKey(S.project.anim, o.id, "bone:" + name, S.time, v.map(r3)); }
@@ -985,7 +1032,7 @@ Names of objects must match the Outliner. Put "note: ..." at the start of a line
 IN THE GAME: F uses or picks up things, X takes down a nearby character, V takes a disguise from a body, C throws a coin, hold I for instinct.
 Set up characters, items, doors, areas and waypoint markers with the Behaviour tab.`;
 function roadmapDialog() {
-  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels, remembered settings", "Both", "In Play"], ["Reusable Flow functions, arrays", "Both", "In Play"], ["Vehicles (drivable cars) and path finding", "Both", "In Play"], ["3D modelling: edit meshes, sculpt, booleans", "Both", "In Play"], ["Behaviour trees (visual AI)", "App", "Planned"], ["Landscape sculpting and painting, foliage, water", "Both", "In Play"], ["Animation graphs, IK, ragdolls", "App", "Planned"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
+  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels, remembered settings", "Both", "In Play"], ["Reusable Flow functions, arrays", "Both", "In Play"], ["Vehicles (drivable cars) and path finding", "Both", "In Play"], ["3D modelling: edit meshes, sculpt, booleans", "Both", "In Play"], ["Behaviour trees (visual AI)", "App", "Planned"], ["Landscape sculpting and painting, foliage, water", "Both", "In Play"], ["Animation graphs, IK, ragdolls", "Both", "In Play"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
   const t = h("table", { class: "road" }, h("tr", {}, h("th", {}, "Feature"), h("th", {}, "Where"), h("th", {}, "State")), ...rows.map(r => h("tr", {}, h("td", {}, r[0]), h("td", {}, r[1]), h("td", { class: "st-" + r[2].replace(/\s/g, "") }, r[2]))));
   modal("What is in Play, and what is coming", h("div", {}, h("p", { class: "muted" }, "The desktop app is the full version. The web page is a demo with the features that work well in a browser."), t), [["Close", closeModal]]);
 }
@@ -1220,7 +1267,7 @@ async function renderMovie(fmt, cancelled, progress, opt) {
 // ---------------------------------------------------------------- exporting a game as one web page
 const THREE_FILES = ["three.module.min.js", "addons/postprocessing/EffectComposer.js", "addons/postprocessing/RenderPass.js", "addons/postprocessing/UnrealBloomPass.js", "addons/postprocessing/OutputPass.js", "addons/postprocessing/Pass.js", "addons/postprocessing/MaskPass.js", "addons/postprocessing/ShaderPass.js",
   "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js", "addons/postprocessing/GTAOPass.js", "addons/shaders/GTAOShader.js", "addons/shaders/PoissonDenoiseShader.js", "addons/math/SimplexNoise.js", "addons/utils/SkeletonUtils.js", "addons/libs/meshopt_decoder.module.js"];
-const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js", "meshrig.js", "water.js"];
+const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js", "meshrig.js", "water.js", "rigik.js", "animgraph.js", "ragdoll.js"];
 function resolveRel(from, rel) { const parts = from.split("/").slice(0, -1); rel.split("/").forEach(p => { if (p === "..") parts.pop(); else if (p !== ".") parts.push(p); }); return parts.join("/"); }
 const specOf = f => f === "three.module.min.js" ? "three" : "three/" + f;
 async function buildGameHTML() {

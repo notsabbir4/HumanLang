@@ -1,6 +1,7 @@
 /* HumanLang Play: skeletons and animation. A built-in rigged character with walk / run / idle / jump clips, and the helpers
    that play clips from imported .glb files, blend between them, and pose bones by hand. */
 import * as THREE from "three";
+import { findBone, limbOf, twoBone, lookAt, plantFeet } from "./rigik.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const D = Math.PI / 180;
@@ -92,6 +93,9 @@ export class Rig {
     this.root = root; this.clips = clips || []; this.mixer = this.clips.length ? new THREE.AnimationMixer(root) : null; this.actions = {}; this.cur = null; this.pose = {};
     this.bones = []; root.traverse(o => { if (o.isBone) this.bones.push(o); });
     this.rest = {}; this.bones.forEach(b => { this.rest[b.name] = b.quaternion.clone(); });
+    // which way each head bone faces (so looking works on any skeleton): the body's front, seen from the bone
+    this.fwd = new Map(); this.ik = null; this.graph = null; this.frozen = false;
+    try { root.updateMatrixWorld(true); const front = new THREE.Vector3(0, 0, 1).applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion())); ["head", "neck"].forEach(r => { const b = findBone(this.bones, r); if (b) this.fwd.set(b, front.clone().applyQuaternion(b.getWorldQuaternion(new THREE.Quaternion()).invert())); }); } catch (e) { }
   }
   names() { return this.clips.map(c => c.name); }
   action(name) { if (!this.mixer) return null; if (!this.actions[name]) { const c = this.clips.find(x => x.name === name); if (!c) return null; this.actions[name] = this.mixer.clipAction(c); } return this.actions[name]; }
@@ -102,7 +106,19 @@ export class Rig {
     if (this.cur === a) return;
     a.reset().play(); if (this.cur) this.cur.crossFadeTo(a, o.fade == null ? 0.2 : o.fade, false); this.cur = a;
   }
-  update(dt) { if (this.mixer) this.mixer.update(dt); this.applyPose(); }
+  update(dt) {
+    if (this.frozen) return;   // a ragdoll is moving the bones
+    if (this.graph) this.graph.update(dt);
+    if (this.mixer) this.mixer.update(dt); this.applyPose();
+    if (this.ik) this.solveIK();
+  }
+  /** reach, plant feet and look, on top of the animation. this.ik = {feet:{weight}, ground(x,z), hands:[{side, target:Vector3, pole, weight}], look:{target:Vector3, weight, limit}} */
+  solveIK() {
+    const ik = this.ik; this.root.updateMatrixWorld(true);
+    if (ik.feet && ik.ground && ik.feet.weight > 0) plantFeet(this, ik.ground, ik.feet.weight);
+    (ik.hands || []).forEach(h => { if (h.target && h.weight > 0) twoBone(limbOf(this.bones, h.kind || "arm", h.side), h.target, h.pole, h.weight); });
+    if (ik.look && ik.look.target && ik.look.weight > 0) lookAt(this, ik.look.target, ik.look.weight, ik.look.limit);
+  }
   /** put the clip at an exact time (for movies and scrubbing) */
   setTime(name, t, loop) {
     if (!this.mixer) return; const a = this.action(name); if (!a) return;

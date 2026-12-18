@@ -68,6 +68,12 @@
     calmDown: { title: "Calm the guards", cat: "Guards", f: [] },
     goto: { title: "Send a character to", cat: "Guards", f: [["obj", "Who", "obj", ""], ["target", "To", "obj", ""]] },
     patrol: { title: "Let a character patrol", cat: "Guards", f: [["obj", "Who", "obj", ""]] },
+    ragdoll: { title: "Make a character go limp (ragdoll)", cat: "Animation", f: [["obj", "Who", "obj", ""], ["force", "Shove", "num", 0]] },
+    getUp: { title: "Stop the ragdoll", cat: "Animation", f: [["obj", "Who", "obj", ""]] },
+    lookAt: { title: "Make a character look at", cat: "Animation", f: [["obj", "Who", "obj", ""], ["target", "Looks at", "obj", "player"]] },
+    stopLooking: { title: "Stop looking", cat: "Animation", f: [["obj", "Who", "obj", ""]] },
+    setParam: { title: "Set an animation value", cat: "Animation", f: [["obj", "Who", "obj", ""], ["name", "Value name", "name", "hurt"], ["value", "To", "num", 1]] },
+    trigger: { title: "Fire an animation trigger", cat: "Animation", f: [["obj", "Who", "obj", ""], ["name", "Trigger", "name", "attack"]] },
     kill: { title: "Eliminate a character", cat: "Guards", f: [["obj", "Who", "obj", ""]] },
     damage: { title: "Damage", cat: "Health", f: [["obj", "Who", "obj", ""], ["amount", "Amount", "num", 25]] },
     heal: { title: "Heal", cat: "Health", f: [["obj", "Who", "obj", "player"], ["amount", "Amount", "num", 25]] },
@@ -288,6 +294,12 @@
       if ((r = s.match(/^(?:change the player's outfit to|dress the player as|dress the player in) (¶\d+¶|\w+)$/i))) return { k: "outfit", f: { name: plain(r[1], m) } };
       if ((r = s.match(new RegExp("^send (" + O + ") to (" + O + ")$", "i")))) return { k: "goto", f: { obj: OB(r[1]), target: OB(r[2]) } };
       if ((r = s.match(new RegExp("^let (" + O + ") patrol(?: again)?$", "i")))) return { k: "patrol", f: { obj: OB(r[1]) } };
+      if ((r = s.match(new RegExp("^(?:make|let) (" + O + "|the player) (?:go limp|ragdoll)(?: with a shove of (.+))?$", "i")))) return { k: "ragdoll", f: { obj: OB(r[1]), force: r[2] ? V(r[2]) : 0 } };
+      if ((r = s.match(new RegExp("^(?:stop the ragdoll of|get up) (" + O + "|the player)$", "i")))) return { k: "getUp", f: { obj: OB(r[1]) } };
+      if ((r = s.match(new RegExp("^make (" + O + "|the player) look at (" + O + "|the player|the camera)$", "i")))) return { k: "lookAt", f: { obj: OB(r[1]), target: OB(r[2]) } };
+      if ((r = s.match(new RegExp("^make (" + O + "|the player) stop looking$", "i")))) return { k: "stopLooking", f: { obj: OB(r[1]) } };
+      if ((r = s.match(new RegExp("^set animation value ([a-z_]+) of (" + O + "|the player) to (.+)$", "i")))) return { k: "setParam", f: { obj: OB(r[2]), name: r[1], value: V(r[3]) } };
+      if ((r = s.match(new RegExp("^fire animation trigger ([a-z_]+) of (" + O + "|the player)$", "i")))) return { k: "trigger", f: { obj: OB(r[2]), name: r[1] } };
       if ((r = s.match(new RegExp("^eliminate (" + O + ")$", "i")))) return { k: "kill", f: { obj: OB(r[1]) } };
       err(n, "I did not understand: \"" + line.s + "\"");
       return null;

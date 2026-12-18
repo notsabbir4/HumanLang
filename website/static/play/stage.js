@@ -19,6 +19,8 @@ import { GameUI } from "./ui.js";
 import { Particles } from "./particles.js";
 import { makeMannequin, Rig } from "./anim.js";
 import { makeWater, waveHeight } from "./water.js";
+import { GraphRunner } from "./animgraph.js";
+import { Ragdoll } from "./ragdoll.js";
 import { scatterSig, terrainSig, makeTerrain, makeScatter, updateTerrainLOD, updateScatterLOD, autoLOD } from "./world.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -279,6 +281,65 @@ export class Stage {
     return best;
   }
   groundAt(x, z) { const t = this.groundFor({ scatter: {} }); return t ? t.fn(x, z) : null; }
+  /** the standing height at x, z for foot IK: land first, then the tops of solid boxes a step or less above refY */
+  floorAt(x, z, refY) {
+    const t = this.groundAt(x, z); if (t != null) return t;
+    const st = this.play; if (!st) return null; let best = null;
+    st.solids.forEach(b => { if (x >= b.min.x && x <= b.max.x && z >= b.min.z && z <= b.max.z && b.max.y <= refY + 0.7 && (best == null || b.max.y > best)) best = b.max.y; });
+    return best;
+  }
+  /** a point in the world from a name: "player", "camera" or an object's name */
+  targetPoint(name, out) {
+    const st = this.play; if (!name) return null; const n = String(name).toLowerCase();
+    if (n === "player") return st && st.player ? out.copy(st.player.g.position).add(new THREE.Vector3(0, 1.5, 0)) : null;
+    if (n === "camera") return this.camera.getWorldPosition(out);
+    const o = this.project.objects.find(x => x.name.toLowerCase() === n && x.visible !== false), g = o && this.nodes.get(o.id);
+    return g ? g.getWorldPosition(out) : null;
+  }
+  /** each frame while playing: feed the animation graphs and the IK (feet, hands, looking) of every rigged object */
+  driveRigs(dt) {
+    const st = this.play; if (!st || !st.rigs) return; const pl = st.player, tmp = new THREE.Vector3();
+    st.rigs.forEach(e => {
+      const { o, g, r } = e; if (!r || !g.visible) return;
+      const p = g.getWorldPosition(new THREE.Vector3()), dx = p.x - e.prev.x, dz = p.z - e.prev.z; e.prev.copy(p);
+      const sp = dt > 0 ? Math.hypot(dx, dz) / dt : 0; e.speed += (Math.min(sp, 60) - e.speed) * Math.min(1, dt * 12);
+      const isP = pl && pl.o === o, n = this.logic && this.logic.npcs && this.logic.npcs.find(m => m.g === g), rag = st.rd && st.rd.get(o.id);
+      if (r.graph) {
+        const P = r.graph.params, k = st.keys || {}, air = isP ? !st.ground : false;
+        P.speed = e.speed; P.moving = e.speed > 0.15; P.running = isP ? !!(k.ShiftLeft || k.ShiftRight) && e.speed > 0.15 : e.speed > 3.5;
+        P.grounded = !air; P.jumping = air && st.vy > 0 && !st.swimming; P.falling = air && st.vy <= 0 && !st.swimming; P.swimming = isP ? !!st.swimming : false;
+        P.dead = !!(n && n.dead) || !!rag; P.hurt = !!(n && n.flashT > 0);
+      }
+      const ik = o.ik;
+      if (ik && !rag) {
+        const refY = p.y, feet = ik.feet && ik.feet.on, look = ik.look || {}, hands = ik.hands || [];
+        const lt = (st.lookAt && st.lookAt[o.id]) || (look.on ? look.target : "");
+        let lp = null, lw = 0;
+        if (lt && !(isP && String(lt).toLowerCase() === "player")) { lp = this.targetPoint(lt, tmp.clone()); if (lp) { const d = lp.distanceTo(p), range = look.range || 12; lw = (look.weight == null ? 1 : look.weight) * Math.max(0, Math.min(1, (range - d) / Math.max(1, range * 0.3))); } }
+        const targets = hands.map(h => { const tp = h.target ? this.targetPoint(h.target, new THREE.Vector3()) : null; return tp ? { side: h.side, kind: "arm", target: tp, weight: h.weight == null ? 1 : h.weight } : null; }).filter(Boolean);
+        r.ik = (feet || lp || targets.length) ? { feet: feet ? { weight: ik.feet.weight == null ? 1 : ik.feet.weight } : null, ground: (x, z) => this.floorAt(x, z, refY), hands: targets, look: lp ? { target: lp, weight: lw, limit: look.limit == null ? 70 : look.limit } : null } : null;
+      } else r.ik = null;
+    });
+  }
+  /** make an object go limp (a ragdoll). opt: {impulse: Vector3, velocity: Vector3} */
+  startRagdoll(id, opt) {
+    const st = this.play; if (!st || !this.R || !this.physMod) return false;
+    const g = this.nodes.get(id), r = g && g.userData.rig; if (!r) return false; st.rd = st.rd || new Map(); if (st.rd.has(id)) return true;
+    if (!st.W) {   // no physics in this game yet: make a world with the solid things in it
+      const W = st.W = new this.physMod.World(this.R, this.project.settings.gravity || 24); st.lazyW = true;
+      this.project.objects.forEach(o => { const gg = this.nodes.get(o.id); if (!gg || o.visible === false || o.id === id) return; const k = o.behaviour && o.behaviour.kind; if (k === "solid" || k === "door" || o.type === "terrain") W.add(o, gg, "solid"); else if (o.physics && o.physics.body && o.physics.body !== "none") W.add(o, gg, null); });
+    }
+    const o = this.project.objects.find(x => x.id === id); r.ik = null;
+    try { st.rd.set(id, new Ragdoll(this.R, st.W, r, g, o, opt)); } catch (e) { console.warn("ragdoll failed", e); r.frozen = false; return false; }
+    if (st.player && st.player.o.id === id) st.ragdollP = true;
+    return true;
+  }
+  stopRagdoll(id) {
+    const st = this.play, rd = st && st.rd && st.rd.get(id); if (!rd) return; rd.free(); st.rd.delete(id);
+    if (st.player && st.player.o.id === id) { st.ragdollP = false; st.pos.copy(st.player.g.position); st.vy = 0; if (st.item) st.item.rb.setTranslation({ x: st.pos.x, y: st.pos.y, z: st.pos.z }, true); }
+  }
+  isRagdoll(id) { const st = this.play; return !!(st && st.rd && st.rd.has(id)); }
+  stepRagdolls() { const st = this.play; if (!st || !st.rd) return; st.rd.forEach((rd, id) => { rd.apply(); if (st.ragdollP && st.player && st.player.o.id === id) { st.pos.copy(st.player.g.position); } }); }
   updateLODs() {
     const cp = this.camera.getWorldPosition(new THREE.Vector3());
     const wt = (performance.now() / 1000) % 3600; this.nodes.forEach(g => { if (g.userData.type === "water" && g.userData.waterGroup && g.visible) { g.userData.waterGroup.userData.waterTick(wt); this.dirty = true; } });
@@ -709,12 +770,16 @@ export class Stage {
       else if (k === "spin") movers.push({ g, spin: b.speed || 90, axis: b.axis || "y" });
       else if (k === "bounce") movers.push({ g, bob: b.distance || 1, rate: b.speed || 90, base: g.position.y });
     });
-    p.objects.forEach(o => { const g = this.nodes.get(o.id), r = g && g.userData.rig; if (!r) return; r.pose = Object.assign({}, o.pose || {}); if (player && o === player.o) { r.play(o.anim.idle || r.names()[0] || "", { fade: 0 }); } else if (o.anim && o.anim.clip) r.play(o.anim.clip, { speed: o.anim.speed, loop: o.anim.loop, fade: 0 }); });
+    const rigs = [];
+    p.objects.forEach(o => { const g = this.nodes.get(o.id), r = g && g.userData.rig; if (!r) return; r.pose = Object.assign({}, o.pose || {}); r.graph = null; r.ik = null; r.frozen = false;
+      if (o.animGraph && o.animGraph.states && o.animGraph.states.length) { try { r.graph = new GraphRunner(o.animGraph, r); } catch (e) { console.warn("animation graph failed", e); } }
+      rigs.push({ o, g, r, prev: g.getWorldPosition(new THREE.Vector3()), speed: 0 });
+      if (r.graph) return; if (player && o === player.o) { r.play(o.anim.idle || r.names()[0] || "", { fade: 0 }); } else if (o.anim && o.anim.clip) r.play(o.anim.clip, { speed: o.anim.speed, loop: o.anim.loop, fade: 0 }); });
     const cam = this.otherCam; cam.fov = 60; cam.near = 0.1; cam.far = 4000; cam.aspect = this.size.w / this.size.h; cam.updateProjectionMatrix();
     this.camera = cam;
     const st = this.play = {
       solids, pickups, hazards, goals, movers, doors, solidOf, player, t: 0, score: 0, state: "run", yaw: 0.0, pitch: 0.38, dist: 7.5, keys: {}, vy: 0, ground: false, deaths: 0,
-      first: S.cameraMode === "first", mode: S.cameraMode, minY: -30
+      first: S.cameraMode === "first", mode: S.cameraMode, minY: -30, rigs
     };
     solids.forEach(b => { st.minY = Math.min(st.minY, b.min.y - 25); });
     this.hud = document.createElement("div");
@@ -805,11 +870,14 @@ export class Stage {
       if (m.spin) { const ax = m.axis || "y"; m.g.rotation[ax] += m.spin * D * dt; }
       if (m.bob) m.g.position.y = m.base + Math.sin(st.t * (m.rate || 180) * D) * m.bob * (m.rate ? 0.5 : 1);
     });
+    this.driveRigs(dt);
     this.nodes.forEach((g, id) => { if (g.userData.rig && g.visible) g.userData.rig.update(dt); });
-    if (st.state === "nop") { if (st.W) st.W.step(dt); this.camera.position.set(0, 8, 14); this.camera.lookAt(0, 0, 0); return; }
+    if (st.state === "nop") { if (st.W) st.W.step(dt); this.stepRagdolls(); this.camera.position.set(0, 8, 14); this.camera.lookAt(0, 0, 0); return; }
+    if (st.lazyW && st.W) st.W.step(dt);
+    this.stepRagdolls();
     const k = st.keys, pl = st.player;
     if (st.state === "run") {
-      const driving = this.vehicles ? this.vehicles.update(dt, k, st, pl) : false;
+      const driving = st.ragdollP ? true : (this.vehicles ? this.vehicles.update(dt, k, st, pl) : false);
       if (!driving) {
       if (st.mode !== "top" && st.mode !== "side") { if (k.KeyQ) st.yaw += 1.8 * dt; if (k.KeyE) st.yaw -= 1.8 * dt; }
       const f = st.mode === "side" ? 0 : (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0), r = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
@@ -833,7 +901,7 @@ export class Stage {
         this.moveAxis(0, mx * spd * dt); this.moveAxis(2, mz * spd * dt); this.moveAxis(1, st.vy * dt);
       }
       pl.g.position.copy(st.pos);
-      { const r = pl.g.userData.rig, a = pl.o.anim || {}; if (r) { const moving = len > 0, air = !st.ground; const want = air ? (st.vy > 0 ? (a.jump || a.walk) : (a.fall || a.jump || a.idle)) : moving ? ((k.ShiftLeft || k.ShiftRight) && a.run ? a.run : a.walk) : a.idle; if (want) r.play(want, { speed: moving && !air ? ((k.ShiftLeft || k.ShiftRight) && a.run ? 1 : 1) : 1, fade: 0.18 }); } }
+      { const r = pl.g.userData.rig, a = pl.o.anim || {}; if (r && !r.graph) { const moving = len > 0, air = !st.ground; const want = air ? (st.vy > 0 ? (a.jump || a.walk) : (a.fall || a.jump || a.idle)) : moving ? ((k.ShiftLeft || k.ShiftRight) && a.run ? a.run : a.walk) : a.idle; if (want) r.play(want, { speed: moving && !air ? ((k.ShiftLeft || k.ShiftRight) && a.run ? 1 : 1) : 1, fade: 0.18 }); } }
       } else if (st.W) st.W.step(dt);
       const pb = new THREE.Box3().setFromCenterAndSize(st.pos.clone().add(st.off), st.half.clone().multiplyScalar(2));
       st.pickups.forEach(c => { if (!c.taken && pb.intersectsBox(new THREE.Box3().setFromObject(c.g).expandByScalar(0.25))) { c.taken = true; c.g.visible = false; st.score++; this.updateHud(); this.emit("pickup"); if (this.playCb.onScore) this.playCb.onScore(st.score); } });
