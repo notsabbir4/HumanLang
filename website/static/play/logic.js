@@ -2,6 +2,7 @@
    and the "stealth kit": guards with vision, civilians, targets, disguises, doors, keycards, bodies, objectives and a mission rating. */
 import * as THREE from "three";
 import { NavGrid, boxesFrom } from "./nav.js";
+import { Tree, count as btCount } from "./btree.js";
 
 const D = Math.PI / 180;
 const uid = () => "s" + Math.random().toString(36).slice(2, 9);
@@ -50,6 +51,7 @@ export class Logic {
       n.wp = list.map(m => new THREE.Vector3(m.position[0], g.position.y, m.position[2]));
     }
     this.tint(g, n.color); this.npcs.push(n); this.playAnim(n, "idle");
+    if (o.btree && btCount(o.btree) > 0) n.bt = new Tree(o.btree, this, n);
   }
   tint(g, color) {
     if (!color) return;
@@ -223,6 +225,7 @@ export class Logic {
         case "stopLooking": { const L = this.objs(f.obj); const who = lc(f.obj) === "player" ? this.st.player : L[0]; if (who && this.st.lookAt) delete this.st.lookAt[who.o.id]; break; }
         case "setParam": { const L = this.objs(f.obj); const who = lc(f.obj) === "player" ? this.st.player : L[0]; const r = who && who.g.userData.rig; if (r && r.graph) { const x = v(f.value); r.graph.set(lc(f.name), x === "true" ? true : x === "false" ? false : isNaN(Number(x)) ? x : Number(x)); } break; }
         case "trigger": { const L = this.objs(f.obj); const who = lc(f.obj) === "player" ? this.st.player : L[0]; const r = who && who.g.userData.rig; if (r && r.graph) r.graph.trigger(lc(f.name)); break; }
+        case "setFlag": { const n = this.npcs.find(x => lc(x.name) === lc(f.obj)); if (n && n.bt) n.bt.flags[v(f.name)] = !!Number(v(f.on)); break; }
         case "kill": { const n = this.npcs.find(x => lc(x.name) === lc(f.obj)); if (n && !n.dead) this.kill(n, false); break; }
         case "damage": this.damage(f.obj, Number(v(f.amount)) || 0); break;
         case "heal": this.heal(f.obj, Number(v(f.amount)) || 0); break;
@@ -501,6 +504,7 @@ export class Logic {
   }
   updateNpc(n, dt) {
     if (n.dead || n.hidden || n.ragdoll) return; const p = this.st.pos, g = n.g;
+    if (n.bt) { if (this.st.state === "run") { n.busy = false; n.bt.tick(dt); if (!n.busy) this.playAnim(n, n.walking ? "walk" : "idle"); } return; }
     if (n.role === "enemy") { this.updateEnemy(n, dt); return; }
     // seeing the player
     if (this.st.state === "run") {
@@ -535,6 +539,21 @@ export class Logic {
       } else if (n.wp.length > 1) { if (n.pause > 0) n.pause -= dt; else if (this.walkTo(n, n.wp[n.wi], n.speed, dt)) { n.wi = (n.wi + 1) % n.wp.length; n.pause = 2; } else walking = true; }
     }
     this.playAnim(n, walking ? "walk" : "idle");
+  }
+  // ---- behaviour trees: what the boxes can ask and do
+  rand() { return Math.random(); }
+  btSees(n, range) { const pc = this.st.pos.clone(); pc.y += 1; if (this.canSee(n, pc, 1)) return !(range > 0) || n.g.position.distanceTo(this.st.pos) <= range; return false; }
+  btPos(n, target, tree) { const t = lc(target || "player"); if (t === "player") return this.st.pos.clone(); if (t === "home" || t === "start") return tree.home.clone(); if (t === "camera") return this.S.camera.position.clone(); return this.posOf(target); }
+  btDist(n, p) { return Math.hypot(p.x - n.g.position.x, p.z - n.g.position.z); }
+  btHealth(n) { return n.hp != null ? n.hp : 100; }
+  btWalk(n, p, speed, dt, stop) { if (this.btDist(n, p) <= (stop || 0.3)) return true; const arrived = this.walkTo(n, p, n.speed * speed, dt); if (!arrived) n.walking = true; return arrived || this.btDist(n, p) <= (stop || 0.3); }
+  btFace(n, p, dt) { const g = n.g, want = Math.atan2(p.x - g.position.x, p.z - g.position.z); let da = want - g.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); g.rotation.y += da * Math.min(1, dt * 8); return Math.abs(da) < 0.12; }
+  btClip(n, clip) { const r = n.rig; if (!r) return; if (clip) { if (r.action(clip)) { r.play(clip, { fade: 0.15 }); n.cur = clip; } } else n.cur = null; }
+  btAttack(n, amt, reach, tree) { if (this.btDist(n, this.st.pos) > reach) return false; if (tree.t - (tree.lastHit || -9) < 0.9) return true; tree.lastHit = tree.t; this.hurtPlayer(amt); return true; }
+  btLimp(n) { n.ragdoll = true; this.S.startRagdoll(n.o.id); }
+  btPatrol(n, dt, tree) {
+    if (n.wp.length < 2) return true; const m = tree.m({ id: "patrol" });
+    if (this.walkTo(n, n.wp[n.wi], n.speed, dt)) { n.wi = (n.wi + 1) % n.wp.length; return true; } n.walking = true; return false;
   }
   caught() {
     if (this.ended) return; this.stats.deaths++; if (this.has("caught")) { this.fire("caught"); this.calm(); return; } this.finish(false, "You were caught");

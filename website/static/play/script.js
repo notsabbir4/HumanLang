@@ -74,6 +74,7 @@
     stopLooking: { title: "Stop looking", cat: "Animation", f: [["obj", "Who", "obj", ""]] },
     setParam: { title: "Set an animation value", cat: "Animation", f: [["obj", "Who", "obj", ""], ["name", "Value name", "name", "hurt"], ["value", "To", "num", 1]] },
     trigger: { title: "Fire an animation trigger", cat: "Animation", f: [["obj", "Who", "obj", ""], ["name", "Trigger", "name", "attack"]] },
+    setFlag: { title: "Set a behaviour flag", cat: "Animation", f: [["obj", "Who", "obj", ""], ["name", "Flag", "name", "alarm"], ["on", "On (1) or off (0)", "num", 1]] },
     kill: { title: "Eliminate a character", cat: "Guards", f: [["obj", "Who", "obj", ""]] },
     damage: { title: "Damage", cat: "Health", f: [["obj", "Who", "obj", ""], ["amount", "Amount", "num", 25]] },
     heal: { title: "Heal", cat: "Health", f: [["obj", "Who", "obj", "player"], ["amount", "Amount", "num", 25]] },
@@ -300,6 +301,7 @@
       if ((r = s.match(new RegExp("^make (" + O + "|the player) stop looking$", "i")))) return { k: "stopLooking", f: { obj: OB(r[1]) } };
       if ((r = s.match(new RegExp("^set animation value ([a-z_]+) of (" + O + "|the player) to (.+)$", "i")))) return { k: "setParam", f: { obj: OB(r[2]), name: r[1], value: V(r[3]) } };
       if ((r = s.match(new RegExp("^fire animation trigger ([a-z_]+) of (" + O + "|the player)$", "i")))) return { k: "trigger", f: { obj: OB(r[2]), name: r[1] } };
+      if ((r = s.match(new RegExp("^set flag ([a-z_]+) of (" + O + ") to (on|off)$", "i")))) return { k: "setFlag", f: { obj: OB(r[2]), name: r[1], on: { t: "num", v: /^on$/i.test(r[3]) ? 1 : 0 } } };
       if ((r = s.match(new RegExp("^eliminate (" + O + ")$", "i")))) return { k: "kill", f: { obj: OB(r[1]) } };
       err(n, "I did not understand: \"" + line.s + "\"");
       return null;

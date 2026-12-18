@@ -110,6 +110,10 @@ console.log(JSON.stringify({errs:r.errors.length,errs2:r2.errors.length,hand:r.i
 
     
 
+    def test_behaviour_tree_library(self):
+        r = subprocess.run([NODE, os.path.join(ROOT, "tests", "btree_test.mjs")], capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("btree ok", r.stdout)
+
     def test_meshedit_library(self):
         r = subprocess.run([NODE, os.path.join(ROOT, "tests", "meshedit_test.mjs")], capture_output=True, text=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("ALL GOOD", r.stdout)
@@ -482,6 +486,24 @@ class Browser(unittest.TestCase):
           let close=false; const P=sc.scatter.points; for(let i=0;i<P.length;i+=4) for(let j=i+4;j<P.length;j+=4) if(Math.hypot(P[i]-P[j],P[i+1]-P[j+1])<1.99) close=true; out.spaced=!close;
           L.cfg.erase=true; L.dab(10,10,1,0); L.finish(); out.left=sc.scatter.points.length/4; return out;})()""")
         self.assertTrue(r["has"] and r["spaced"], r); self.assertGreater(r["n"], 5); self.assertEqual(r["drawn"], r["n"]); self.assertLess(r["left"], r["n"])
+
+    def test_behaviour_tree_character(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addObject('plane',{name:'Floor',scale:[60,1,60],position:[0,0,0],behaviour:{kind:'solid'}})")
+        pg.evaluate("__studioApi.addObject('cube',{name:'Hero',position:[0,0.5,8],behaviour:{kind:'player'}})")
+        pg.evaluate("__studioApi.addObject('model',{name:'Villager',asset:'builtin:mannequin',position:[0,0,0],behaviour:{kind:'npc',role:'civilian',speed:2}})"); pg.wait_for_timeout(800)
+        r = pg.evaluate("""(async()=>{const B=await import('/play/btree.js'),o=__studio.project.objects.find(x=>x.name==='Villager');
+          o.btree=B.TEMPLATES.wander.make(); o.btree.kids[0].radius=6; o.btree.kids[0].speed=2; o.btree.kids[1].secs=0.2; __studio.select&&__studio.select(o.id); return B.count(o.btree);})()""")
+        self.assertGreater(r, 5)
+        # the editor draws the tree
+        n = pg.evaluate("(()=>{const o=__studio.project.objects.find(x=>x.name==='Villager'); __studioApi.select(o.id);})()"); pg.wait_for_timeout(300); pg.get_by_text('Behaviour', exact=True).first.click(); pg.wait_for_timeout(500)
+        n = pg.evaluate("document.querySelectorAll('.btbox').length")
+        self.assertGreater(n, 4, n)
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(5000)
+        r = pg.evaluate("""(()=>{const st=__studio.stage,o=__studio.project.objects.find(x=>x.name==='Villager'),g=st.nodes.get(o.id),L=st.logic,n=L&&L.npcs.find(m=>m.o===o);
+          return {has:!!(n&&n.bt),ticks:n&&n.bt?n.bt.ticks:0,x:g.position.x,z:g.position.z,moved:Math.hypot(g.position.x,g.position.z)>0.3};})()""")
+        self.assertTrue(r["has"], r); self.assertGreater(r["ticks"], 5, r); self.assertTrue(r["moved"], r)
+        pg.evaluate("__studioApi.togglePlay()"); self.assertEqual(self.errors, []); pg.close()
 
     def test_animation_graph_ik_and_ragdoll(self):
         pg = self.open("game", "blank")

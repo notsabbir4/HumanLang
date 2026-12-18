@@ -129,6 +129,19 @@ Select a rigged character (the built-in person, an imported model, or a shape yo
 
 Limits, honestly: IK is two-bone (arms and legs) with a look-at, not a full-body solver, and has no foot rotation to the slope. Ragdoll joints are ball joints without angle limits, so knees can bend backwards, and a ragdoll gets up where it lies (it does not blend back into a clip). Graph blending is 1D (one number), not a full blend-space grid.
 
+## Behaviour trees (visual AI)
+
+Select a character (Behaviour tab, job Guard, Civilian, Target or Enemy) and press one of the ready trees, or start empty. The tree replaces the character's built-in habits and is read from the top, many times a second. Each box answers *success*, *failure* or *running*.
+
+- **Decide** boxes: Sequence (children in order, stops at a failure), Selector (tries children until one works), Random choice, Do all at once.
+- **Change a box**: Not, Always works, Repeat, Cool down, Time limit.
+- **Ask a question**: can see the player, is close to something, health, a Script variable, a flag, a chance, the alarm.
+- **Do something**: walk to (the player, `home`, any object), wander, walk its path, wait, turn to face, play a clip, say, hit the player, set a variable or a flag, sound the alarm, go limp.
+
+Ready trees: Guard (patrols, chases and hits), Villager (wanders and waves), Coward (runs home when hurt). In Script: *set flag alarm of Guard to on*.
+
+Limits: the tree has no live highlight of the running box yet, a character is either on a tree or on the built-in habits, and there is no shared "blackboard" between characters beyond Script variables.
+
 ## Honest limits
 - Play draws with WebGL, so it is still not Unreal Engine 5. What is *equivalent in purpose* but not the same: the terrain/scatter/auto-LOD system is not Nanite (no virtualised micro-polygon streaming of photo-scanned assets; a multi-million-polygon scan is simplified, not streamed); the probe grid is soft diffuse bounce light, not Lumen (no sharp bounced shadows or mirror reflections in real time; use live path tracing or Cinematic for those); live path tracing is low resolution and noisy and depends on your graphics card; physics is Rapier rigid bodies (no soft bodies, cloth, fluids or destruction); the animation editor poses bones and plays clips but has no IK, retargeting or state-machine graph.
 - Video rendering needs a browser with WebCodecs (Chrome, Edge, the desktop app, recent Safari and Firefox). Otherwise use the PNG frames option.

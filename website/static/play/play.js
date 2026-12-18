@@ -1,5 +1,6 @@
 /* HumanLang Play: the editor. Pick Movie or Game, build a 3D scene with the mouse, then play it, render it or export it. */
 import * as AG from "./animgraph.js";
+import * as BT from "./btree.js";
 import * as THREE from "three";
 import { PRESETS as FXP, PRESET_LIST, TEXTURES, defaults, normalize } from "./particles.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -596,8 +597,34 @@ function panelBehaviour(ins) {
     b.kind === "bounce" ? numField("Height", () => b.distance, v => { b.distance = v; commit("beh"); }, { step: 0.5 }) : null,
     b.kind === "bounce" ? numField("Speed", () => b.speed, v => { b.speed = v; commit("beh"); }, { step: 10 }) : null,
     h("p", { class: "muted" }, { player: "Move with W A S D or the arrow keys, jump with Space. Only one object can be the player.", solid: "The player stands on it and cannot walk through it. Use it for ground, walls and platforms.", pickup: "Disappears when touched and adds to the score. Collect them all to win (if there is no Goal).", goal: "Touching it wins the game.", hazard: "Touching it sends the player back to the start.", spinner: "Turns around all the time. Touching it sends the player back to the start.", spin: "Turns around. Does no harm.", bounce: "Floats up and down. Does no harm.", none: "A decoration. Nothing happens when you touch it.", npc: "A person in the world. Guards and civilians walk between markers and watch for trouble. The target is who you must eliminate. Set an outfit name and colour; a player can take the outfit from a body (V).", item: "Pick it up with F. It goes into the player's bag under the item name. Scripts can check for it.", door: "Blocks the way. Open it with F, or with a script. Set an item name to lock it.", zone: "An invisible box. Guards notice you inside unless your outfit is allowed. Scripts can react when you enter.", container: "A wardrobe or crate where you can hide a body (carry it with F, then F again near it).", marker: "An invisible point. Name markers \"Lobby Path 1\", \"Lobby Path 2\"… and set a character to walk along \"Lobby Path\"." }[b.kind])));
+  if (b.kind === "npc") ins.append(treeSection(o));
 }
 
+
+const BT_COLOR = { Flow: "#6a8cff", Wrap: "#b58cff", Ask: "#f2b84b", Do: "#5ec27a" };
+/** the behaviour tree editor: boxes inside boxes, each with its own settings */
+function treeSection(o) {
+  const redo = () => { commit("btree"); refreshInspector(); }, ch = () => commit("btree");
+  if (!o.btree) return sect("Behaviour tree (visual AI)", h("p", { class: "muted" }, "A behaviour tree tells a character what to do, step by step: look, decide, walk, wait, attack. It replaces the built-in guard and enemy habits for this character. Start from a ready tree and change it."),
+    h("div", { class: "chips" }, ...Object.keys(BT.TEMPLATES).map(k => h("button", { class: "btn" + (k === "guard" ? " pri" : ""), onclick: () => { o.btree = BT.TEMPLATES[k].make(); redo(); } }, BT.TEMPLATES[k].name))));
+  const kindOpts = BT.GROUPS.map(g => [g, Object.keys(BT.KINDS).filter(k => BT.KINDS[k].g === g)]);
+  const typeSel = (cur, onpick) => { const s = h("select", {}, kindOpts.map(([g, ks]) => h("optgroup", { label: { Flow: "Decide", Wrap: "Change a box", Ask: "Ask a question", Do: "Do something" }[g] }, ks.map(k => h("option", { value: k }, BT.KINDS[k].label))))); s.value = cur; s.onchange = () => onpick(s.value); return s; };
+  const draw = (nd, parent, depth) => {
+    const K = BT.KINDS[nd.type] || BT.KINDS.wait, col = BT_COLOR[K.g];
+    const params = (K.p || []).map(([key, label, kind]) => kind === "num" ? numField(label, () => nd[key], v => { nd[key] = v; ch(); }, { step: 0.5 }) : kind === "bool" ? checkField(label, () => nd[key] !== false, v => { nd[key] = v; ch(); }) : kind === "op" ? selField(label, BT.OPS, () => nd[key], v => { nd[key] = v; ch(); }) : txtField(label, () => nd[key] || "", v => { nd[key] = v; ch(); }));
+    const box = h("div", { class: "btbox", style: "border-left:4px solid " + col + ";margin:6px 0 6px " + Math.min(depth, 6) * 10 + "px;padding:6px 8px;background:rgba(255,255,255,.04);border-radius:6px" },
+      h("div", { class: "row", style: "gap:4px;flex-wrap:wrap" }, typeSel(nd.type, v => { const kn = BT.node(v); Object.assign(nd, kn, { id: nd.id, kids: BT.KINDS[v].kids === "none" ? undefined : (nd.kids || []).slice(0, BT.KINDS[v].kids === "one" ? 1 : 99) }); if (BT.KINDS[v].kids === "none") delete nd.kids; redo(); }),
+        parent ? h("button", { class: "btn", title: "Move up", onclick: () => { const a = parent.kids, i = a.indexOf(nd); if (i > 0) { [a[i - 1], a[i]] = [a[i], a[i - 1]]; redo(); } } }, "↑") : null,
+        parent ? h("button", { class: "btn", title: "Move down", onclick: () => { const a = parent.kids, i = a.indexOf(nd); if (i < a.length - 1) { [a[i + 1], a[i]] = [a[i], a[i + 1]]; redo(); } } }, "↓") : null,
+        parent ? h("button", { class: "btn", title: "Delete this box", onclick: () => { parent.kids.splice(parent.kids.indexOf(nd), 1); redo(); } }, "×") : null),
+      h("p", { class: "muted", style: "margin:2px 0" }, K.help), ...params,
+      K.kids === "many" || (K.kids === "one" && !(nd.kids && nd.kids.length)) ? (() => { const s = typeSel("wait", v => { nd.kids = nd.kids || []; nd.kids.push(BT.node(v)); redo(); }); const first = h("option", { value: "", selected: true }, "+ Add a box inside…"); s.insertBefore(first, s.firstChild); s.value = ""; return s; })() : null);
+    return h("div", {}, box, ...(nd.kids || []).map(c => draw(c, nd, depth + 1)));
+  };
+  return sect("Behaviour tree (visual AI)", h("p", { class: "muted" }, "Read from the top. Blue boxes decide, purple change a box, yellow ask questions, green do things. Each box answers success, failure or running."),
+    draw(o.btree, null, 0), h("div", { class: "row" }, h("button", { class: "btn", onclick: () => { delete o.btree; redo(); } }, "Remove the tree")),
+    h("p", { class: "muted" }, "Targets can be “player”, “home”, “camera” or the name of any object. In Script: “set flag alarm of Guard to on”."));
+}
 // ---- physics, sound, rig, terrain and scatter panels --------------------------------------------------------------------------------------
 function physicsSection(o) {
   const ph = o.physics, ch = () => commit("phys");
@@ -1032,7 +1059,7 @@ Names of objects must match the Outliner. Put "note: ..." at the start of a line
 IN THE GAME: F uses or picks up things, X takes down a nearby character, V takes a disguise from a body, C throws a coin, hold I for instinct.
 Set up characters, items, doors, areas and waypoint markers with the Behaviour tab.`;
 function roadmapDialog() {
-  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels, remembered settings", "Both", "In Play"], ["Reusable Flow functions, arrays", "Both", "In Play"], ["Vehicles (drivable cars) and path finding", "Both", "In Play"], ["3D modelling: edit meshes, sculpt, booleans", "Both", "In Play"], ["Behaviour trees (visual AI)", "App", "Planned"], ["Landscape sculpting and painting, foliage, water", "Both", "In Play"], ["Animation graphs, IK, ragdolls", "Both", "In Play"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
+  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels, remembered settings", "Both", "In Play"], ["Reusable Flow functions, arrays", "Both", "In Play"], ["Vehicles (drivable cars) and path finding", "Both", "In Play"], ["3D modelling: edit meshes, sculpt, booleans", "Both", "In Play"], ["Behaviour trees (visual AI)", "Both", "In Play"], ["Landscape sculpting and painting, foliage, water", "Both", "In Play"], ["Animation graphs, IK, ragdolls", "Both", "In Play"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
   const t = h("table", { class: "road" }, h("tr", {}, h("th", {}, "Feature"), h("th", {}, "Where"), h("th", {}, "State")), ...rows.map(r => h("tr", {}, h("td", {}, r[0]), h("td", {}, r[1]), h("td", { class: "st-" + r[2].replace(/\s/g, "") }, r[2]))));
   modal("What is in Play, and what is coming", h("div", {}, h("p", { class: "muted" }, "The desktop app is the full version. The web page is a demo with the features that work well in a browser."), t), [["Close", closeModal]]);
 }
@@ -1267,7 +1294,7 @@ async function renderMovie(fmt, cancelled, progress, opt) {
 // ---------------------------------------------------------------- exporting a game as one web page
 const THREE_FILES = ["three.module.min.js", "addons/postprocessing/EffectComposer.js", "addons/postprocessing/RenderPass.js", "addons/postprocessing/UnrealBloomPass.js", "addons/postprocessing/OutputPass.js", "addons/postprocessing/Pass.js", "addons/postprocessing/MaskPass.js", "addons/postprocessing/ShaderPass.js",
   "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js", "addons/postprocessing/GTAOPass.js", "addons/shaders/GTAOShader.js", "addons/shaders/PoissonDenoiseShader.js", "addons/math/SimplexNoise.js", "addons/utils/SkeletonUtils.js", "addons/libs/meshopt_decoder.module.js"];
-const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js", "meshrig.js", "water.js", "rigik.js", "animgraph.js", "ragdoll.js"];
+const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js", "meshrig.js", "water.js", "rigik.js", "animgraph.js", "ragdoll.js", "btree.js"];
 function resolveRel(from, rel) { const parts = from.split("/").slice(0, -1); rel.split("/").forEach(p => { if (p === "..") parts.pop(); else if (p !== ".") parts.push(p); }); return parts.join("/"); }
 const specOf = f => f === "three.module.min.js" ? "three" : "three/" + f;
 async function buildGameHTML() {
