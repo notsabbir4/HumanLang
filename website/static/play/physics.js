@@ -52,7 +52,13 @@ export class World {
     const rb = this.world.createRigidBody(desc);
     let cd;
     if (o.type === "terrain" && g.userData.heights) {
-      const h = g.userData.heights, n = h.n; cd = R.ColliderDesc.heightfield(n - 1, n - 1, h.data, { x: h.size, y: 1, z: h.size });
+      const h = g.userData.heights, n = h.n;
+      if (h.holes && h.holes.length) {   // a land with holes (cave mouths) is a mesh, so you can fall in
+        const half = h.size / 2, V = new Float32Array(n * n * 3), I = []; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const k = (j * n + i) * 3; V[k] = -half + h.size * i / (n - 1); V[k + 1] = h.data[i * n + j]; V[k + 2] = -half + h.size * j / (n - 1); }
+        const inH = (x, z) => h.holes.some(q => Math.hypot(x - q.x, z - q.z) < q.r);
+        for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) { if (inH(-half + h.size * (i + 0.5) / (n - 1), -half + h.size * (j + 0.5) / (n - 1))) continue; const a = j * n + i, b = a + 1, c = a + n, d = c + 1; I.push(a, c, b, b, c, d); }
+        cd = R.ColliderDesc.trimesh(V, new Uint32Array(I));
+      } else cd = R.ColliderDesc.heightfield(n - 1, n - 1, h.data, { x: h.size, y: 1, z: h.size });
     } else if (role === "player" && o.type === "model") {   // a walking character: a capsule around its body
       const bb = new THREE.Box3().setFromObject(g), c = bb.getCenter(new THREE.Vector3()).sub(g.position), sz = bb.getSize(new THREE.Vector3()), r = Math.max(0.1, Math.min(sz.x, sz.z) / 2 * 0.9);
       cd = R.ColliderDesc.capsule(Math.max(0.02, sz.y / 2 - r), r).setTranslation(c.x, c.y, c.z);
@@ -87,7 +93,7 @@ export class World {
 
   step(dt) {
     const sub = Math.max(1, Math.ceil(dt / (1 / 120)));
-    for (let i = 0; i < sub; i++) this.world.step(this.events);
+    for (let i = 0; i < sub; i++) { if (this.waterAt) this.buoyancy(1 / 120); this.world.step(this.events); }
     this.events.drainCollisionEvents(() => {});
     this.items.forEach(it => {
       if (it.body === "fixed") return;
@@ -96,6 +102,17 @@ export class World {
     });
   }
 
+  /** things that fall into water float: the more is under the surface, the more it is pushed up (physics.buoyancy: 0 sinks, 1.6 floats half out, 3 bobs on top) */
+  buoyancy(dt) {
+    const g = Math.abs(this.world.gravity.y);
+    this.items.forEach(it => {
+      if (it.body !== "dynamic") return; const ph = it.o.physics || {}, b = ph.buoyancy == null ? 1.6 : ph.buoyancy; if (b <= 0) return;
+      const t = it.rb.translation(), surf = this.waterAt(t.x, t.z); if (surf == null) return;
+      const half = Math.max(0.15, Math.abs(it.o.scale[1]) * 0.5), f = Math.max(0, Math.min(1, (surf - t.y + half) / (2 * half))); if (f <= 0) return;
+      const m = it.rb.mass(), v = it.rb.linvel(), up = m * g * b * f * dt, damp = 1 - Math.min(0.9, 2.5 * f * dt);
+      it.rb.applyImpulse({ x: 0, y: up, z: 0 }, true); it.rb.setLinvel({ x: v.x * (1 - 0.6 * f * dt), y: v.y * damp, z: v.z * (1 - 0.6 * f * dt) }, true); const w = it.rb.angvel(); it.rb.setAngvel({ x: w.x * (1 - 1.5 * f * dt), y: w.y * (1 - 1.5 * f * dt), z: w.z * (1 - 1.5 * f * dt) }, true);
+    });
+  }
   /** is a body moving? (used when baking a movie) */
   speed(it) { const v = it.rb.linvel(); return Math.hypot(v.x, v.y, v.z); }
 

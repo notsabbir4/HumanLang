@@ -119,7 +119,7 @@ export class Particles {
   }
   rnd() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
   configure(cfg) {
-    const c = this.c = normalize(cfg), m = Math.max(10, Math.min(c.gpu ? 10 : 20000, c.max | 0));
+    const c = this.c = normalize(cfg), m = Math.max(10, Math.min(c.gpu ? 10 : 200000, c.max | 0));
     if (!c.gpu && m !== this.max) {
       this.max = m; this.pos = new Float32Array(m * 3); this.vel = new Float32Array(m * 3); this.age = new Float32Array(m).fill(-1); this.life = new Float32Array(m); this.sz = new Float32Array(m); this.rot = new Float32Array(m); this.spn = new Float32Array(m); this.kind = new Uint8Array(m); this.rv = new Float32Array(m);
       this.iPos = new Float32Array(m * 3); this.iVel = new Float32Array(m * 3); this.iSize = new Float32Array(m); this.iRot = new Float32Array(m); this.iCol = new Float32Array(m * 4); this.iFr = new Float32Array(m); this.order = new Uint32Array(m); this.dist = new Float32Array(m);

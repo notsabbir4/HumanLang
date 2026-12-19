@@ -10,7 +10,7 @@ export function vnoise(x, z, seed) {
   const a = hash(ix, iz, seed), b = hash(ix + 1, iz, seed), c = hash(ix, iz + 1, seed), d = hash(ix + 1, iz + 1, seed);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
-export function terrainParams(t) { return Object.assign({ size: 200, height: 14, scale: 0.012, octaves: 5, seed: 1, flat: 0.0, water: -100 }, t || {}); }
+export function terrainParams(t) { return Object.assign({ size: 200, height: 14, scale: 0.012, octaves: 5, seed: 1, flat: 0.0, water: -100, editStep: 1.5, holes: [] }, t || {}); }
 // ---- hand-made changes on top of the noise: a grid of height changes and a grid of paint (4 layers) ---------------------------------
 export const LAYER_DEFAULTS = [{ name: "Grass", color: "#4f8a38" }, { name: "Dirt", color: "#7a5a3a" }, { name: "Rock", color: "#7d786f" }, { name: "Sand", color: "#cdb98a" }];
 function b64ToBytes(b) { const s = atob(b), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
@@ -26,7 +26,7 @@ export function writeEdits(t, e) {
   const v = new Int16Array(e.delta.length); for (let i = 0; i < v.length; i++) v[i] = Math.max(-32768, Math.min(32767, Math.round(e.delta[i] * 100)));
   t.res = e.res; t.delta = bytesToB64(new Uint8Array(v.buffer)); if (e.paint) { let any = false; for (let i = 0; i < e.paint.length; i++) if (e.paint[i]) { any = true; break; } t.paint = any ? bytesToB64(e.paint) : ""; } else t.paint = ""; t.rev = (t.rev || 0) + 1;
 }
-export function newEdits(tp) { const res = Math.min(257, Math.max(65, Math.round(tp.size / 1.5) + 1)); return { res, delta: new Float32Array(res * res), paint: null }; }
+export function newEdits(tp) { const res = Math.min(1025, Math.max(65, Math.round(tp.size / Math.max(0.2, tp.editStep || 1.5)) + 1)); return { res, delta: new Float32Array(res * res), paint: null }; }
 /** a short text that changes whenever the land changes (without the big saved grids) */
 export function terrainSig(t) { const c = Object.assign({}, t || {}); if (c.delta) c.delta = c.delta.length + ":" + (c.rev || 0); if (c.paint) c.paint = c.paint.length + ":" + (c.rev || 0); return JSON.stringify(c); }
 function gridAt(e, tp, x, z) { // 0..res-1 grid position of local x, z
@@ -68,13 +68,13 @@ function colorAt(h, slope, tp, paint) {
 }
 function pieceGeometry(hf, tp, x0, z0, w, seg, pf) {
   const skirt = Math.max(1.5, tp.height * 0.12), n = seg + 1, pos = [], col = [], idx = [], nor = [];
-  const e = w / seg * 0.5;
+  const e = w / seg * 0.5, holes = tp.holes || [], inHole = (x, z) => { for (let k = 0; k < holes.length; k++) if (Math.hypot(x - holes[k].x, z - holes[k].z) < holes[k].r) return true; return false; };
   function vert(x, z, drop) {
     const y = hf(x, z), dx = (hf(x + e, z) - hf(x - e, z)) / (2 * e), dz = (hf(x, z + e) - hf(x, z - e)) / (2 * e), nl = Math.hypot(dx, 1, dz);
     pos.push(x, y - drop, z); nor.push(-dx / nl, 1 / nl, -dz / nl); const c = colorAt(y, Math.hypot(dx, dz), tp, pf ? pf(x, z) : null); col.push(c.r, c.g, c.b);
   }
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) vert(x0 + w * i / seg, z0 + w * j / seg, 0);
-  for (let j = 0; j < seg; j++) for (let i = 0; i < seg; i++) { const a = j * n + i, b = a + 1, c = a + n, d = c + 1; idx.push(a, c, b, b, c, d); }
+  for (let j = 0; j < seg; j++) for (let i = 0; i < seg; i++) { const a = j * n + i, b = a + 1, c = a + n, d = c + 1; if (holes.length && inHole(x0 + w * (i + 0.5) / seg, z0 + w * (j + 0.5) / seg)) continue; idx.push(a, c, b, b, c, d); }
   // skirts: a wall hanging down from the edge, so pieces with different detail never show gaps
   const ring = [];
   for (let i = 0; i < n; i++) ring.push(i);
@@ -114,7 +114,7 @@ function setLevel(m, lv) {
 function heightsFor(tp, hf) {
   const n = Math.min(257, Math.max(33, Math.round(tp.size / 1.5) + 1)), data = new Float32Array(n * n), half = tp.size / 2;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) data[i * n + j] = hf(-half + tp.size * i / (n - 1), -half + tp.size * j / (n - 1));   // column-major: one column per x
-  return { n, size: tp.size, data };
+  return { n, size: tp.size, data, holes: tp.holes || [] };
 }
 /** pick the right level of detail for every piece, from the camera position (world space) */
 export function updateTerrainLOD(g, camPos) {

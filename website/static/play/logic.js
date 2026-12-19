@@ -188,17 +188,17 @@ export class Logic {
         case "add": this.setVar(f.name, (Number(this.getVar(f.name)) || 0) + (Number(v(f.value)) || 0)); break;
         case "let": { const fr = this.frame; if (fr) fr.vars.set(f.name, v(f.value)); else this.vars.set(f.name, v(f.value)); break; }
         case "giveBack": { const fr = this.frame; if (fr) { fr.ret = v(f.value); fr.returned = true; } return; }
-        case "call": { const a = []; for (let i = 1; i <= 6; i++) if (f["arg" + i] != null) a.push(v(f["arg" + i])); yield* this.callFn(f.name, a); break; }
+        case "call": { const a = []; for (let i = 1; i <= 16; i++) if (f["arg" + i] != null) a.push(v(f["arg" + i])); yield* this.callFn(f.name, a); break; }
         case "listAdd": this.listOf(f.list, true).push(v(f.value)); break;
         case "listRemove": { const L = this.listOf(f.list, true), i = Math.floor(Number(v(f.index)) || 0) - 1; if (i >= 0 && i < L.length) L.splice(i, 1); break; }
         case "listClear": this.setVar(f.list, []); break;
         case "forEach": {
           const L = this.listOf(f.list, false).slice(0, 1000000), fr = this.frame;
-          for (const it of L) { if (fr) fr.vars.set(f.name, it); else this.vars.set(f.name, it); yield* this.run(s.body); if (fr && fr.returned) return; yield 0.0001; }
+          let n = 0; for (const it of L) { if (fr) fr.vars.set(f.name, it); else this.vars.set(f.name, it); yield* this.run(s.body); if (fr && fr.returned) return; if ((++n & 4095) === 0) yield 0.0001; }
           break;
         }
         case "if": yield* this.run(v(f.cond) ? s.then : s.else); break;
-        case "repeat": { const n = Math.min(1000, Math.max(0, Math.floor(Number(v(f.n)) || 0))); for (let i = 0; i < n; i++) { yield* this.run(s.body); yield 0.0001; } break; }
+        case "repeat": { const n = Math.min(10000000, Math.max(0, Math.floor(Number(v(f.n)) || 0))); for (let i = 0; i < n; i++) { yield* this.run(s.body); if (((i + 1) & 4095) === 0) yield 0.0001; } break; }
         case "wait": yield Math.max(0.0001, Number(v(f.secs)) || 0); break;
         case "msg": this.say(v(f.text), Number(v(f.secs)) || 3); break;
         case "objAdd": { const t = String(v(f.text)); if (!this.objectives.some(o => lc(o.text) === lc(t))) this.objectives.push({ text: t, state: "open" }); break; }
@@ -489,9 +489,28 @@ export class Logic {
   navFor(y) {
     const key = Math.round(y * 2) / 2, now = this.time; this._nav = this._nav || new Map();
     const dsig = (this.st.doors || []).map(d => d.open ? 1 : 0).join("");
-    let e = this._nav.get(key); if (e && e.sig === dsig && now - e.t < 4) return e.grid;
+    const moving = (this.st.movers && this.st.movers.length) || (this.tweens && this.tweens.length) || this.vehicleMoving(); let e = this._nav.get(key); if (e && e.sig === dsig && now - e.t < (moving ? 0.35 : 4)) return e.grid;
     const grid = new NavGrid(boxesFrom(this.st.solids.filter(b => !b.isEmpty())), { y0: key + 0.3, y1: key + 1.6 });
     this._nav.set(key, { grid, sig: dsig, t: now }); return grid;
+  }
+  vehicleMoving() { const V = this.S.vehicles; return !!(V && V.list.some(v => Math.abs(v.speed) > 0.3)); }
+  /** floors: markers named "Link 1 bottom" and "Link 1 top" (or "Stairs 2 ...", "Ramp 3 ...") join two levels; characters walk through them */
+  links() {
+    if (this._links) return this._links; const by = {};
+    this.P.objects.forEach(o => { const m = /^(?:link|stairs|ramp|ladder|lift)\s*(\S+)/i.exec(o.name); if (m && o.visible !== false) (by[m[1].toLowerCase()] = by[m[1].toLowerCase()] || []).push(new THREE.Vector3(o.position[0], o.position[1], o.position[2])); });
+    this._links = Object.values(by).filter(a => a.length >= 2 && Math.abs(a[0].y - a[1].y) > 0.8); return this._links;
+  }
+  /** walk across floors: to a link, along it, then on. Returns the point to walk to now (or null for no link needed). */
+  viaLink(n, tgt, dt) {
+    const g = n.g, L = this.links(); if (!L.length) return null;
+    if (n.via) {
+      const v = n.via, p = v.stage === 0 ? v.a : v.b;
+      if (v.stage === 0) { if (Math.hypot(p.x - g.position.x, p.z - g.position.z) < 0.5) v.stage = 1; else return p; }
+      if (v.stage === 1) { const d = p.clone().sub(g.position), len = d.length(); if (len < 0.25) { n.via = null; return null; } g.position.addScaledVector(d, Math.min(1, n.speed * 1.2 * dt / len)); g.rotation.y = Math.atan2(d.x, d.z); n.walking = true; return g.position; }
+    }
+    if (Math.abs(tgt.y - g.position.y) < 1.2) return null;
+    let best = null, bd = 1e9; L.forEach(pair => { for (let i = 0; i < 2; i++) { const a = pair[i], b = pair[1 - i]; if (Math.abs(a.y - g.position.y) < 1.3 && Math.abs(b.y - tgt.y) < 1.3) { const d = a.distanceTo(g.position) + b.distanceTo(tgt); if (d < bd) { bd = d; best = { a, b, stage: 0 }; } } } });
+    if (best) { n.via = best; return best.a; } return null;
   }
   // where to step next to get to tgt: straight when the way is clear, round the walls otherwise
   steer(n, tgt, dt) {
@@ -505,8 +524,9 @@ export class Logic {
     return n.path.length ? { x: n.path[0].x, z: n.path[0].z } : tgt;
   }
   walkTo(n, tgt0, speed, dt) {
-    const g = n.g, fin = Math.hypot(tgt0.x - g.position.x, tgt0.z - g.position.z); if (fin < 0.25) return true;
-    const tgt = this.steer(n, tgt0, dt), dx = tgt.x - g.position.x, dz = tgt.z - g.position.z, d = Math.hypot(dx, dz); if (d < 0.05) return false;
+    const g = n.g, fin = Math.hypot(tgt0.x - g.position.x, tgt0.z - g.position.z); if (fin < 0.25 && (tgt0.y == null || Math.abs(tgt0.y - g.position.y) < 1.5)) return true;
+    const lk = this.viaLink(n, tgt0, dt); if (lk && n.via && n.via.stage === 1) return false;
+    const tgt = this.steer(n, lk || tgt0, dt), dx = tgt.x - g.position.x, dz = tgt.z - g.position.z, d = Math.hypot(dx, dz); if (d < 0.05) return false;
     const step = Math.min(d, speed * dt), vx = dx / d * step, vz = dz / d * step; this.npcMove(n, vx, vz);
     const want = Math.atan2(dx, dz); let da = want - g.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); g.rotation.y += da * Math.min(1, dt * 8); return false;
   }

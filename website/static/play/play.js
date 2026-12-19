@@ -579,6 +579,9 @@ function panelBehaviour(ins) {
     ["spinner", "spin"].includes(b.kind) ? numField("Turn speed (degrees a second)", () => b.speed, v => { b.speed = v; commit("beh"); }, { step: 10 }) : null,
     b.kind === "spinner" || b.kind === "spin" ? selField("Turns around", [["x", "X"], ["y", "Up (Y)"], ["z", "Z"]], () => b.axis, v => { b.axis = v; commit("beh"); }) : null,
     b.kind === "npc" ? selField("Job", [["guard", "Guard (chases you when alerted)"], ["civilian", "Civilian"], ["target", "Target (the one to eliminate)"], ["enemy", "Enemy (attacks you on sight)"]], () => b.role || "guard", v => { b.role = v; commit("beh"); }) : null,
+    b.kind === "vehicle" ? selField("Kind of vehicle", [["car", "Car"], ["truck", "Pickup truck"], ["buggy", "Buggy (open)"], ["boat", "Boat (floats on water)"]], () => b.style || "car", v => { b.style = v; S.stage.sync(); commit("beh"); }) : null,
+    b.kind === "vehicle" ? colorField("Paint colour", () => b.color || "#c0392b", v => { b.color = v; S.stage.sync(); commit("beh"); }) : null,
+    b.kind === "vehicle" ? txtField("Tows (name of a trailer object)", () => b.tows || "", v => { b.tows = v; commit("beh"); }, "Trailer") : null,
     b.kind === "vehicle" ? numField("Top speed (m/s)", () => b.top || 26, v => { b.top = v; commit("beh"); }, { step: 1, min: 3, max: 90 }) : null,
     b.kind === "vehicle" ? numField("Acceleration", () => b.accel || 11, v => { b.accel = v; commit("beh"); }, { step: 1, min: 2, max: 40 }) : null,
     b.kind === "vehicle" ? numField("Steering", () => b.turn || 1.9, v => { b.turn = v; commit("beh"); }, { step: 0.1, min: 0.5, max: 4 }) : null,
@@ -683,6 +686,7 @@ function physicsSection(o) {
   const ph = o.physics, ch = () => commit("phys");
   return sect("Physics", selField("Body", [["none", "None (not part of the physics)"], ["fixed", "Fixed (floor, wall)"], ["dynamic", "Dynamic (falls, rolls, can be pushed)"], ["kinematic", "Moves only by animation"]], () => ph.body, v => { ph.body = v; ch(); refreshInspector(); }),
     ph.body !== "none" ? selField("Shape", [["auto", "Fits the object"], ["box", "Box"], ["sphere", "Ball"], ["cylinder", "Cylinder"], ["capsule", "Capsule"], ["cone", "Cone"], ["hull", "Wrap the mesh (convex)"]], () => ph.shape, v => { ph.shape = v; ch(); }) : null,
+    ph.body === "dynamic" ? numField("Floats in water (0 sinks, 1.6 half out, 3 on top)", () => ph.buoyancy == null ? 1.6 : ph.buoyancy, v => { ph.buoyancy = Math.max(0, v); ch(); }, { step: 0.2, min: 0, max: 6 }) : null,
     ph.body === "dynamic" ? numField("Mass (0 = by size)", () => ph.mass, v => { ph.mass = Math.max(0, v); ch(); }, { step: 0.5, min: 0 }) : null,
     ph.body !== "none" ? rangeField("Friction", () => ph.friction, v => { ph.friction = v; ch(); }, 0, 2, 0.05) : null,
     ph.body !== "none" ? rangeField("Bounciness", () => ph.bounce, v => { ph.bounce = v; ch(); }, 0, 1, 0.05) : null,
@@ -806,6 +810,10 @@ function panelTerrain(ins) {
     rangeField("Detail", () => t.octaves, v => { t.octaves = v; ch(); }, 1, 8, 1), numField("Seed (a different land)", () => t.seed, v => { t.seed = Math.round(v); ch(); }, { step: 1 }),
     rangeField("Flat area in the middle", () => t.flat, v => { t.flat = v; ch(); }, 0, 80, 1),
     h("div", { class: "chips" }, h("button", { class: "btn pri", onclick: () => editShape() }, "Sculpt and paint the land (Tab)")),
+    numField("Sculpting detail (metres per point, smaller = finer; set before the first sculpt)", () => t.editStep || 1.5, v => { t.editStep = Math.max(0.25, Math.min(4, v)); ch(); }, { step: 0.25, min: 0.25, max: 4 }),
+    h("div", { class: "muted" }, "Holes (cave mouths, pits, tunnel entrances). You can fall in, so build the cave with meshes underneath."),
+    ...(t.holes = t.holes || []).map((hl, i) => h("div", { class: "krow", style: "flex-wrap:wrap;gap:4px" }, numField("X", () => hl.x, v => { hl.x = v; ch(); }, { step: 1 }), numField("Z", () => hl.z, v => { hl.z = v; ch(); }, { step: 1 }), numField("Radius", () => hl.r, v => { hl.r = Math.max(0.5, v); ch(); }, { step: 0.5, min: 0.5 }), h("button", { class: "btn", onclick: () => { t.holes.splice(i, 1); ch(); refreshInspector(); } }, "×"))),
+    h("button", { class: "btn", onclick: () => { const tg = S.orbit.target; t.holes.push({ x: r3(tg.x - o.position[0]), z: r3(tg.z - o.position[2]), r: 3 }); ch(); refreshInspector(); } }, "Cut a hole where I am looking"),
     h("p", { class: "muted" }, "Big lands are cut into pieces that become simpler with distance, so even 4 km stays smooth. Colours follow height and slope; the Material tab tints them. Heavy lands need a strong graphics card.")));
 }
 function addEffect(k) {
@@ -896,7 +904,7 @@ function panelWater(ins) {
     colorField("Shallow colour", () => w.color, v => { w.color = v; ch(); }), colorField("Deep colour", () => w.deep, v => { w.deep = v; ch(); }),
     rangeField("See-through", () => 1 - w.opacity, v => { w.opacity = 1 - v; ch(); }, 0, 0.9, 0.02),
     rangeField("Wave height", () => w.waves, v => { w.waves = v; ch(); }, 0, 3, 0.05), rangeField("Wave size (small = long waves)", () => w.scale, v => { w.scale = v; ch(); }, 0.02, 1, 0.01),
-    rangeField("Speed", () => w.speed, v => { w.speed = v; ch(); }, 0, 4, 0.1), rangeField("Ripples", () => w.ripple, v => { w.ripple = v; ch(); }, 0, 2, 0.05), rangeField("Shine", () => w.shine, v => { w.shine = v; ch(); }, 0, 1, 0.05),
+    rangeField("Speed", () => w.speed, v => { w.speed = v; ch(); }, 0, 4, 0.1), rangeField("Ripples", () => w.ripple, v => { w.ripple = v; ch(); }, 0, 2, 0.05), rangeField("Shine", () => w.shine, v => { w.shine = v; ch(); }, 0, 1, 0.05), rangeField("Shore foam", () => w.foam == null ? 0.8 : w.foam, v => { w.foam = v; ch(); }, 0, 2, 0.05), rangeField("Clear at the edges (depth fade)", () => w.fade == null ? 1 : w.fade, v => { w.fade = v; ch(); }, 0, 1, 0.05), rangeField("River flow speed", () => w.flow || 0, v => { w.flow = v; ch(); }, 0, 6, 0.1), rangeField("River flow direction (degrees)", () => w.flowDir || 0, v => { w.flowDir = v; ch(); }, 0, 360, 5),
     h("p", { class: "muted" }, "Move the water up and down with its height in the Object tab. The player wades in shallow water and swims in deep water (Space swims up). In Script: when the player is swimming.")));
 }
 function panelKeys(ins) {

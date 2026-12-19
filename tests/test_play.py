@@ -604,6 +604,31 @@ class Browser(unittest.TestCase):
         d = _j.loads(out.strip().splitlines()[-1]); self.assertGreater(d["mid"], 2); self.assertLess(d["mid"], 8); self.assertGreater(d["late"], 4)
         pg.close()
 
+    def test_water_shore_buoyancy_vehicles_holes(self):
+        pg = self.open("game", "blank")
+        logs = []
+        pg.on("console", lambda m: logs.append(m.text) if m.type in ("error", "warning") else None)
+        r = pg.evaluate("""(async()=>{const st=__studio.stage,A=__studioApi,P=__studio.project,out={};
+          const land=A.addObject('terrain',{name:'Land',terrain:{size:80,height:6,scale:0.03,seed:2,flat:0}}); const wat=A.addObject('water',{name:'Sea',position:[0,1.0,0],water:{size:80,flow:1.5,flowDir:45}});
+          const ball=A.addObject('sphere',{name:'Buoy',position:[0,3,0],physics:{body:'dynamic',shape:'auto',mass:1,friction:0.5,bounce:0.1,buoyancy:1.6}});
+          st.sync(); await new Promise(r=>setTimeout(r,600));
+          out.shore=wat&&st.nodes.get(wat.id).userData.waterGroup.userData.water.U.uHasShore.value===1;
+          const g=st.nodes.get(land.id); out.tris0=g.userData.terrainGroup.children.reduce((a,c)=>a+c.geometry.index.count,0);
+          land.terrain.holes=[{x:5,z:5,r:6}]; st.sync(); await new Promise(r=>setTimeout(r,300)); out.tris1=st.nodes.get(land.id).userData.terrainGroup.children.reduce((a,c)=>a+c.geometry.index.count,0);
+          out.holeBake=(st.nodes.get(land.id).userData.heights.holes||[]).length;
+          // vehicles in every style
+          for(const s of ['car','truck','buggy','boat']){ const v=A.addObject('model',{name:'V'+s,asset:'builtin:car',position:[30,3,0],behaviour:{kind:'vehicle',style:s,color:'#3366cc'}}); st.sync(); await new Promise(r=>setTimeout(r,200)); const gg=st.nodes.get(v.id); let n=0; gg.traverse(c=>{if(c.isMesh)n++}); out['v'+s]=n; }
+          return out;})()""")
+        self.assertTrue(r["shore"], r); self.assertLess(r["tris1"], r["tris0"]); self.assertEqual(r["holeBake"], 1)
+        self.assertTrue(r["vcar"] > 5 and r["vtruck"] > 5 and r["vbuggy"] > 5 and r["vboat"] > 4, r)
+        # play: the dynamic ball floats at the water instead of sinking to the bottom
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(6000)
+        y = pg.evaluate("(()=>{const o=__studio.project.objects.find(x=>x.name==='Buoy'); return __studio.stage.nodes.get(o.id).position.y})()")
+        self.assertGreater(y, 0.2, y)
+        pg.evaluate("__studioApi.togglePlay()")
+        bad = [l for l in logs if "Shader" in l or "GLSL" in l or "WebGLProgram" in l]
+        self.assertEqual(bad, [], [b[:500] for b in bad[:2]]); self.assertEqual(self.errors, []); pg.close()
+
     def test_animation_graph_ik_and_ragdoll(self):
         pg = self.open("game", "blank")
         pg.evaluate("__studioApi.addObject('plane',{name:'Floor',scale:[40,1,40],position:[0,0,0],behaviour:{kind:'solid'}})")

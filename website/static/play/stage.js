@@ -269,7 +269,8 @@ export class Stage {
       return;
     }
     if (o.type === "water") {
-      const key = JSON.stringify(o.water || {}); if (g.userData.wkey !== key) { g.userData.wkey = key; const h = g.userData.holder; h.clear(); const w = makeWater(o); h.add(w); g.userData.waterGroup = w; }
+      const key = JSON.stringify(o.water || {}); if (g.userData.wkey !== key) { g.userData.wkey = key; const h = g.userData.holder; h.clear(); const w = makeWater(o); h.add(w); g.userData.waterGroup = w; g.userData.skey = null; }
+      { const tr = this.groundFor({ scatter: {} }), sk = key + "|" + (tr ? tr.key : "none") + o.position.join(","); if (g.userData.skey !== sk && g.userData.waterGroup.userData.bakeShore) { g.userData.skey = sk; g.userData.waterGroup.userData.bakeShore(o.position[0], o.position[2], o.position[1], tr ? tr.fn : (x, z) => this.floorAt(x, z, o.position[1])); this.dirty = true; } }
       g.position.set(o.position[0], o.position[1], o.position[2]); g.scale.set(1, 1, 1); g.rotation.set(0, o.rotation[1] * Math.PI / 180, 0); const wg = g.userData.waterGroup; if (wg) { wg.userData.water.mat.envMapIntensity = s.environment * 1.5; wg.userData.water.mesh.receiveShadow = !!s.shadows; } this.dirty = true; return;
     }
     if (o.type === "scatter") {
@@ -280,12 +281,12 @@ export class Stage {
       return;
     }
     if (o.type === "model") {
-      const holder = g.userData.holder, key = o.asset;
-      if (g.userData.assetKey !== key) {
-        g.userData.assetKey = key; holder.clear(); g.userData.rig = null;
+      const holder = g.userData.holder, key = o.asset, akey = key === "builtin:car" ? key + "|" + ((o.behaviour && o.behaviour.color) || "") + "|" + ((o.behaviour && o.behaviour.style) || "car") : key;
+      if (g.userData.assetKey !== akey) {
+        g.userData.assetKey = akey; holder.clear(); g.userData.rig = null;
         if (key && (key.startsWith("builtin:") || this.project.assets[key])) this.loadModel(key).then(m => {
-          if (g.userData.assetKey !== key) return;
-          holder.clear(); const inst = key === "builtin:mannequin" ? makeMannequin() : key === "builtin:car" ? makeCar(o.behaviour && o.behaviour.color) : { scene: SkeletonUtils.clone(m.scene), clips: m.clips };
+          if (g.userData.assetKey !== akey) return;
+          holder.clear(); const inst = key === "builtin:mannequin" ? makeMannequin() : key === "builtin:car" ? makeCar(o.behaviour && o.behaviour.color, o.behaviour && o.behaviour.style) : { scene: SkeletonUtils.clone(m.scene), clips: m.clips };
           holder.add(inst.scene); g.userData.rig = new Rig(inst.scene, inst.clips); autoLOD(inst.scene).then(r => { if (r && r.length) { this.styleModel(holder, o); this.dirty = true; } }); this.styleModel(holder, o); this.refreshRig(g, o); this.dirty = true; this.ptInvalidate(); if (this.onRig) this.onRig(o.id);
         }).catch(() => {});
       }
@@ -928,7 +929,7 @@ export class Stage {
     else { if (this.carryState && !this.carryState.pos && this.curLevel) { const mk = p.objects.find(o => o.level === this.curLevel && /^start/i.test(o.name) && o.visible !== false); if (mk) player.g.position.set(mk.position[0], mk.position[1], mk.position[2]); }
       st.start = player.g.position.clone(); const b = new THREE.Box3().setFromObject(player.g), sz = new THREE.Vector3(); b.getSize(sz); st.half = sz.multiplyScalar(0.5); st.off = b.getCenter(new THREE.Vector3()).sub(player.g.position); st.pos = player.g.position.clone(); }
     if (this.R && this.physMod && player) {
-      const W = st.W = new this.physMod.World(this.R, S.gravity);
+      const W = st.W = new this.physMod.World(this.R, S.gravity); W.waterAt = (x, z) => this.waterAt(x, z);
       p.objects.forEach(o => {
         const g = this.nodes.get(o.id); if (!g || o.visible === false || o === player.o) return;
         const k = o.behaviour && o.behaviour.kind;
@@ -937,8 +938,8 @@ export class Stage {
       const it = W.add(player.o, player.g, "player"); if (it) { st.pc = W.makeCharacter(it); st.item = it; } else { st.W = null; W.dispose(); }
       st.W && st.W.world.step();
     } else if (this.R && this.physMod) {   // no player: still let physics objects fall (a physics toy)
-      const W = st.W = new this.physMod.World(this.R, S.gravity);
-      p.objects.forEach(o => { const g = this.nodes.get(o.id); if (g && o.visible !== false && o.physics && o.physics.body && o.physics.body !== "none") W.add(o, g, null); else if (g && o.behaviour && (o.behaviour.kind === "solid" || o.behaviour.kind === "door")) W.add(o, g, "solid"); });
+      const W = st.W = new this.physMod.World(this.R, S.gravity); W.waterAt = (x, z) => this.waterAt(x, z);
+      p.objects.forEach(o => { const g = this.nodes.get(o.id); if (g && o.visible !== false && o.physics && o.physics.body && o.physics.body !== "none") W.add(o, g, null); else if (g && o.visible !== false && ((o.behaviour && (o.behaviour.kind === "solid" || o.behaviour.kind === "door")) || o.type === "terrain")) W.add(o, g, "solid"); });
     }
     this.snd = new Sound(p); try { this.snd.resume(); this.snd.startWorld(this.nodes); } catch (e) { }
     this.vehicles = null; try { const vh = new Vehicles(this); if (vh.list.length) this.vehicles = vh; } catch (e) { console.warn("vehicles failed", e); }
