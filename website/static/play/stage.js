@@ -30,6 +30,44 @@ import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 const C = self.HLStudioCore;
+const LENS_SHADER = {   // depth of field, motion blur (from camera movement) and screen-space reflections, all from one depth picture
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, res: { value: new THREE.Vector2(1280, 720) }, near: { value: 0.1 }, far: { value: 1000 }, dof: { value: 0 }, focus: { value: 0 }, motion: { value: 0 }, ssr: { value: 0 },
+    invVP: { value: new THREE.Matrix4() }, prevVP: { value: new THREE.Matrix4() }, VP: { value: new THREE.Matrix4() }, camPos: { value: new THREE.Vector3() } },
+  vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
+  fragmentShader: `#include <packing>
+    uniform sampler2D tDiffuse, tDepth; uniform vec2 res; uniform float near, far, dof, focus, motion, ssr; uniform mat4 invVP, prevVP, VP; uniform vec3 camPos; varying vec2 vUv;
+    float rawDepth(vec2 uv){ return unpackRGBAToDepth(texture2D(tDepth, uv)); }
+    float dist(float d){ return -perspectiveDepthToViewZ(d, near, far); }
+    vec3 worldAt(vec2 uv, float d){ vec4 w = invVP * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return w.xyz / w.w; }
+    void main(){
+      vec3 col = texture2D(tDiffuse, vUv).rgb; float d0 = rawDepth(vUv); bool sky = d0 > 0.99999;
+      // reflections: march a ray through the depth picture, for surfaces that face up (floors, water, wet ground)
+      if (ssr > 0.0 && !sky) {
+        vec3 P = worldAt(vUv, d0); vec3 px = worldAt(vUv + vec2(1.0 / res.x, 0.0), rawDepth(vUv + vec2(1.0 / res.x, 0.0))), py = worldAt(vUv + vec2(0.0, 1.0 / res.y), rawDepth(vUv + vec2(0.0, 1.0 / res.y)));
+        vec3 N = normalize(cross(py - P, px - P)); if (N.y < 0.0) N = -N;
+        if (N.y > 0.75) {
+          vec3 V = normalize(P - camPos), R = reflect(V, N); float fres = pow(1.0 - clamp(dot(-V, N), 0.0, 1.0), 3.0) * 0.9 + 0.04; vec3 hit = vec3(0.0); float found = 0.0;
+          float stepLen = max(0.05, dist(d0) * 0.04); vec3 q = P + N * 0.03;
+          for (int i = 0; i < 40; i++) { q += R * stepLen; stepLen *= 1.08; vec4 c = VP * vec4(q, 1.0); if (c.w <= 0.0) break; vec3 ndc = c.xyz / c.w; vec2 uv = ndc.xy * 0.5 + 0.5; if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
+            float sd = rawDepth(uv); float sceneDist = dist(sd), rayDist = dist(ndc.z * 0.5 + 0.5); if (rayDist > sceneDist && rayDist - sceneDist < stepLen * 2.5 + 0.2) { hit = texture2D(tDiffuse, uv).rgb; float edge = smoothstep(0.0, 0.1, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y))); found = edge; break; } }
+          col = mix(col, hit, found * fres * ssr);
+        }
+      }
+      // motion blur: where this point was on screen last frame
+      if (motion > 0.0 && !sky) {
+        vec4 pc = prevVP * vec4(worldAt(vUv, d0), 1.0); vec2 pu = pc.xy / pc.w * 0.5 + 0.5; vec2 v = (vUv - pu) * motion; float len = length(v); if (len > 0.06) v *= 0.06 / len;
+        vec3 acc = col; for (int i = 1; i < 8; i++) { float k = float(i) / 7.0 - 0.5; acc += texture2D(tDiffuse, vUv + v * k).rgb; } col = acc / 8.0;
+      }
+      // depth of field: blur by how far a point is from the focus distance (focus 0 = whatever is in the middle of the picture)
+      if (dof > 0.0) {
+        float f = focus > 0.0 ? focus : dist(rawDepth(vec2(0.5)));
+        float dd = sky ? far : dist(d0); float coc = clamp(abs(dd - f) / max(f, 0.5) * dof * 0.03, 0.0, 0.03);
+        if (coc > 0.0008) { vec3 acc = col; float wsum = 1.0; for (int i = 0; i < 20; i++) { float a = float(i) * 2.399963, r = sqrt((float(i) + 0.5) / 20.0) * coc; vec2 o = vec2(cos(a), sin(a) * res.x / res.y) * r;
+            float sd = rawDepth(vUv + o); float sdist = sd > 0.99999 ? far : dist(sd); float w = (sdist < dd - 0.5 && abs(sdist - f) / max(f, 0.5) * dof * 0.03 < length(o)) ? 0.0 : 1.0; acc += texture2D(tDiffuse, vUv + o).rgb * w; wsum += w; } col = acc / wsum; }
+      }
+      gl_FragColor = vec4(col, 1.0);
+    }`
+};
 const GRADE_SHADER = {   // the last touch of a film look, after tone mapping: gentle contrast, vignette, a little grain
   uniforms: { tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.32 }, grain: { value: 0.018 }, contrast: { value: 1.06 }, saturation: { value: 1.06 }, warmth: { value: 0 }, chroma: { value: 0 }, pixel: { value: 0 }, scan: { value: 0 }, res: { value: new THREE.Vector2(1280, 720) } },
   vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
@@ -107,7 +145,9 @@ export class Stage {
     this.composer = new EffectComposer(r, rt);
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(640, 360), 0.25, 0.6, 1.0);
-    this.composer.addPass(this.renderPass); this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
+    this.composer.addPass(this.renderPass); this.composer.addPass(this.bloom);
+    this.lens = new ShaderPass(LENS_SHADER); this.lens.enabled = false; this.composer.addPass(this.lens); this.composer.addPass(new OutputPass());
+    this.depthRT = null; this.depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); this.prevVP = new THREE.Matrix4(); this.havePrev = false;
     this.grade = new ShaderPass(GRADE_SHADER); this.grade.enabled = false; this.composer.addPass(this.grade);
     this.ultra = false; this.ptActive = false;
     this.physP = import("./physics.js").then(m => { this.physMod = m; return m.loadPhysics(); }).then(R => { this.R = R; }).catch(() => { this.R = null; });
@@ -224,7 +264,7 @@ export class Stage {
       if (g.userData.tkey !== key) {
         g.userData.tkey = key; const h = g.userData.holder; h.clear(); const t = makeTerrain(o); h.add(t); g.userData.heights = t.userData.heights; g.userData.heightAt = t.userData.heightAt; g.userData.terrainGroup = t; this.invalidateScatter = true;
       }
-      const m = (g.userData.terrainGroup.userData.terrain || {}).mat, d = o.material || C.material(); if (m) { m.color.set(d.color === "#cfd3dc" ? "#ffffff" : d.color); m.roughness = Math.max(0.5, d.roughness); m.envMapIntensity = s.environment; }
+      const m = (g.userData.terrainGroup.userData.terrain || {}).mat, d = o.material || C.material(); if (m) { m.color.set(d.color === "#cfd3dc" ? "#ffffff" : d.color); m.roughness = Math.max(0.5, d.roughness); m.envMapIntensity = s.environment; this.applyGraph(m, d); }
       g.userData.terrainGroup.children.forEach(c => { c.castShadow = !!(o.castShadow && s.shadows); c.receiveShadow = !!(o.receiveShadow && s.shadows); });
       return;
     }
@@ -377,12 +417,25 @@ export class Stage {
     pass.material.fragmentShader = sc ? base.replace("void main(){", sc.pars + "void main(){").replace("gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a); }", "vec3 hlScene = clamp(col, 0.0, 1.0); vec3 hlR = " + sc.expr + "; gl_FragColor = vec4(clamp(hlR, 0.0, 1.0), c.a); }") : base;
     pass.material.uniforms.hlTime = this.hlTime; pass.material.needsUpdate = true; pass._graph = !!sc;
   }
+  /** the picture of depth that depth of field, motion blur and reflections read */
+  lensPrepare() {
+    const u = this.lens.uniforms, r = this.renderer, w = Math.max(2, Math.round(this.size.w * this.size.pr)), h = Math.max(2, Math.round(this.size.h * this.size.pr));
+    if (!this.depthRT || this.depthRT.width !== w || this.depthRT.height !== h) { if (this.depthRT) this.depthRT.dispose(); this.depthRT = new THREE.WebGLRenderTarget(w, h, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); }
+    const hidden = []; this.scene.traverse(o => { if ((o.userData.helper || o.isLine || o.isPoints || o === this.sky) && o.visible) { hidden.push(o); o.visible = false; } });
+    const bg = this.scene.background, ov = this.scene.overrideMaterial; this.scene.background = null; this.scene.overrideMaterial = this.depthMat;
+    const old = r.getRenderTarget(); r.setRenderTarget(this.depthRT); r.setClearColor(0xffffff, 1); r.clear(); r.render(this.scene, this.camera); r.setRenderTarget(old);
+    this.scene.overrideMaterial = ov; this.scene.background = bg; hidden.forEach(o => { o.visible = true; });
+    const cam = this.camera; cam.updateMatrixWorld(); const VP = u.VP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    u.invVP.value.copy(VP).invert(); u.prevVP.value.copy(this.havePrev ? this.prevVP : VP); u.tDepth.value = this.depthRT.texture; u.near.value = cam.near; u.far.value = cam.far; u.res.value.set(w, h); u.camPos.value.copy(cam.getWorldPosition(new THREE.Vector3()));
+  }
   /** film look and post-process effects (Project > Post-process). Always on when switched on; Ultra turns on a gentle default. */
   applyPost(s) {
     const p = s && s.post, pass = this.grade, u = pass.uniforms, on = !!(p && p.on);
     pass.enabled = on || !!this.ultra;
     const D = { vignette: 0.32, grain: 0.018, contrast: 1.06, saturation: 1.06, warmth: 0, chroma: 0, pixel: 0, scan: 0 };
     Object.keys(D).forEach(k => { u[k].value = on && p[k] != null ? p[k] : (on ? (k === "vignette" || k === "grain" || k === "contrast" || k === "saturation" ? D[k] : 0) : D[k]); });
+    const L = this.lens.uniforms; L.dof.value = on && p.dof > 0 ? p.dof : 0; L.focus.value = on && p.focus > 0 ? p.focus : 0; L.motion.value = on && p.motion > 0 ? p.motion : 0; L.ssr.value = on && p.reflections > 0 ? p.reflections : 0;
+    this.lens.enabled = L.dof.value > 0 || L.motion.value > 0 || L.ssr.value > 0; this.havePrev = false;
     this.applyPostGraph(on ? p : null); this._animMats = this._animMats || !!(on && pass._graph); this.dirty = true;
   }
   updateLODs() {
@@ -397,6 +450,11 @@ export class Stage {
       if (c.isMesh) {
         c.castShadow = !!(o.castShadow && s.shadows); c.receiveShadow = !!(o.receiveShadow && s.shadows);
         (Array.isArray(c.material) ? c.material : [c.material]).forEach(mt => { if (mt && "envMapIntensity" in mt) mt.envMapIntensity = s.environment; });
+        const gd = o.material && o.material.graph && MG.count(o.material.graph) > 0 ? o.material : null;   // a node material on a model: every part gets it
+        if (gd || c.userData._gm) {
+          if (!c.userData._gm) { c.material = Array.isArray(c.material) ? c.material.map(x => x.clone()) : c.material.clone(); c.userData._gm = 1; }
+          (Array.isArray(c.material) ? c.material : [c.material]).forEach(mt => { if (mt && mt.isMeshStandardMaterial) this.applyGraph(mt, gd || {}); });
+        }
       }
     });
   }
@@ -628,7 +686,9 @@ export class Stage {
     if (this.gi && this.gi.enabled) this.giTick();
     if (this.box) this.box.update();
     this.renderPass.camera = this.camera; this.fxPrepare();
+    if (this.lens.enabled) this.lensPrepare();
     this.composer.render();
+    if (this.lens.enabled) { this.prevVP.copy(this.lens.uniforms.VP.value); this.havePrev = true; this.dirty = true; }
     this.dirty = (this.grade.enabled && this.playing) || !!(this._animMats && this.hlTime) || !!(this.gi && this.gi.enabled && (this.playing || this.giFrame < 400));
   }
 

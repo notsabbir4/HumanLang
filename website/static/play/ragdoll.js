@@ -71,6 +71,7 @@ export class Ragdoll {
       b.parent.updateWorldMatrix(true, false); b.parent.getWorldQuaternion(pq);
       b.quaternion.copy(pq.invert().multiply(tq)); b.updateMatrixWorld(true);
     });
+    this.limitHinges();
     // the object follows the hips
     const hp = this.hipsPart, t = hp.rb.translation(), r = hp.rb.rotation(), q = new THREE.Quaternion(r.x, r.y, r.z, r.w);
     const want = hp.offPos.clone().applyQuaternion(q).add(new THREE.Vector3(t.x, t.y, t.z)), cur = hp.s.bone.getWorldPosition(new THREE.Vector3());
@@ -78,8 +79,26 @@ export class Ragdoll {
     this.node.position.add(d.applyQuaternion(pw)); this.node.updateMatrixWorld(true);
   }
   /** stop the ragdoll and give the skeleton back to its animations */
+  /** knees and elbows bend one way only: keep their turn on one axis, never backwards */
+  limitHinges() {
+    const rig = this.rig, root = rig.root, rq = root.getWorldQuaternion(new THREE.Quaternion()), fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(rq);
+    this.parts.forEach(pt => {
+      const n = norm(pt.s.bone.name), leg = /lowerleg|calf|shin|^leg[lr]$/.test(n), arm = /lowerarm|forearm/.test(n); if (!leg && !arm) return;
+      const b = pt.s.bone, rest = rig.rest[b.name]; if (!rest) return;
+      const rel = rest.clone().invert().multiply(b.quaternion), ang = 2 * Math.acos(Math.min(1, Math.abs(rel.w))), s = Math.sqrt(Math.max(1e-9, 1 - rel.w * rel.w));
+      if (ang < 1e-3) return; const axis = new THREE.Vector3(rel.x, rel.y, rel.z).multiplyScalar(rel.w < 0 ? -1 / s : 1 / s);
+      const lim = Math.min(ang, 2.5), make = sg => rest.clone().multiply(new THREE.Quaternion().setFromAxisAngle(axis, sg * lim));
+      const test = sg => { b.quaternion.copy(make(sg)); b.updateMatrixWorld(true); const kid = b.children.find(c => c.isBone) || b; const d = kid.getWorldPosition(new THREE.Vector3()).sub(b.getWorldPosition(new THREE.Vector3())); return d.dot(fwd); };
+      // legs fold so the foot goes behind the knee; arms fold so the hand goes in front of the elbow
+      const a = test(1), c = test(-1), want = leg ? Math.min : Math.max, pick = want(a, c) === a ? 1 : -1;
+      b.quaternion.copy(make(pick)); b.updateMatrixWorld(true);
+    });
+  }
   free() {
-    const w = this.W.world; this.parts.forEach(p => { try { w.removeRigidBody(p.rb); } catch (e) { } }); if (this.floor) try { w.removeRigidBody(this.floor); } catch (e) { }
+    const w = this.W.world;
+    const from = {}; this.rig.bones.forEach(b => { from[b.name] = b.quaternion.clone(); });
+    try { const hp = this.hipsPart.s.bone.getWorldPosition(new THREE.Vector3()), hit = w.castRay(new this.R.Ray({ x: hp.x, y: hp.y + 0.3, z: hp.z }, { x: 0, y: -1, z: 0 }), 50, true); if (hit) { const toi = hit.timeOfImpact != null ? hit.timeOfImpact : hit.toi; this.node.position.y += (hp.y + 0.3 - toi) - this.node.getWorldPosition(new THREE.Vector3()).y + 0.02; } } catch (e) { }
+    this.rig.blendFrom = from; this.rig.blendT = 0; this.parts.forEach(p => { try { w.removeRigidBody(p.rb); } catch (e) { } }); if (this.floor) try { w.removeRigidBody(this.floor); } catch (e) { }
     this.parts = []; this.joints = []; this.rig.frozen = false; this.on = false;
     this.rig.bones.forEach(b => { if (this.rig.rest[b.name]) b.quaternion.copy(this.rig.rest[b.name]); });
   }

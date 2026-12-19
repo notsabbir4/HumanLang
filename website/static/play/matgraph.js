@@ -35,6 +35,7 @@ export const KINDS = {
   abs: { g: "Maths", label: "Absolute", i: [["a", "Value", 0.5]], glsl: a => "abs(" + a.a + ")" },
   ramp: { g: "Colour", label: "Colour ramp", i: [["t", "Value (0 to 1)", 0.5]], p: [["c1", "Low", "color", "#1a1d24"], ["c2", "Middle", "color", "#8a5a3a"], ["c3", "High", "color", "#f0e6d6"]], glsl: (a, p) => "mix(mix(" + constGlsl(p.c1 || "#000000") + "," + constGlsl(p.c2 || "#808080") + ",smoothstep(0.0,0.5,clamp(" + a.t + ".x,0.0,1.0)))," + constGlsl(p.c3 || "#ffffff") + ",smoothstep(0.5,1.0,clamp(" + a.t + ".x,0.0,1.0)))" },
   hsv: { g: "Colour", label: "Hue, saturation, brightness", i: [["a", "Colour", "#808080"]], p: [["h", "Hue shift", "num", 0], ["s", "Saturation", "num", 1], ["v", "Brightness", "num", 1]], glsl: (a, p) => "hlHSV(" + a.a + "," + f(p.h || 0) + "," + f(p.s == null ? 1 : p.s) + "," + f(p.v == null ? 1 : p.v) + ")" },
+  ref: { g: "Value", label: "Reuse a named node", p: [["to", "Reuse", "ref", ""]], glsl: () => "vec3(0.0)" },
   screen: { g: "Screen", label: "The picture so far", post: true, glsl: () => "hlScene" },
   screenAt: { g: "Screen", label: "The picture, moved", post: true, i: [["p", "Offset (x, y)", 0]], p: [["amount", "Amount", "num", 0.01]], glsl: (a, p) => "texture2D(tDiffuse, vUv + " + a.p + ".xy*" + f(p.amount == null ? 0.01 : p.amount) + ").rgb" },
   screenUv: { g: "Screen", label: "Screen coordinates", post: true, glsl: () => "vec3(vUv,0.0)" }
@@ -51,8 +52,9 @@ export function count(g) { let c = 0; Object.values((g && g.out) || {}).forEach(
 /** a short text that changes when the graph changes (used to know when to rebuild the shader) */
 export function sig(g) { return JSON.stringify(g || {}); }
 
-let CTX = "surface";
+let CTX = "surface", REFS = {}, DEPTH = 0;
 export function exprOf(n) {
+  if (n.type === "ref") { const t = REFS[n.to]; if (!t || t === n || DEPTH > 24) return "vec3(0.0)"; DEPTH++; try { return exprOf(t); } finally { DEPTH--; } }
   const K = KINDS[n.type] || KINDS.number, a = {};
   (K.i || []).forEach(([name, , def]) => {
     const c = n.in && n.in[name];
@@ -80,7 +82,9 @@ vec3 hlHSV(vec3 c, float h, float s, float v){ float l = dot(c, vec3(0.2126, 0.7
 `;
 
 /** Make the shader pieces for a surface material. Returns {vertexPars, vertex, fragPars, frag...} ready for onBeforeCompile. */
+export function collect(g) { REFS = {}; Object.values((g && g.out) || {}).forEach(n => walk(n, x => { if (x.name) REFS[x.name] = x; })); return REFS; }
 export function surface(g) {
+  collect(g);
   const out = (g && g.out) || {}, e = {}; OUTPUTS.forEach(([k]) => { if (out[k]) e[k] = exprOf(out[k]); });
   const feat = features(g);
   const pars = COMMON + "uniform float hlTime;\nvarying vec3 hlP; varying vec3 hlW; varying vec3 hlNrm; varying vec2 hlUV;\n" +
@@ -93,6 +97,7 @@ export function surface(g) {
 }
 /** the shader for a full-screen post-process: tDiffuse in, a new colour out */
 export function screen(g) {
+  collect(g);
   const n = g && g.out && g.out.color; if (!n) return null;
   CTX = "screen"; try { return { pars: COMMON + "uniform float hlTime;\n", expr: exprOf(n) }; } finally { CTX = "surface"; }
 }

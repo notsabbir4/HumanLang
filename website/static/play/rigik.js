@@ -98,5 +98,17 @@ export function plantFeet(rig, groundAt, weight) {
     // only plant a foot that is close to the ground in the animation (a foot in mid-stride stays in the air)
     const near = Math.max(0, 1 - Math.max(0, rel - 0.15) / 0.35);
     twoBone(ch, new THREE.Vector3(p.x, p.y + offs[i], p.z), null, weight * near);
+    // tilt the foot to lie flat on the slope under it
+    const e = 0.25, gx = (groundAt(p.x + e, p.z) ?? 0) - (groundAt(p.x - e, p.z) ?? 0), gz = (groundAt(p.x, p.z + e) ?? 0) - (groundAt(p.x, p.z - e) ?? 0);
+    const nrm = new THREE.Vector3(-gx / (2 * e), 1, -gz / (2 * e)).normalize(), tq = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), nrm);
+    tq.slerp(new THREE.Quaternion(), 1 - Math.min(1, weight * near)); turn(ch.c, tq);
   });
+}
+
+/** lean a spine bone toward a point (a share of the way, up to maxDeg) so hands can reach further: full-body reaching */
+export function lean(bone, from, target, share, maxDeg) {
+  if (!bone || share <= 0) return;
+  bone.updateWorldMatrix(true, false); const b = bone.getWorldPosition(new THREE.Vector3()), v1 = from.clone().sub(b).normalize(), v2 = target.clone().sub(b).normalize();
+  const q = new THREE.Quaternion().setFromUnitVectors(v1, v2), ang = 2 * Math.acos(Math.min(1, Math.abs(q.w))), lim = (maxDeg || 35) * Math.PI / 180;
+  q.slerp(new THREE.Quaternion(), 1 - Math.min(1, share * Math.min(1, lim / Math.max(ang, 1e-4)))); turn(bone, q);
 }

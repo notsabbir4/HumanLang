@@ -38,6 +38,11 @@ export function test(c, params) {
 
 /** which clips (and how strongly) a state plays, given the parameters */
 export function stateWeights(s, params) {
+  if (s.blend && s.blend.param2 && s.blend.points && s.blend.points.length) {   // a blend space: two numbers (like speed and turn), nearest clips win
+    const x = Number(params[s.blend.param]) || 0, y = Number(params[s.blend.param2]) || 0, out = {}; let tot = 0;
+    s.blend.points.forEach(p => { const d = Math.hypot(x - p.at, y - (p.y || 0)); if (d < 1e-4) { out.__exact = p.clip; } const w = 1 / Math.pow(Math.max(d, 1e-4), 3); out[p.clip] = (out[p.clip] || 0) + w; tot += w; });
+    if (out.__exact) { const c = out.__exact; return { [c]: 1 }; } delete out.__exact; Object.keys(out).forEach(c => { out[c] /= tot; }); return out;
+  }
   if (s.blend && s.blend.points && s.blend.points.length) {
     const P = s.blend.points.slice().sort((a, b) => a.at - b.at), x = Number(params[s.blend.param]) || 0, out = {};
     if (x <= P[0].at) out[P[0].clip] = 1;

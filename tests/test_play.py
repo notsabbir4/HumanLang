@@ -578,6 +578,32 @@ class Browser(unittest.TestCase):
         self.assertTrue(pg.evaluate("document.body.innerText.toLowerCase().includes('reusable pieces of animation')"))
         self.assertEqual(self.errors, []); pg.close()
 
+    def test_lens_effects_models_and_blend_space(self):
+        pg = self.open("game", "blank")
+        logs = []
+        pg.on("console", lambda m: logs.append(m.text) if m.type in ("error", "warning") else None)
+        pg.evaluate("__studioApi.addObject('plane',{name:'Floor',scale:[30,1,30],position:[0,0,0]})")
+        pg.evaluate("__studioApi.addObject('sphere',{name:'Ball',position:[0,1,0]})")
+        pg.evaluate("__studioApi.addObject('model',{name:'Guy',asset:'builtin:mannequin',position:[2,0,0]})"); pg.wait_for_timeout(900)
+        r = pg.evaluate("""(async()=>{const M=await import('/play/matgraph.js'),st=__studio.stage,s=__studio.project.settings,P=__studio.project.objects,out={};
+          s.post={on:true,dof:1.5,focus:0,motion:1,reflections:0.8}; st.applyPost(s); st.dirty=true; await new Promise(r=>setTimeout(r,500));
+          out.lens=st.lens.enabled&&!!st.depthRT;
+          // a node material reuses a named node and also lands on a model
+          const g=M.MATERIALS.marble.make(); g.out.color.in.t.in.a.in.b.name='n1'; g.out.roughness=M.node('ref',{to:'n1'}); M.surface(g); const e=M.exprOf(g.out.roughness); out.refOk=e.includes('hlFbm');
+          const guy=P.find(x=>x.name==='Guy'); guy.material.graph=g; st.sync(); await new Promise(r=>setTimeout(r,400)); let n=0; st.nodes.get(guy.id).traverse(c=>{ if(c.isMesh&&c.material.userData&&c.material.userData.hlKey) n++; }); out.modelMats=n;
+          st.renderer.compile(st.scene,st.camera); st.dirty=true; await new Promise(r=>setTimeout(r,500)); return out;})()""")
+        self.assertTrue(r["lens"] and r["refOk"] and r["modelMats"] > 0, r)
+        bad = [l for l in logs if "Shader" in l or "GLSL" in l or "WebGLProgram" in l]
+        self.assertEqual(bad, [], [b[:600] for b in bad[:2]]); self.assertEqual(self.errors, [])
+        # 2D blend space, ragdoll get-up blend, foot tilt, hinge limits and shot fades
+        out = node(r"""
+          const p=C.newProject('M','movie','empty'), o=C.makeObject('cube',{name:'B'}); p.objects.push(o); const A=p.anim;
+          C.setKey(A,o.id,'position',0,[0,0,0],'linear'); C.setKey(A,o.id,'position',4,[8,0,0],'linear'); const q=C.makeSequence(A,'S',0,2,[o.id]); C.addShot(A,q.id,1,{offset:[0,10,0],blend:1});
+          const mid=C.poseAt(A,o,1.5).position[1]; const late=C.poseAt(A,o,2.9).position[1]; console.log(JSON.stringify({mid,late}));""")
+        import json as _j
+        d = _j.loads(out.strip().splitlines()[-1]); self.assertGreater(d["mid"], 2); self.assertLess(d["mid"], 8); self.assertGreater(d["late"], 4)
+        pg.close()
+
     def test_animation_graph_ik_and_ragdoll(self):
         pg = self.open("game", "blank")
         pg.evaluate("__studioApi.addObject('plane',{name:'Floor',scale:[40,1,40],position:[0,0,0],behaviour:{kind:'solid'}})")

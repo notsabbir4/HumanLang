@@ -612,7 +612,8 @@ function graphEditor(g, outs, ctx, redo, ch) {
   const typeSel = (cur, onpick) => { const s = pick("", onpick); s.firstChild.remove(); s.value = cur; return s; };
   const card = (n, holder, key, depth) => {
     const K = MG.KINDS[n.type] || MG.KINDS.number, col = MG_COLOR[K.g] || "#888";
-    const params = (K.p || []).map(([k, label, kind, def]) => kind === "num" ? numField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }, { step: 0.1 }) : kind === "color" ? colorField(label, () => n[k] || def, v => { n[k] = v; ch(); }) : String(kind).startsWith("opt:") ? selField(label, kind.slice(4).split(";").map(x => x.split(":")), () => n[k] || def, v => { n[k] = v; ch(); }) : null);
+    const named = []; Object.values(g.out).forEach(r0 => MG.walk(r0, x => { if (x.name && x !== n) named.push([x.name, x.name]); }));
+    const params = (K.p || []).map(([k, label, kind, def]) => kind === "ref" ? selField(label, [["", "Choose…"]].concat(named), () => n[k] || "", v => { n[k] = v; ch(); }) : kind === "num" ? numField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }, { step: 0.1 }) : kind === "color" ? colorField(label, () => n[k] || def, v => { n[k] = v; ch(); }) : String(kind).startsWith("opt:") ? selField(label, kind.slice(4).split(";").map(x => x.split(":")), () => n[k] || def, v => { n[k] = v; ch(); }) : null);
     const ins = (K.i || []).map(([name, label, def]) => {
       const sub = n.in && n.in[name];
       return h("div", { class: "gin", style: "margin-left:8px" }, h("div", { class: "muted", style: "font-size:11px" }, label),
@@ -622,7 +623,7 @@ function graphEditor(g, outs, ctx, redo, ch) {
     });
     return h("div", { class: "btbox", style: "border-left:4px solid " + col + ";margin:4px 0;padding:6px 8px;background:rgba(255,255,255,.04);border-radius:6px" },
       h("div", { class: "row", style: "gap:4px" }, typeSel(n.type, t => { const nn = MG.node(t); nn.in = {}; Object.entries(n.in || {}).forEach(([k, v]) => { if ((MG.KINDS[t].i || []).some(x => x[0] === k)) nn.in[k] = v; }); Object.keys(n).forEach(k => delete n[k]); Object.assign(n, nn); redo(); }),
-        h("button", { class: "btn", title: "Remove this node", onclick: () => { if (holder === g.out) delete g.out[key]; else delete holder[key]; redo(); } }, "×")), ...params, ...ins);
+        h("button", { class: "btn", title: "Remove this node", onclick: () => { if (holder === g.out) delete g.out[key]; else delete holder[key]; redo(); } }, "×")), txtField("Name (to reuse it elsewhere)", () => n.name || "", v => { if (v) n.name = v; else delete n.name; redo(); }, "optional"), ...params, ...ins);
   };
   return h("div", {}, ...outs.map(([key, label, def]) => {
     const n = g.out[key];
@@ -643,13 +644,18 @@ function postSection() {
   return sect("Post-process (the whole picture)", h("p", { class: "muted" }, "Effects applied to the finished picture, like a Post Process Volume in Unreal. They work in the editor, in games and in exports."),
     checkField("Turn on post-process", () => !!p.on, v => { p.on = v; redo(); }),
     p.on ? h("div", {}, row("Vignette (dark corners)", "vignette", 0, 1, 0.01, 0.32), row("Film grain", "grain", 0, 0.2, 0.002, 0.018), row("Contrast", "contrast", 0.5, 1.8, 0.01, 1.06), row("Colour strength", "saturation", 0, 2, 0.01, 1.06),
-      row("Warm (+) or cool (−)", "warmth", -1, 1, 0.01, 0), row("Colour fringes (lens)", "chroma", 0, 0.03, 0.001, 0), row("Pixel size (0 = off)", "pixel", 0, 24, 1, 0), row("Scan lines", "scan", 0, 1, 0.01, 0),
+      row("Warm (+) or cool (−)", "warmth", -1, 1, 0.01, 0), row("Colour fringes (lens)", "chroma", 0, 0.03, 0.001, 0), row("Pixel size (0 = off)", "pixel", 0, 24, 1, 0), row("Scan lines", "scan", 0, 1, 0.01, 0), row("Depth of field (blurry far and near)", "dof", 0, 3, 0.05, 0), row("Focus distance (m, 0 = the middle of the picture)", "focus", 0, 100, 0.5, 0), row("Motion blur (camera moving)", "motion", 0, 3, 0.05, 0), row("Reflections on floors and water", "reflections", 0, 1, 0.05, 0),
       h("div", { class: "chips" }, ...Object.keys(MG.POSTS).map(k => h("button", { class: "btn", onclick: () => { p.graph = MG.POSTS[k].make(); redo(); } }, MG.POSTS[k].name)), h("button", { class: "btn", onclick: () => { p.graph = { out: {} }; redo(); } }, "Custom effect")),
       p.graph ? h("div", {}, h("p", { class: "muted" }, "Your own effect. Use “The picture so far” as the start."), graphEditor(p.graph, [["color", "Final picture", "#000000"]], "post", redo, ch), h("button", { class: "btn", onclick: () => { p.graph = null; redo(); } }, "Remove the custom effect")) : null) : null);
 }
 
 const BT_COLOR = { Flow: "#6a8cff", Wrap: "#b58cff", Ask: "#f2b84b", Do: "#5ec27a" };
 /** the behaviour tree editor: boxes inside boxes, each with its own settings */
+setInterval(() => {   // while a game plays, light up the boxes that are running (green), worked (blue) or failed (red)
+  const L = S.playing && S.stage && S.stage.logic; document.querySelectorAll(".btbox[data-btid]").forEach(e => { e.style.boxShadow = ""; });
+  if (!L || !S.sel) return; const o = obj(), n = o && L.npcs && L.npcs.find(m => m.o === o); if (!n || !n.bt) return;
+  Object.keys(n.bt.status).forEach(id => { const e = document.querySelector('.btbox[data-btid="' + id + '"]'); if (e) e.style.boxShadow = "0 0 0 2px " + ({ running: "#5ec27a", success: "#6a8cff", failure: "#e5604d" }[n.bt.status[id]] || "transparent"); });
+}, 250);
 function treeSection(o) {
   const redo = () => { commit("btree"); refreshInspector(); }, ch = () => commit("btree");
   if (!o.btree) return sect("Behaviour tree (visual AI)", h("p", { class: "muted" }, "A behaviour tree tells a character what to do, step by step: look, decide, walk, wait, attack. It replaces the built-in guard and enemy habits for this character. Start from a ready tree and change it."),
@@ -659,7 +665,7 @@ function treeSection(o) {
   const draw = (nd, parent, depth) => {
     const K = BT.KINDS[nd.type] || BT.KINDS.wait, col = BT_COLOR[K.g];
     const params = (K.p || []).map(([key, label, kind]) => kind === "num" ? numField(label, () => nd[key], v => { nd[key] = v; ch(); }, { step: 0.5 }) : kind === "bool" ? checkField(label, () => nd[key] !== false, v => { nd[key] = v; ch(); }) : kind === "op" ? selField(label, BT.OPS, () => nd[key], v => { nd[key] = v; ch(); }) : txtField(label, () => nd[key] || "", v => { nd[key] = v; ch(); }));
-    const box = h("div", { class: "btbox", style: "border-left:4px solid " + col + ";margin:6px 0 6px " + Math.min(depth, 6) * 10 + "px;padding:6px 8px;background:rgba(255,255,255,.04);border-radius:6px" },
+    const box = h("div", { class: "btbox", "data-btid": nd.id, style: "border-left:4px solid " + col + ";margin:6px 0 6px " + Math.min(depth, 6) * 10 + "px;padding:6px 8px;background:rgba(255,255,255,.04);border-radius:6px" },
       h("div", { class: "row", style: "gap:4px;flex-wrap:wrap" }, typeSel(nd.type, v => { const kn = BT.node(v); Object.assign(nd, kn, { id: nd.id, kids: BT.KINDS[v].kids === "none" ? undefined : (nd.kids || []).slice(0, BT.KINDS[v].kids === "one" ? 1 : 99) }); if (BT.KINDS[v].kids === "none") delete nd.kids; redo(); }),
         parent ? h("button", { class: "btn", title: "Move up", onclick: () => { const a = parent.kids, i = a.indexOf(nd); if (i > 0) { [a[i - 1], a[i]] = [a[i], a[i - 1]]; redo(); } } }, "↑") : null,
         parent ? h("button", { class: "btn", title: "Move down", onclick: () => { const a = parent.kids, i = a.indexOf(nd); if (i < a.length - 1) { [a[i + 1], a[i]] = [a[i], a[i + 1]]; redo(); } } }, "↓") : null,
@@ -748,7 +754,10 @@ function animExtras(ins, o, clips, movie) {
   else {
     const rows = G.states.map(st => h("div", { class: "krow", style: "flex-wrap:wrap;gap:4px" },
       h("input", { class: "grow", value: st.name, onchange: e => { st.name = e.target.value || "State"; redo(); } }),
-      st.blend ? h("span", { class: "muted" }, "blends by " + st.blend.param + ": " + st.blend.points.map(p => p.clip + "@" + p.at).join(", ")) : selField("Clip", clipOpts, () => st.clip, v => { st.clip = v; ch("animgraph"); }),
+      st.blend ? h("div", { style: "flex-basis:100%" }, selField("Blend by", AG.STD_PARAMS.map(x => [x[0], x[1]]).concat((G.params || []).map(x => [x.name, x.name])), () => st.blend.param, v => { st.blend.param = v; ch("animgraph"); }),
+        selField("and also by (2D blend space)", [["", "Nothing (one number)"]].concat(AG.STD_PARAMS.map(x => [x[0], x[1]]).concat((G.params || []).map(x => [x.name, x.name]))), () => st.blend.param2 || "", v => { st.blend.param2 = v || undefined; redo(); }),
+        ...st.blend.points.map((pt, i) => h("div", { class: "row", style: "gap:4px" }, selField("Clip", clipOpts, () => pt.clip, v => { pt.clip = v; ch("animgraph"); }), numField("At", () => pt.at, v => { pt.at = v; ch("animgraph"); }, { step: 0.1 }), st.blend.param2 ? numField("and", () => pt.y || 0, v => { pt.y = v; ch("animgraph"); }, { step: 0.1 }) : null, h("button", { class: "btn", onclick: () => { st.blend.points.splice(i, 1); redo(); } }, "×"))),
+        h("button", { class: "btn", onclick: () => { st.blend.points.push({ at: 1, y: 0, clip: clips[0] || "" }); redo(); } }, "+ clip in the blend")) : selField("Clip", clipOpts, () => st.clip, v => { st.clip = v; ch("animgraph"); }),
       checkField("Repeat", () => st.loop !== false, v => { st.loop = v; ch("animgraph"); }),
       h("button", { class: "btn", title: "Start here", onclick: () => { G.start = st.id; redo(); } }, G.start === st.id ? "Start ✓" : "Start"),
       h("button", { class: "btn", onclick: () => { st.blend = st.blend ? null : { param: "speed", points: [{ at: 0.1, clip: st.clip || clips[0] || "" }, { at: 5, clip: clips[1] || st.clip || "" }] }; redo(); } }, st.blend ? "One clip" : "Blend by speed"),
@@ -953,7 +962,7 @@ function sequencesSection() {
     shots.length ? h("div", { class: "muted", style: "margin-top:6px" }, "Placed on the timeline") : null,
     ...shots.slice().sort((x, y) => x.t - y.t).map(sh => h("div", { class: "krow", style: "flex-wrap:wrap;gap:4px" }, h("b", {}, name(sh.seq)),
       numField("At (s)", () => sh.t, v => { sh.t = Math.max(0, v); redo(); }, { step: 0.1, min: 0 }), numField("Speed", () => sh.speed, v => { sh.speed = Math.max(0.05, v); redo(); }, { step: 0.1, min: 0.05 }),
-      checkField("Repeat", () => !!sh.loop, v => { sh.loop = v; redo(); }),
+      checkField("Repeat", () => !!sh.loop, v => { sh.loop = v; redo(); }), numField("Blend in and out (s)", () => sh.blend || 0, v => { sh.blend = Math.max(0, v); applyTime(true); commit("seq"); }, { step: 0.1, min: 0 }),
       h("div", { class: "vec" }, h("span", { class: "vl" }, "Move by"), ...[0, 1, 2].map(i => { const inp = h("input", { type: "number", step: 0.5, value: sh.offset[i] }); inp.onchange = () => { sh.offset[i] = +inp.value || 0; applyTime(true); commit("seq"); }; return inp; })),
       numField("Turn (degrees)", () => sh.turn || 0, v => { sh.turn = v; applyTime(true); commit("seq"); }, { step: 5 }), h("button", { class: "btn", onclick: () => { A.shots = shots.filter(x => x !== sh); redo(); } }, "Remove"))));
 }

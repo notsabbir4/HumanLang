@@ -1,7 +1,7 @@
 /* HumanLang Play: skeletons and animation. A built-in rigged character with walk / run / idle / jump clips, and the helpers
    that play clips from imported .glb files, blend between them, and pose bones by hand. */
 import * as THREE from "three";
-import { findBone, limbOf, twoBone, lookAt, plantFeet } from "./rigik.js";
+import { findBone, limbOf, twoBone, lookAt, plantFeet, lean } from "./rigik.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const D = Math.PI / 180;
@@ -111,12 +111,23 @@ export class Rig {
     if (this.graph) this.graph.update(dt);
     if (this.mixer) this.mixer.update(dt); this.applyPose();
     if (this.ik) this.solveIK();
+    if (this.blendFrom) {   // getting up from a ragdoll: ease from the limp pose into the animation
+      this.blendT = (this.blendT || 0) + dt / 0.6; const k = Math.min(1, this.blendT), e = k * k * (3 - 2 * k);
+      this.bones.forEach(b => { const f = this.blendFrom[b.name]; if (f) b.quaternion.slerpQuaternions(f, b.quaternion, e); });
+      if (k >= 1) { this.blendFrom = null; this.blendT = 0; }
+    }
   }
   /** reach, plant feet and look, on top of the animation. this.ik = {feet:{weight}, ground(x,z), hands:[{side, target:Vector3, pole, weight}], look:{target:Vector3, weight, limit}} */
   solveIK() {
     const ik = this.ik; this.root.updateMatrixWorld(true);
     if (ik.feet && ik.ground && ik.feet.weight > 0) plantFeet(this, ik.ground, ik.feet.weight);
-    (ik.hands || []).forEach(h => { if (h.target && h.weight > 0) twoBone(limbOf(this.bones, h.kind || "arm", h.side), h.target, h.pole, h.weight); });
+    (ik.hands || []).forEach(h => {
+      if (!h.target || !(h.weight > 0)) return; const ch = limbOf(this.bones, h.kind || "arm", h.side); if (!ch) return;
+      const chest = findBone(this.bones, "upperArm") && (this.bones.find(b => /^(chest|spine2|upperchest)$/i.test(b.name.replace(/^mixamorig:?/i, ""))) || findBone(this.bones, "hips"));
+      const reach = ch.a.getWorldPosition(new THREE.Vector3()).distanceTo(ch.b.getWorldPosition(new THREE.Vector3())) + ch.b.getWorldPosition(new THREE.Vector3()).distanceTo(ch.c.getWorldPosition(new THREE.Vector3()));
+      if (chest && ch.a.getWorldPosition(new THREE.Vector3()).distanceTo(h.target) > reach * 0.85) lean(chest, ch.c.getWorldPosition(new THREE.Vector3()), h.target, 0.5 * h.weight, 35);   // out of reach: lean the body too
+      twoBone(ch, h.target, h.pole, h.weight);
+    });
     if (ik.look && ik.look.target && ik.look.weight > 0) lookAt(this, ik.look.target, ik.look.weight, ik.look.limit);
   }
   /** put the clip at an exact time (for movies and scrubbing) */

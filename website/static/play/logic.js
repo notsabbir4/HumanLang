@@ -13,7 +13,7 @@ export class Logic {
   constructor(stage) {
     this.S = stage; this.P = stage.project; this.st = stage.play;
     const L = this.P.logic || {}; this.ir = L.ir || { vars: [], handlers: [] };
-    this.vars = new Map(); this.inv = new Set(); this.outfit = "suit"; this.objectives = []; this.timers = new Map(); this.procs = []; this.tweens = [];
+    this.vars = new Map(); this.bb = {}; this.inv = new Set(); this.outfit = "suit"; this.objectives = []; this.timers = new Map(); this.procs = []; this.tweens = [];
     this.msgs = []; this.time = 0; this.alert = false; this.alertT = 0; this.ended = false; this.touching = new Set(); this.inside = new Set(); this.everyT = new Map();
     this.stats = { kills: 0, targets: 0, innocents: 0, spotted: 0, bodies: 0, deaths: 0 };
     this.carry = null; this.instinct = false; this.cool = {}; this.done = false;
@@ -114,7 +114,7 @@ export class Logic {
           case "==": return lc(a) === lc(b); case "!=": return lc(a) !== lc(b); case ">": return a > b; case "<": return a < b; case ">=": return a >= b; case "<=": return a <= b; case "and": return !!(a && b); case "or": return !!(a || b); }
         return 0;
       }
-      case "fn": return this.fn(e.k, e.f || {});
+      case "fn": if (e.k === "callf" && e._r) { const r = e._r.v; e._r = null; return r; } return this.fn(e.k, e.f || {});
     }
     return 0;
   }
@@ -124,7 +124,7 @@ export class Logic {
   listOf(n, make) { let L = this.getVar(n); if (!Array.isArray(L)) { if (!make) return []; L = []; this.setVar(n, L); } return L; }
   *callFn(name, args) {
     const fn = this.funcs.get(lc(name)); if (!fn || !this.curProc) return 0;
-    if (this.callDepth >= 40) { console.warn("Play logic: function calls go too deep in", name); return 0; }
+    if (this.callDepth >= 400) { console.warn("Play logic: function calls go too deep in", name); return 0; }
     const p = this.curProc, fr = { vars: new Map(), parent: p.frame || null, ret: 0, returned: false };
     fn.params.forEach((pn, i) => fr.vars.set(pn, args[i] != null ? args[i] : 0));
     p.frame = fr; this.callDepth++;
@@ -135,14 +135,14 @@ export class Logic {
   callNow(name, args) {
     const p = this.curProc; if (!p) return 0;
     const g = this.callFn(name, args); let n = 0, r;
-    while (n++ < 20000) { r = g.next(); if (r.done) return r.value; }
+    while (n++ < 200000) { r = g.next(); if (r.done) return r.value; }
     g.return(0); return 0;
   }
   fn(k, f) {
     const v = x => this.ev(x), st = this.st;
     switch (k) {
-      case "callf": { const a = []; for (let i = 1; i <= 6; i++) if (f["arg" + i] != null) a.push(v(f["arg" + i])); return this.callNow(f.name, a); }
-      case "listof": { const a = []; for (let i = 1; i <= 6; i++) if (f["arg" + i] != null) a.push(v(f["arg" + i])); while (a.length && a[a.length - 1] === "") a.pop(); return a; }
+      case "callf": { const a = []; for (let i = 1; i <= 16; i++) if (f["arg" + i] != null) a.push(v(f["arg" + i])); return this.callNow(f.name, a); }
+      case "listof": { const a = []; for (let i = 1; i <= 16; i++) if (f["arg" + i] != null) a.push(v(f["arg" + i])); while (a.length && a[a.length - 1] === "") a.pop(); return a; }
       case "item": { const L = this.listOf(f.list, false), i = Math.floor(Number(v(f.n)) || 0) - 1; return i >= 0 && i < L.length ? L[i] : 0; }
       case "length": return this.listOf(f.list, false).length;
       case "contains": { const x = lc(v(f.value)); return this.listOf(f.list, false).some(y => lc(y) === x); }
@@ -170,9 +170,17 @@ export class Logic {
     }
     return 0;
   }
+  /** a function used inside a sum is run here, before its statement, so a wait inside it really waits */
+  *hoist(x) {
+    if (!x || typeof x !== "object") return;
+    if (Array.isArray(x)) { for (const y of x) yield* this.hoist(y); return; }
+    for (const k of Object.keys(x)) { if (k === "_r") continue; const y = x[k]; if (y && typeof y === "object") yield* this.hoist(y); }
+    if (x.t === "fn" && x.k === "callf") { const f = x.f || {}, a = []; for (let i = 1; i <= 16; i++) if (f["arg" + i] != null) a.push(this.ev(f["arg" + i])); x._r = { v: yield* this.callFn(f.name, a) }; }
+  }
   *run(list) {
     for (const s of list || []) {
       { const fr0 = this.frame; if (fr0 && fr0.returned) return; }
+      if (s.f) yield* this.hoist(s.f);
       if (this.ended && s.k !== "wait") { /* still finish cleanly */ }
       const f = s.f || {}, v = x => this.ev(x);
       switch (s.k) {
@@ -185,7 +193,7 @@ export class Logic {
         case "listRemove": { const L = this.listOf(f.list, true), i = Math.floor(Number(v(f.index)) || 0) - 1; if (i >= 0 && i < L.length) L.splice(i, 1); break; }
         case "listClear": this.setVar(f.list, []); break;
         case "forEach": {
-          const L = this.listOf(f.list, false).slice(0, 5000), fr = this.frame;
+          const L = this.listOf(f.list, false).slice(0, 1000000), fr = this.frame;
           for (const it of L) { if (fr) fr.vars.set(f.name, it); else this.vars.set(f.name, it); yield* this.run(s.body); if (fr && fr.returned) return; yield 0.0001; }
           break;
         }
@@ -504,7 +512,7 @@ export class Logic {
   }
   updateNpc(n, dt) {
     if (n.dead || n.hidden || n.ragdoll) return; const p = this.st.pos, g = n.g;
-    if (n.bt) { if (this.st.state === "run") { n.busy = false; n.bt.tick(dt); if (!n.busy) this.playAnim(n, n.walking ? "walk" : "idle"); } return; }
+    if (n.bt && !n.inHabit) { if (this.st.state === "run") { n.busy = false; n.bt.tick(dt); if (!n.busy && !n.habitUsed) this.playAnim(n, n.walking ? "walk" : "idle"); n.habitUsed = false; } return; }
     if (n.role === "enemy") { this.updateEnemy(n, dt); return; }
     // seeing the player
     if (this.st.state === "run") {
@@ -550,6 +558,7 @@ export class Logic {
   btFace(n, p, dt) { const g = n.g, want = Math.atan2(p.x - g.position.x, p.z - g.position.z); let da = want - g.rotation.y; da = Math.atan2(Math.sin(da), Math.cos(da)); g.rotation.y += da * Math.min(1, dt * 8); return Math.abs(da) < 0.12; }
   btClip(n, clip) { const r = n.rig; if (!r) return; if (clip) { if (r.action(clip)) { r.play(clip, { fade: 0.15 }); n.cur = clip; } } else n.cur = null; }
   btAttack(n, amt, reach, tree) { if (this.btDist(n, this.st.pos) > reach) return false; if (tree.t - (tree.lastHit || -9) < 0.9) return true; tree.lastHit = tree.t; this.hurtPlayer(amt); return true; }
+  btHabit(n, dt) { n.inHabit = true; n.habitUsed = true; try { this.updateNpc(n, dt); } finally { n.inHabit = false; } }
   btLimp(n) { n.ragdoll = true; this.S.startRagdoll(n.o.id); }
   btPatrol(n, dt, tree) {
     if (n.wp.length < 2) return true; const m = tree.m({ id: "patrol" });

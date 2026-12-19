@@ -89,7 +89,7 @@
     uiText: { title: "Change the text of a menu item", cat: "Menus", f: [["name", "Item", "name", "Label"], ["text", "Text", "str", "Hello"]] },
     restartGame: { title: "Restart the game", cat: "Menus", f: [] },
     quitGame: { title: "Leave the game", cat: "Menus", f: [] },
-    call: { title: "Run a function", cat: "Functions", f: [["name", "Function", "name", "myFunction"],["arg1","Input 1","any",""],["arg2","Input 2","any",""],["arg3","Input 3","any",""],["arg4","Input 4","any",""],["arg5","Input 5","any",""],["arg6","Input 6","any",""]] },
+    call: { title: "Run a function", cat: "Functions", f: [["name", "Function", "name", "myFunction"],].concat((function(){var r=[];for(var i=1;i<=16;i++)r.push(["arg"+i,"Input "+i,"any",""]);return r;})()) },
     giveBack: { title: "Give back a value (and stop)", cat: "Functions", f: [["value", "Value", "any", 0]] },
     let: { title: "Make a variable just for this function", cat: "Functions", f: [["name", "Name", "name", "temp"], ["value", "Value", "any", 0]] },
     listAdd: { title: "Add to a list", cat: "Lists", f: [["value", "Value", "any", ""], ["list", "List", "name", "scores"]] },
@@ -116,8 +116,8 @@
     dead: { title: "Is eliminated", f: [["obj", "Who", "obj", ""]], type: "bool" },
     objdone: { title: "Objective is done", f: [["text", "Objective", "str", ""]], type: "bool" },
     health: { title: "Health of", f: [["obj", "Who", "obj", "player"]], type: "num" },
-    callf: { title: "Value of a function", f: [["name", "Function", "name", "myFunction"],["arg1","Input 1","any",""],["arg2","Input 2","any",""],["arg3","Input 3","any",""],["arg4","Input 4","any",""],["arg5","Input 5","any",""],["arg6","Input 6","any",""]], type: "any" },
-    listof: { title: "A list of values", f: [["arg1", "Value 1", "any", ""], ["arg2", "Value 2", "any", ""], ["arg3", "Value 3", "any", ""], ["arg4", "Value 4", "any", ""], ["arg5", "Value 5", "any", ""], ["arg6", "Value 6", "any", ""]], type: "any" },
+    callf: { title: "Value of a function", f: [["name", "Function", "name", "myFunction"],].concat((function(){var r=[];for(var i=1;i<=16;i++)r.push(["arg"+i,"Input "+i,"any",""]);return r;})()), type: "any" },
+    listof: { title: "A list of values", f: (function(){var r=[];for(var i=1;i<=16;i++)r.push(["arg"+i,"Value "+i,"any",""]);return r;})() },
     item: { title: "Item N of a list", f: [["n", "Position", "num", 1], ["list", "List", "name", "scores"]], type: "any" },
     length: { title: "Length of a list", f: [["list", "List", "name", "scores"]], type: "num" },
     contains: { title: "List contains", f: [["list", "List", "name", "scores"], ["value", "Value", "any", ""]], type: "bool" },
@@ -172,8 +172,8 @@
       var atoms = [];
       var s = " " + src + " ", O = objRe();
       function take(re, mk) { s = s.replace(re, function () { var a = [].slice.call(arguments); atoms.push(mk(a)); return " §" + (atoms.length - 1) + "§ "; }); }
-      if (/^\s*list of /i.test(s)) { var lo = s.replace(/^\s*list of /i, ""), lf = {}; lo.split(",").forEach(function (a, i) { if (i < 6) lf["arg" + (i + 1)] = parseValue(a.trim(), m, n); }); return { t: "fn", k: "listof", f: lf }; }
-      if (funcNames.length) take(new RegExp("\\b(" + funcNames.join("|") + ")\\(([^()]*)\\)", "gi"), function (a) { var cf = { name: a[1] }; (a[2] || "").split(",").forEach(function (x, i) { if (x.trim() && i < 6) cf["arg" + (i + 1)] = parseValue(x.trim(), m, n); }); return { t: "fn", k: "callf", f: cf }; });
+      if (/^\s*list of /i.test(s)) { var lo = s.replace(/^\s*list of /i, ""), lf = {}; lo.split(",").forEach(function (a, i) { if (i < 16) lf["arg" + (i + 1)] = parseValue(a.trim(), m, n); }); return { t: "fn", k: "listof", f: lf }; }
+      if (funcNames.length) take(new RegExp("\\b(" + funcNames.join("|") + ")\\(([^()]*)\\)", "gi"), function (a) { var cf = { name: a[1] }; (a[2] || "").split(",").forEach(function (x, i) { if (x.trim() && i < 16) cf["arg" + (i + 1)] = parseValue(x.trim(), m, n); }); return { t: "fn", k: "callf", f: cf }; });
       take(/\brandom item of (?:the )?(?:list )?(\w+)/gi, function (a) { return { t: "fn", k: "randitem", f: { list: a[1] } }; });
       take(/\bitem (§\d+§|¶\d+¶|\d+(?:\.\d+)?|\w+) of (?:the )?(?:list )?(\w+)/gi, function (a) { return { t: "fn", k: "item", f: { n: parseValue(a[1], m, n), list: a[2] } }; });
       take(/\b(?:the )?(?:length|size) of (?:the )?(?:list )?(\w+)/gi, function (a) { return { t: "fn", k: "length", f: { list: a[1] } }; });

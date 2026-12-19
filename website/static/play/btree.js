@@ -34,6 +34,9 @@ export const KINDS = {
   setVar: { g: "Do", label: "Set a variable", help: "Changes a variable from your Script.", kids: "none", p: [["name", "Variable", "text", "score"], ["value", "To", "num", 1]] },
   setFlag: { g: "Do", label: "Set a flag", help: "Turns a flag on or off.", kids: "none", p: [["name", "Flag", "text", "alarm"], ["on", "On", "bool", true]] },
   raise: { g: "Do", label: "Sound the alarm", help: "Alerts all the guards.", kids: "none" },
+  habit: { g: "Do", label: "Do its built-in habits", help: "Runs the normal guard or enemy behaviour (patrol, spot, chase) for this moment. Use it inside a tree to mix your boxes with the old habits.", kids: "none" },
+  setShared: { g: "Do", label: "Tell everyone (shared note)", help: "Writes a value every character's tree can read.", kids: "none", p: [["name", "Note", "text", "alarm"], ["value", "Value", "num", 1]] },
+  shared: { g: "Ask", label: "Shared note", help: "Reads a note that any character wrote.", kids: "none", p: [["name", "Note", "text", "alarm"], ["op", "Is", "op", ">"], ["value", "Value", "num", 0]] },
   limp: { g: "Do", label: "Go limp (ragdoll)", help: "Makes this character a ragdoll.", kids: "none" }
 };
 export const GROUPS = ["Flow", "Wrap", "Ask", "Do"];
@@ -105,6 +108,9 @@ export class Tree {
       case "setFlag": this.flags[nd.name] = nd.on !== false; return S;
       case "raise": L.raise(); return S;
       case "limp": L.btLimp(c); return S;
+      case "habit": { L.btHabit(c, dt); return S; }
+      case "setShared": L.bb[nd.name] = Number(nd.value) || 0; return S;
+      case "shared": return cmp(Number(L.bb[nd.name]) || 0, nd.op, Number(nd.value)) ? S : F;
     }
     return F;
   }

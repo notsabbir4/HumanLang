@@ -439,21 +439,23 @@
   function shotAt(anim, id, t) {
     var best = null; (anim.shots || []).forEach(function (sh) {
       var seq = (anim.seqs || []).filter(function (q) { return q.id === sh.seq; })[0]; if (!seq || !seq.tracks[id]) return;
-      var sp = sh.speed > 0 ? sh.speed : 1, len = seq.dur / sp; if (t < sh.t - 1e-9) return; if (!sh.loop && t > sh.t + len + 1e-9) return;
+      var sp = sh.speed > 0 ? sh.speed : 1, len = seq.dur / sp, fade = sh.blend > 0 ? sh.blend : 0; if (t < sh.t - 1e-9) return; if (!sh.loop && t > sh.t + len + fade + 1e-9) return;
       var local = (t - sh.t) * sp; if (sh.loop) local = seq.dur > 0 ? local % seq.dur : 0; else local = Math.min(local, seq.dur);
-      if (!best || sh.t >= best.shot.t) best = { shot: sh, seq: seq, local: local };
+      // k: how much of the shot to use (fades in at the start, and out after the end)
+      var k = 1; if (fade > 0) { k = Math.min(1, (t - sh.t) / fade); if (!sh.loop && t > sh.t + len) k = Math.max(0, 1 - (t - sh.t - len) / fade); }
+      if (!best || sh.t >= best.shot.t) best = { shot: sh, seq: seq, local: local, k: k };
     }); return best;
   }
-  /** a property's value at time t, looking at placed sub-sequences first (position and turn are moved by the shot) */
+  /** a property's value at time t, looking at placed sub-sequences first (position and turn are moved by the shot, and a shot can fade in and out over the object's own keys) */
   function trackAt(anim, id, prop, t) {
-    var sh = shotAt(anim, id, t);
+    var sh = shotAt(anim, id, t), own = sampleTrack((anim.tracks[id] || {})[prop], t);
     if (sh && sh.seq.tracks[id][prop]) {
       var v = sampleTrack(sh.seq.tracks[id][prop], sh.local);
       if (v && prop === "position" && sh.shot.offset) { var yaw = (sh.shot.turn || 0) * Math.PI / 180, c = Math.cos(yaw), s = Math.sin(yaw); v = [v[0] * c + v[2] * s + sh.shot.offset[0], v[1] + sh.shot.offset[1], -v[0] * s + v[2] * c + sh.shot.offset[2]]; }
       else if (v && prop === "rotation" && sh.shot.turn) v = [v[0], v[1] + sh.shot.turn, v[2]];
-      if (v) return v;
+      if (v) { if (sh.k < 1 && own) return v.map(function (x, j) { return own[j] + (x - own[j]) * sh.k; }); return v; }
     }
-    return sampleTrack((anim.tracks[id] || {})[prop], t);
+    return own;
   }
   /** all the property names an object has keys for (its own and in sub-sequences) */
   function propsOf(anim, id) {
