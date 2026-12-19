@@ -547,21 +547,34 @@ export class Stage {
     this.project.objects.forEach(o => {
       const g = this.nodes.get(o.id); if (!g) return;
       this.poseRig(g, o, t);
-      const tr = this.project.anim.tracks[o.id]; if (!tr) return;
+      if (!C.propsOf(this.project.anim, o.id).length) return;
       const p = C.poseAt(this.project.anim, o, t);
       g.position.fromArray(p.position); g.rotation.set(p.rotation[0] * DEG, p.rotation[1] * DEG, p.rotation[2] * DEG, "XYZ");
       if (o.type !== "light" && o.type !== "camera") g.scale.fromArray(p.scale);
     });
     this.scene.updateMatrixWorld(true);
+    this.project.objects.forEach(o => { const g = this.nodes.get(o.id), r = g && g.userData.rig; if (r && o.ik) this.movieIK(r, g, o, t); });
+    this.scene.updateMatrixWorld(true);
     this.dirty = true; this.ptInvalidate();
+  }
+  /** IK in a movie: feet on the ground, hands reaching, the head looking at "camera" or an object. Keys "ik:look", "ik:feet" fade each one. */
+  movieIK(r, g, o, t) {
+    const ik = o.ik, A = this.project.anim, tmp = new THREE.Vector3(), p = g.getWorldPosition(new THREE.Vector3()), refY = p.y;
+    const key = (name, d) => { const v = C.trackAt(A, o.id, "ik:" + name, t); return v ? v[0] : d; };
+    const point = name => { if (String(name).toLowerCase() === "camera") { const cid = C.cameraAt(this.project, t), cg = cid && this.nodes.get(cid); return cg ? cg.getWorldPosition(new THREE.Vector3()) : null; } return this.targetPoint(name, new THREE.Vector3()); };
+    const look = ik.look || {}, lp = look.on ? point(look.target) : null, lw = look.on ? key("look", look.weight == null ? 1 : look.weight) : 0;
+    const hands = (ik.hands || []).map((h, i) => { const tp = h.target ? point(h.target) : null; return tp ? { side: h.side, kind: "arm", target: tp, weight: key("hand" + i, h.weight == null ? 1 : h.weight) } : null; }).filter(Boolean);
+    const feet = ik.feet && ik.feet.on ? { weight: key("feet", ik.feet.weight == null ? 1 : ik.feet.weight) } : null;
+    r.ik = { feet, ground: (x, z) => this.floorAt(x, z, refY), hands, look: lp ? { target: lp, weight: lw, limit: look.limit == null ? 70 : look.limit } : null };
+    r.solveIK(); r.ik = null;
   }
 
   /** a character at movie time t: the clip that is playing on the timeline, plus any keyed bone poses */
   poseRig(g, o, t) {
     const r = g.userData.rig; if (!r) return;
     const A = this.project.anim, list = (A.clips || []).filter(c => c.id === o.id).sort((a, b) => a.t - b.t); let use = null; list.forEach(c => { if (c.t <= t + 1e-6) use = c; });
-    r.pose = Object.assign({}, o.pose || {}); const tr = A.tracks[o.id] || {};
-    Object.keys(tr).forEach(k => { if (k.indexOf("bone:") === 0) { const v = C.sampleTrack(tr[k], t); if (v) r.pose[k.slice(5)] = v; } });
+    r.pose = Object.assign({}, o.pose || {});
+    C.propsOf(A, o.id).forEach(k => { if (k.indexOf("bone:") === 0) { const v = C.trackAt(A, o.id, k, t); if (v) r.pose[k.slice(5)] = v; } });
     if (use && r.action(use.clip)) r.setTime(use.clip, Math.max(0, t - use.t) * (use.speed || 1), use.loop !== false);
     else if (!use && o.anim && o.anim.clip && r.action(o.anim.clip)) r.setTime(o.anim.clip, t * (o.anim.speed || 1), o.anim.loop !== false);
     else { r.stop(); r.pose = Object.assign({}, r.pose); }

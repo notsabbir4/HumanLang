@@ -92,7 +92,7 @@ export class Rig {
   constructor(root, clips) {
     this.root = root; this.clips = clips || []; this.mixer = this.clips.length ? new THREE.AnimationMixer(root) : null; this.actions = {}; this.cur = null; this.pose = {};
     this.bones = []; root.traverse(o => { if (o.isBone) this.bones.push(o); });
-    this.rest = {}; this.bones.forEach(b => { this.rest[b.name] = b.quaternion.clone(); });
+    this.rest = {}; this.restPos = {}; this.bones.forEach(b => { this.rest[b.name] = b.quaternion.clone(); this.restPos[b.name] = b.position.clone(); });
     // which way each head bone faces (so looking works on any skeleton): the body's front, seen from the bone
     this.fwd = new Map(); this.ik = null; this.graph = null; this.frozen = false;
     try { root.updateMatrixWorld(true); const front = new THREE.Vector3(0, 0, 1).applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion())); ["head", "neck"].forEach(r => { const b = findBone(this.bones, r); if (b) this.fwd.set(b, front.clone().applyQuaternion(b.getWorldQuaternion(new THREE.Quaternion()).invert())); }); } catch (e) { }
@@ -124,7 +124,7 @@ export class Rig {
     if (!this.mixer) return; const a = this.action(name); if (!a) return;
     this.mixer.stopAllAction(); a.reset(); a.play(); a.paused = true; const d = a.getClip().duration; a.time = loop === false ? Math.min(t, d) : (d > 0 ? ((t % d) + d) % d : 0); this.mixer.update(0); this.cur = null; this.applyPose();
   }
-  stop() { if (this.mixer) { this.mixer.stopAllAction(); } this.cur = null; this.bones.forEach(b => b.quaternion.copy(this.rest[b.name])); this.applyPose(); }
+  stop() { if (this.mixer) { this.mixer.stopAllAction(); } this.cur = null; this.bones.forEach(b => { if (this.restPos[b.name]) b.position.copy(this.restPos[b.name]); }); this.bones.forEach(b => b.quaternion.copy(this.rest[b.name])); this.applyPose(); }
   /** hand-made bone rotations (degrees), added on top of the clip: {BoneName: [x, y, z]} */
   applyPose() {
     const e = new THREE.Euler(), q = new THREE.Quaternion();

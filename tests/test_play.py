@@ -529,6 +529,55 @@ class Browser(unittest.TestCase):
         self.assertGreater(pg.evaluate("document.querySelectorAll('.btbox').length"), 4)
         pg.close()
 
+    def test_sequencer_curves_and_sub_sequences(self):
+        out = node(r"""
+          const p=C.newProject('M','movie','empty'), o=C.makeObject('cube',{name:'Box'}); p.objects.push(o); const A=p.anim;
+          C.setKey(A,o.id,'position',0,[0,0,0],'linear'); C.setKey(A,o.id,'position',4,[8,0,0],'linear');
+          const res={};
+          // every curve starts at the first key and ends at the second
+          C.EASES.forEach(e=>{ const a={tracks:{x:{position:[{t:0,v:[0],e:e[0],bz:[0.1,0.9,0.9,0.1]},{t:1,v:[10],e:e[0]},{t:2,v:[0],e:'linear'}]}}};
+            const lo=C.sampleTrack(a.tracks.x.position,0)[0], hi=C.sampleTrack(a.tracks.x.position,1)[0]; if(Math.abs(lo)>1e-6||Math.abs(hi-10)>1e-6) res.bad=(res.bad||'')+e[0]+' '; });
+          res.n=C.EASES.length;
+          // a custom curve is not a straight line; a spline passes through its keys
+          const tr=[{t:0,v:[0],e:'bezier',bz:[0.9,0,0.9,0.2]},{t:1,v:[1],e:'linear'}]; res.bez=C.sampleTrack(tr,0.5)[0]<0.3;
+          const sp=[{t:0,v:[0],e:'spline'},{t:1,v:[5],e:'spline'},{t:2,v:[0],e:'spline'}]; res.spline=Math.abs(C.sampleTrack(sp,1)[0]-5)<1e-6;
+          // a sequence copies keys 1..3 as 0..2
+          const q=C.makeSequence(A,'Slide',1,3,[o.id]); res.dur=q.dur; res.first=C.sampleTrack(q.tracks[o.id].position,0)[0]; res.last=C.sampleTrack(q.tracks[o.id].position,2)[0];
+          // placed twice: once at 6 s moved by 10, then looping at speed 2 from 10 s
+          C.addShot(A,q.id,6,{offset:[10,0,0]}); C.addShot(A,q.id,10,{speed:2,loop:true,offset:[0,5,0]});
+          res.main=C.poseAt(A,o,2).position[0]; res.shot1=C.poseAt(A,o,7).position[0]; res.shot2=C.poseAt(A,o,10.5).position;
+          res.props=C.propsOf(A,o.id).join();
+          console.log(JSON.stringify(res));""")
+        import json as _j
+        r = _j.loads(out.strip().splitlines()[-1])
+        self.assertNotIn("bad", r, r); self.assertEqual(r["n"], 11); self.assertTrue(r["bez"] and r["spline"], r)
+        self.assertAlmostEqual(r["dur"], 2); self.assertAlmostEqual(r["first"], 2, 2); self.assertAlmostEqual(r["last"], 6, 2)
+        self.assertAlmostEqual(r["main"], 4, 2); self.assertAlmostEqual(r["shot1"], 10 + 2 + 2, 1)   # local 1 s of the slide: 2 + 2 + offset 10
+        self.assertAlmostEqual(r["shot2"][1], 5, 2)
+
+    def test_sequencer_ui_and_movie_ik(self):
+        pg = self.open("movie", "blank")
+        pg.evaluate("__studioApi.addObject('cube',{name:'Box',position:[0,1,0]})")
+        r = pg.evaluate("""(()=>{const C=HLStudioCore,p=__studio.project,o=p.objects.find(x=>x.name==='Box'),A=p.anim;
+          C.setKey(A,o.id,'position',0,[0,1,0]); C.setKey(A,o.id,'position',2,[4,1,0]); const q=C.makeSequence(A,'Slide',0,2,[o.id]); C.addShot(A,q.id,3,{offset:[0,0,6]});
+          __studioApi.setTime(4); const g=__studio.stage.nodes.get(o.id); return [g.position.x,g.position.z];})()""")
+        self.assertAlmostEqual(r[0], 2, 1); self.assertAlmostEqual(r[1], 6, 1)
+        # a character in a movie looks at the camera
+        pg.evaluate("__studioApi.addObject('model',{name:'Guy',asset:'builtin:mannequin',position:[0,0,0]})"); pg.wait_for_timeout(900)
+        r = pg.evaluate("""(async()=>{const st=__studio.stage,p=__studio.project,o=p.objects.find(x=>x.name==='Guy'),g=st.nodes.get(o.id),rig=g.userData.rig;
+          const head=rig.bones.find(b=>/^head$/i.test(b.name)), V=g.position.constructor;
+          const dir=()=>head.localToWorld(new V(0,0,1)).sub(head.getWorldPosition(new V())).normalize();
+          o.rotation=[0,0,0]; st.applyPose(0); const before=dir();
+          const cam=__studioApi.addObject('camera',{name:'Cam',position:[4,1.5,3]}); st.sync(); o.ik={feet:{on:false,weight:1},look:{on:true,target:'camera',weight:1,limit:120,range:50},hands:[]};
+          st.applyPose(0); const after=dir(); const want=new V(4,1.5,3).sub(head.getWorldPosition(new V())).normalize();
+          return {b:before.dot(want),a:after.dot(want)};})()""")
+        self.assertGreater(r["a"], r["b"] + 0.05, r)
+        # the Keys tab shows sequences
+        pg.evaluate("(()=>{const o=__studio.project.objects.find(x=>x.name==='Box'); __studioApi.select(o.id);})()"); pg.wait_for_timeout(300)
+        pg.evaluate("[...document.querySelectorAll('button,div,span')].filter(b=>b.innerText&&b.innerText.trim()==='Keys').pop().click()"); pg.wait_for_timeout(400)
+        self.assertTrue(pg.evaluate("document.body.innerText.toLowerCase().includes('reusable pieces of animation')"))
+        self.assertEqual(self.errors, []); pg.close()
+
     def test_animation_graph_ik_and_ragdoll(self):
         pg = self.open("game", "blank")
         pg.evaluate("__studioApi.addObject('plane',{name:'Floor',scale:[40,1,40],position:[0,0,0],behaviour:{kind:'solid'}})")

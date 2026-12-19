@@ -51,7 +51,7 @@
     };
   }
 
-  function emptyAnim(settings) { return { tracks: {}, cuts: [], audio: [], clips: [] }; }
+  function emptyAnim(settings) { return { tracks: {}, cuts: [], audio: [], clips: [], seqs: [], shots: [] }; }
 
   var ARENA_SCRIPT = [
     'note: Arena survival. A shooter made with Play Script. Click to shoot, WASD to move.',
@@ -393,9 +393,26 @@
   };
 
   // ---- animation ------------------------------------------------------------------------------
-  function ease(kind, u) {
+  /** every way to travel between two keys. "bezier" uses the key's own curve (bz = x1, y1, x2, y2, like CSS). "spline" bends through neighbouring keys. */
+  var EASES = [["smooth", "Smooth"], ["linear", "Steady"], ["step", "Jump"], ["in", "Slow start"], ["out", "Slow end"], ["inout", "Slow both ends"], ["back", "Overshoot"], ["bounce", "Bounce"], ["elastic", "Springy"], ["spline", "Curve through keys"], ["bezier", "Custom curve"]];
+  function bezier(bz, u) {
+    var x1 = bz[0], y1 = bz[1], x2 = bz[2], y2 = bz[3];
+    function X(t) { var m = 1 - t; return 3 * m * m * t * x1 + 3 * m * t * t * x2 + t * t * t; }
+    function Y(t) { var m = 1 - t; return 3 * m * m * t * y1 + 3 * m * t * t * y2 + t * t * t; }
+    var lo = 0, hi = 1, t = u;
+    for (var i = 0; i < 28; i++) { t = (lo + hi) / 2; if (X(t) < u) lo = t; else hi = t; }
+    return Y(t);
+  }
+  function ease(kind, u, key) {
     if (kind === "step") return u < 1 ? 0 : 1;
-    if (kind === "linear") return u;
+    if (kind === "linear" || kind === "spline") return u;
+    if (kind === "in") return u * u * u;
+    if (kind === "out") { var m = 1 - u; return 1 - m * m * m; }
+    if (kind === "inout") return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    if (kind === "back") { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2); }
+    if (kind === "bounce") { var n1 = 7.5625, d1 = 2.75; if (u < 1 / d1) return n1 * u * u; if (u < 2 / d1) { u -= 1.5 / d1; return n1 * u * u + 0.75; } if (u < 2.5 / d1) { u -= 2.25 / d1; return n1 * u * u + 0.9375; } u -= 2.625 / d1; return n1 * u * u + 0.984375; }
+    if (kind === "elastic") { if (u <= 0) return 0; if (u >= 1) return 1; return Math.pow(2, -10 * u) * Math.sin((u * 10 - 0.75) * (2 * Math.PI / 3)) + 1; }
+    if (kind === "bezier") return bezier((key && key.bz) || [0.42, 0, 0.58, 1], u);
     return u * u * (3 - 2 * u); // smooth
   }
   function sampleTrack(track, t) {
@@ -406,11 +423,62 @@
     for (var i = 0; i < track.length - 1; i++) {
       var a = track[i], b = track[i + 1];
       if (t >= a.t && t <= b.t) {
-        var u = (t - a.t) / Math.max(1e-9, b.t - a.t), k = ease(a.e || "smooth", u);
+        var u = (t - a.t) / Math.max(1e-9, b.t - a.t);
+        if (a.e === "spline") {   // Catmull-Rom through the neighbouring keys
+          var p0 = (track[i - 1] || a).v, p3 = (track[i + 2] || b).v, u2 = u * u, u3 = u2 * u;
+          return a.v.map(function (x, j) { return 0.5 * ((2 * x) + (-p0[j] + b.v[j]) * u + (2 * p0[j] - 5 * x + 4 * b.v[j] - p3[j]) * u2 + (-p0[j] + 3 * x - 3 * b.v[j] + p3[j]) * u3); });
+        }
+        var k = ease(a.e || "smooth", u, a);
         return a.v.map(function (x, j) { return x + (b.v[j] - x) * k; });
       }
     }
     return last.v.slice();
+  }
+  // ---- sub-sequences: a piece of animation saved by name, then placed on the timeline as many times as you like ---------
+  /** the shot playing for an object at time t (the last one placed wins), or null: {shot, seq, local} */
+  function shotAt(anim, id, t) {
+    var best = null; (anim.shots || []).forEach(function (sh) {
+      var seq = (anim.seqs || []).filter(function (q) { return q.id === sh.seq; })[0]; if (!seq || !seq.tracks[id]) return;
+      var sp = sh.speed > 0 ? sh.speed : 1, len = seq.dur / sp; if (t < sh.t - 1e-9) return; if (!sh.loop && t > sh.t + len + 1e-9) return;
+      var local = (t - sh.t) * sp; if (sh.loop) local = seq.dur > 0 ? local % seq.dur : 0; else local = Math.min(local, seq.dur);
+      if (!best || sh.t >= best.shot.t) best = { shot: sh, seq: seq, local: local };
+    }); return best;
+  }
+  /** a property's value at time t, looking at placed sub-sequences first (position and turn are moved by the shot) */
+  function trackAt(anim, id, prop, t) {
+    var sh = shotAt(anim, id, t);
+    if (sh && sh.seq.tracks[id][prop]) {
+      var v = sampleTrack(sh.seq.tracks[id][prop], sh.local);
+      if (v && prop === "position" && sh.shot.offset) { var yaw = (sh.shot.turn || 0) * Math.PI / 180, c = Math.cos(yaw), s = Math.sin(yaw); v = [v[0] * c + v[2] * s + sh.shot.offset[0], v[1] + sh.shot.offset[1], -v[0] * s + v[2] * c + sh.shot.offset[2]]; }
+      else if (v && prop === "rotation" && sh.shot.turn) v = [v[0], v[1] + sh.shot.turn, v[2]];
+      if (v) return v;
+    }
+    return sampleTrack((anim.tracks[id] || {})[prop], t);
+  }
+  /** all the property names an object has keys for (its own and in sub-sequences) */
+  function propsOf(anim, id) {
+    var o = {}; Object.keys(anim.tracks[id] || {}).forEach(function (k) { o[k] = 1; });
+    (anim.seqs || []).forEach(function (q) { if (q.tracks[id]) Object.keys(q.tracks[id]).forEach(function (k) { o[k] = 1; }); });
+    return Object.keys(o);
+  }
+  /** copy the keys between t0 and t1 into a new named sub-sequence (ids: which objects; empty = all that have keys) */
+  function makeSequence(anim, name, t0, t1, ids) {
+    var dur = Math.max(0.1, round(t1 - t0, 3)), seq = { id: "q" + Math.random().toString(36).slice(2, 8), name: name || "Sequence", dur: dur, tracks: {} };
+    Object.keys(anim.tracks).forEach(function (id) {
+      if (ids && ids.length && ids.indexOf(id) < 0) return;
+      Object.keys(anim.tracks[id]).forEach(function (prop) {
+        var tr = anim.tracks[id][prop], list = []; var a = sampleTrack(tr, t0), b = sampleTrack(tr, t1);
+        list.push({ t: 0, v: a, e: (tr.filter(function (k) { return k.t <= t0 + 1e-6; }).pop() || tr[0]).e || "smooth" });
+        tr.forEach(function (k) { if (k.t > t0 + 1e-3 && k.t < t1 - 1e-3) list.push({ t: round(k.t - t0, 3), v: k.v.slice(), e: k.e || "smooth", bz: k.bz }); });
+        list.push({ t: dur, v: b, e: "smooth" });
+        (seq.tracks[id] = seq.tracks[id] || {})[prop] = list;
+      });
+    });
+    (anim.seqs = anim.seqs || []).push(seq); return seq;
+  }
+  function addShot(anim, seqId, t, over) {
+    var sh = Object.assign({ id: "s" + Math.random().toString(36).slice(2, 8), seq: seqId, t: round(t, 3), speed: 1, loop: false, offset: [0, 0, 0], turn: 0 }, over || {});
+    (anim.shots = anim.shots || []).push(sh); return sh;
   }
   function setKey(anim, id, prop, t, v, e) {
     var tr = anim.tracks[id] || (anim.tracks[id] = {});
@@ -430,11 +498,10 @@
   }
   /** position / rotation / scale of an object at time t (its own values where it has no keys) */
   function poseAt(anim, obj, t) {
-    var tr = anim.tracks[obj.id] || {};
     return {
-      position: sampleTrack(tr.position, t) || obj.position.slice(),
-      rotation: sampleTrack(tr.rotation, t) || obj.rotation.slice(),
-      scale: sampleTrack(tr.scale, t) || obj.scale.slice()
+      position: trackAt(anim, obj.id, "position", t) || obj.position.slice(),
+      rotation: trackAt(anim, obj.id, "rotation", t) || obj.rotation.slice(),
+      scale: trackAt(anim, obj.id, "scale", t) || obj.scale.slice()
     };
   }
   function cameraAt(project, t) {
@@ -737,14 +804,14 @@
     });
     p.assets = p.assets || {};
     p.anim = Object.assign(emptyAnim(), p.anim || {});
-    p.anim.tracks = p.anim.tracks || {}; p.anim.cuts = p.anim.cuts || []; p.anim.audio = p.anim.audio || []; p.anim.clips = p.anim.clips || [];
+    p.anim.tracks = p.anim.tracks || {}; p.anim.seqs = p.anim.seqs || []; p.anim.shots = p.anim.shots || []; p.anim.cuts = p.anim.cuts || []; p.anim.audio = p.anim.audio || []; p.anim.clips = p.anim.clips || [];
     p.settings.audio = Object.assign(defaultSettings().audio, p.settings.audio || {}); p.settings.audio.events = Object.assign(defaultSettings().audio.events, p.settings.audio.events || {});
     return p;
   }
 
   var api = {
     VERSION: VERSION, SHAPES: SHAPES, uid: uid, clone: clone, material: material, makeObject: makeObject, newProject: newProject,
-    defaultSettings: defaultSettings, sampleTrack: sampleTrack, setKey: setKey, removeKey: removeKey, poseAt: poseAt, cameraAt: cameraAt,
+    defaultSettings: defaultSettings, sampleTrack: sampleTrack, trackAt: trackAt, propsOf: propsOf, shotAt: shotAt, makeSequence: makeSequence, addShot: addShot, EASES: EASES, setKey: setKey, removeKey: removeKey, poseAt: poseAt, cameraAt: cameraAt,
     rotateXYZ: rotateXYZ, exportHL: exportHL, makeZip: makeZip, muxWebM: muxWebM, SOUNDS: SOUNDS, synthSound: synthSound, mixTracks: mixTracks, makeWav: makeWav, opusHead: opusHead, crc32: crc32, validate: validate, TEMPLATES: Object.keys(TEMPLATES)
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.HLStudioCore = api;

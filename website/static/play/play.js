@@ -723,7 +723,7 @@ function panelRig(ins) {
       h("button", { class: "btn primary", onclick: () => { const c = S.addClip || clips[0]; S.project.anim.clips = S.project.anim.clips.filter(x => !(x.id === o.id && Math.abs(x.t - S.time) < 1e-3)); S.project.anim.clips.push({ id: o.id, t: r3(S.time), clip: c, speed: 1, loop: !/wave|jump/i.test(c) }); commit("clip"); applyTime(true); refreshInspector(); refreshTimeline(); } }, "Add at " + S.time.toFixed(2) + " s"),
       ...mine.map(c => h("div", { class: "krow" }, h("button", { class: "link", onclick: () => setTime(c.t) }, c.t.toFixed(2) + " s"), h("span", {}, c.clip + (c.loop ? " (repeats)" : "")), h("button", { class: "ib", "aria-label": "Remove clip", onclick: () => { S.project.anim.clips = S.project.anim.clips.filter(x => x !== c); commit("clip"); applyTime(true); refreshInspector(); } }, "×")))));
   }
-  if (!movie) animExtras(ins, o, clips);
+  animExtras(ins, o, clips, movie);
   // bones
   const sk = S.skelHelpers = S.skelHelpers || {};
   ins.append(sect("Skeleton (" + bones.length + " bones)", checkField("Show the bones", () => !!sk[o.id], v => { const g = st.nodes.get(o.id); if (v) { const hlp = new THREE.SkeletonHelper(g.userData.holder); hlp.userData.helper = true; hlp.material.linewidth = 2; sk[o.id] = hlp; st.scene.add(hlp); } else if (sk[o.id]) { st.scene.remove(sk[o.id]); sk[o.id] = null; } st.invalidate(); }),
@@ -738,12 +738,12 @@ function panelRig(ins) {
   }
 }
 /** animation graph, IK and ragdoll sections of the Rig tab */
-function animExtras(ins, o, clips) {
+function animExtras(ins, o, clips, movie) {
   const ch = tag => { S.stage.sync(); commit(tag); }, redo = () => { commit("animgraph"); refreshInspector(); };
   const clipOpts = [["", "None"]].concat(clips.map(c => [c, c]));
   // ---- animation graph
   const G = o.animGraph, stOpts = G ? G.states.map(x => [x.id, x.name]) : [];
-  if (!G) ins.append(sect("Animation graph", h("p", { class: "muted" }, "A graph picks the right clip for you: Idle, Walk, Jump… It changes state when things happen (moving, jumping, falling, hurt) and blends smoothly. It works for the player and for any character."),
+  if (movie) { /* movies have no graph */ } else if (!G) ins.append(sect("Animation graph", h("p", { class: "muted" }, "A graph picks the right clip for you: Idle, Walk, Jump… It changes state when things happen (moving, jumping, falling, hurt) and blends smoothly. It works for the player and for any character."),
     h("div", { class: "chips" }, clips.length ? h("button", { class: "btn pri", onclick: () => { o.animGraph = AG.locomotion(clips); redo(); } }, "Make a walking graph") : null, h("button", { class: "btn", onclick: () => { o.animGraph = AG.newGraph(); redo(); } }, "Start empty"))));
   else {
     const rows = G.states.map(st => h("div", { class: "krow", style: "flex-wrap:wrap;gap:4px" },
@@ -776,6 +776,7 @@ function animExtras(ins, o, clips) {
     ik.look.on ? h("div", {}, txtField("Looks at (player, camera or an object name)", () => ik.look.target, v => { ik.look.target = v; ch("ik"); }), rangeField("Turn limit (degrees)", () => ik.look.limit, v => { ik.look.limit = v; ch("ik"); }, 10, 120, 1), rangeField("Looks when closer than (m)", () => ik.look.range, v => { ik.look.range = v; ch("ik"); }, 2, 60, 1), rangeField("Strength", () => ik.look.weight, v => { ik.look.weight = v; ch("ik"); }, 0, 1, 0.05)) : null,
     ...ik.hands.map((hd, i) => h("div", { class: "krow", style: "flex-wrap:wrap;gap:4px" }, selField("Hand", [["R", "Right"], ["L", "Left"]], () => hd.side, v => { hd.side = v; ch("ik"); }), txtField("Reaches for (object name)", () => hd.target, v => { hd.target = v; ch("ik"); }), rangeField("Strength", () => hd.weight == null ? 1 : hd.weight, v => { hd.weight = v; ch("ik"); }, 0, 1, 0.05), h("button", { class: "btn", onclick: () => { ik.hands.splice(i, 1); ch("ik"); refreshInspector(); } }, "Remove"))),
     h("button", { class: "btn", onclick: () => { ik.hands.push({ side: "R", target: "", weight: 1 }); refreshInspector(); } }, "Add a reaching hand")));
+  if (movie) { movieRigExtras(ins, o); return; }
   // ---- ragdoll
   const rg = o.ragdoll = o.ragdoll || { onDeath: false };
   ins.append(sect("Ragdoll", h("p", { class: "muted" }, "A ragdoll makes the body go limp: every limb becomes a physics body joined like a skeleton. Use it for falls, knock-outs and big hits. In Script: “make Guard go limp”, “get up Guard”."),
@@ -890,7 +891,7 @@ function panelWater(ins) {
     h("p", { class: "muted" }, "Move the water up and down with its height in the Object tab. The player wades in shallow water and swims in deep water (Space swims up). In Script: when the player is swimming.")));
 }
 function panelKeys(ins) {
-  const o = obj(); if (!o) { ins.append(h("p", { class: "muted pad" }, "Select an object to see its keyframes.")); return; }
+  const o = obj(); if (!o) { ins.append(h("p", { class: "muted pad" }, "Select an object to see its keyframes.")); ins.append(sequencesSection()); return; }
   const tr = S.project.anim.tracks[o.id] || {};
   ins.append(sect("Keyframes", h("button", { class: "btn primary", onclick: () => insertKey() }, "Insert key at " + S.time.toFixed(2) + " s  (I)"),
     h("p", { class: "muted" }, "A key remembers position, rotation and size at one moment. Between two keys the object moves smoothly.")));
@@ -898,8 +899,64 @@ function panelKeys(ins) {
   ["position", "rotation", "scale"].forEach(prop => (tr[prop] || []).forEach(k => rows.push({ prop, k })));
   rows.sort((a, b) => a.k.t - b.k.t);
   ins.append(sect("List", rows.length ? rows.map(({ prop, k }) => h("div", { class: "krow" }, h("button", { class: "link", onclick: () => setTime(k.t) }, k.t.toFixed(2) + " s"), h("span", {}, prop), selFor(o, prop, k), h("button", { class: "ib", title: "Delete key", "aria-label": "Delete key", onclick: () => { C.removeKey(S.project.anim, o.id, prop, k.t); applyTime(true); commit("key"); refreshAll(); } }, "×"))) : h("p", { class: "muted" }, "No keys yet.")));
+  ins.append(sequencesSection());
 }
-function selFor(o, prop, k) { const s = h("select", { "aria-label": "Easing" }, [["smooth", "Smooth"], ["linear", "Steady"], ["step", "Jump"]].map(x => h("option", { value: x[0] }, x[1]))); s.value = k.e || "smooth"; s.onchange = () => { k.e = s.value; applyTime(true); commit("key"); }; return s; }
+function selFor(o, prop, k) {
+  const s = h("select", { "aria-label": "Easing" }, C.EASES.map(x => h("option", { value: x[0] }, x[1]))); s.value = k.e || "smooth";
+  s.onchange = () => { k.e = s.value; if (k.e === "bezier" && !k.bz) k.bz = [0.42, 0, 0.58, 1]; applyTime(true); commit("key"); refreshInspector(); };
+  return k.e === "bezier" ? h("div", {}, s, bezierEditor(k)) : s;
+}
+/** drag the two handles to draw how a move speeds up and slows down (like a CSS cubic-bezier) */
+function bezierEditor(k) {
+  const W = 150, H = 110, pad = 12, cv = h("canvas", { width: W, height: H, style: "background:#15181f;border-radius:6px;cursor:crosshair;touch-action:none;display:block;margin:4px 0" }), x = cv.getContext("2d");
+  const bz = k.bz = k.bz || [0.42, 0, 0.58, 1], px = u => pad + u * (W - 2 * pad), py = v => H - pad - Math.max(-0.5, Math.min(1.5, v)) * (H - 2 * pad) * 0.7 - 6;
+  const draw = () => {
+    x.clearRect(0, 0, W, H); x.strokeStyle = "#333a48"; x.strokeRect(px(0), py(1), px(1) - px(0), py(0) - py(1));
+    x.strokeStyle = "#6a8cff"; x.lineWidth = 2; x.beginPath(); x.moveTo(px(0), py(0)); x.bezierCurveTo(px(bz[0]), py(bz[1]), px(bz[2]), py(bz[3]), px(1), py(1)); x.stroke(); x.lineWidth = 1;
+    x.strokeStyle = "#8a93a6"; x.beginPath(); x.moveTo(px(0), py(0)); x.lineTo(px(bz[0]), py(bz[1])); x.moveTo(px(1), py(1)); x.lineTo(px(bz[2]), py(bz[3])); x.stroke();
+    [[bz[0], bz[1]], [bz[2], bz[3]]].forEach(p => { x.fillStyle = "#f2b84b"; x.beginPath(); x.arc(px(p[0]), py(p[1]), 5, 0, 7); x.fill(); });
+  }; draw();
+  let drag = -1;
+  const at = e => { const r = cv.getBoundingClientRect(), mx = (e.clientX - r.left) * W / r.width, my = (e.clientY - r.top) * H / r.height; return [(mx - pad) / (W - 2 * pad), (H - pad - 6 - my) / ((H - 2 * pad) * 0.7)]; };
+  cv.onpointerdown = e => { const [u, v] = at(e); drag = Math.hypot(u - bz[0], v - bz[1]) < Math.hypot(u - bz[2], v - bz[3]) ? 0 : 2; cv.setPointerCapture(e.pointerId); cv.onpointermove(e); };
+  cv.onpointermove = e => { if (drag < 0) return; const [u, v] = at(e); bz[drag] = Math.max(0, Math.min(1, +u.toFixed(2))); bz[drag + 1] = Math.max(-0.5, Math.min(1.5, +v.toFixed(2))); draw(); applyTime(true); };
+  cv.onpointerup = () => { if (drag >= 0) { drag = -1; commit("key"); } };
+  return cv;
+}
+// ---- rigs in movies: whole-pose keys, a pose library, mirroring, and keys for IK -----------------------------------------------------------------
+function movieRigExtras(ins, o) {
+  const A = S.project.anim, st = S.stage, bones = st.bonesOf(o.id), poses = A.poses = A.poses || {}, redo = () => { applyTime(true); commit("rig"); refreshInspector(); };
+  const names = () => { const n = new Set(Object.keys(o.pose || {})); Object.keys((A.tracks[o.id] || {})).forEach(k => { if (k.indexOf("bone:") === 0) n.add(k.slice(5)); }); return [...n]; };
+  const valueOf = b => { const v = C.trackAt(A, o.id, "bone:" + b, S.time); return v || (o.pose && o.pose[b]) || [0, 0, 0]; };
+  ins.append(sect("Pose tools", h("p", { class: "muted" }, "Pose bones with the sliders above, then key the whole pose at once, save it for later, or flip it left to right."),
+    h("div", { class: "chips" }, h("button", { class: "btn pri", onclick: () => { names().forEach(b => C.setKey(A, o.id, "bone:" + b, S.time, valueOf(b).map(r3))); redo(); } }, "Key the whole pose at " + S.time.toFixed(2) + " s"),
+      h("button", { class: "btn", onclick: () => { const m = {}, flip = n => /(L|Left)$/.test(n) ? n.replace(/L$/, "R").replace(/Left$/, "Right") : /(R|Right)$/.test(n) ? n.replace(/R$/, "L").replace(/Right$/, "Left") : n; names().forEach(b => { const v = valueOf(b), side = flip(b) !== b; m[flip(b)] = side ? [v[0], -v[1], -v[2]] : [v[0], -v[1], -v[2]]; }); o.pose = Object.assign({}, o.pose || {}); Object.keys(m).forEach(b => { if (C.trackAt(A, o.id, "bone:" + b, S.time) && A.tracks[o.id] && A.tracks[o.id]["bone:" + b]) C.setKey(A, o.id, "bone:" + b, S.time, m[b].map(r3)); else o.pose[b] = m[b].map(r3); }); redo(); } }, "Mirror the pose")),
+    txtField("Save this pose as", () => S.poseName || "", v => { S.poseName = v; }, "Hands up"),
+    h("button", { class: "btn", onclick: () => { const n = (S.poseName || "").trim() || "Pose " + (Object.keys(poses).length + 1), p = {}; names().forEach(b => { p[b] = valueOf(b).map(r3); }); poses[n] = p; commit("pose"); refreshInspector(); } }, "Save pose"),
+    ...Object.keys(poses).map(n => h("div", { class: "krow" }, h("span", {}, n), h("button", { class: "btn", onclick: () => { o.pose = Object.assign({}, o.pose || {}, poses[n]); Object.keys(poses[n]).forEach(b => { if (A.tracks[o.id] && A.tracks[o.id]["bone:" + b]) C.setKey(A, o.id, "bone:" + b, S.time, poses[n][b]); }); redo(); } }, "Use"), h("button", { class: "btn", onclick: () => { delete poses[n]; commit("pose"); refreshInspector(); } }, "×")))));
+  const ik = o.ik || {}, track = (name, label, def) => h("div", { class: "krow" }, h("span", {}, label), h("button", { class: "btn", onclick: () => { C.setKey(A, o.id, "ik:" + name, S.time, [def]); redo(); } }, "Key on"), h("button", { class: "btn", onclick: () => { C.setKey(A, o.id, "ik:" + name, S.time, [0]); redo(); } }, "Key off"));
+  const rows = []; if (ik.look && ik.look.on) rows.push(track("look", "Head looks at its target", 1)); if (ik.feet && ik.feet.on) rows.push(track("feet", "Feet follow the ground", 1)); (ik.hands || []).forEach((hd, i) => rows.push(track("hand" + i, "Hand " + (hd.side === "L" ? "left" : "right") + " reaches", 1)));
+  if (rows.length) ins.append(sect("Fade the IK in and out", h("p", { class: "muted" }, "Key a strength at the playhead; it blends between keys. Use “camera” as the look target to make a character glance at the camera."), ...rows));
+}
+// ---- sub-sequences ----------------------------------------------------------------------------------------------------------------------------
+function sequencesSection() {
+  const A = S.project.anim, seqs = A.seqs = A.seqs || [], shots = A.shots = A.shots || [], redo = () => { applyTime(true); commit("seq"); refreshTimeline(); refreshInspector(); };
+  const dur = S.project.settings.duration, a = S.seqA == null ? Math.max(0, S.time) : S.seqA, b = S.seqB == null ? Math.min(dur, a + 2) : S.seqB;
+  const name = id => (seqs.find(q => q.id === id) || {}).name || "?";
+  return sect("Sequences (reusable pieces of animation)", h("p", { class: "muted" }, "Save part of the timeline as a named sequence, then place it again anywhere, faster, looping, moved or turned. Edit the sequence once and every place changes."),
+    numField("From (s)", () => a, v => { S.seqA = v; }, { step: 0.1, min: 0 }), numField("To (s)", () => b, v => { S.seqB = v; }, { step: 0.1, min: 0 }),
+    txtField("Name", () => S.seqName || "", v => { S.seqName = v; }, "Door opens"),
+    h("div", { class: "chips" }, h("button", { class: "btn pri", onclick: () => { const x0 = S.seqA == null ? a : S.seqA, x1 = S.seqB == null ? b : S.seqB; if (x1 <= x0) { toast("“To” must be later than “From”."); return; } C.makeSequence(A, (S.seqName || "").trim() || "Sequence " + (seqs.length + 1), x0, x1, S.sel ? [S.sel] : []); S.seqName = ""; redo(); } }, S.sel ? "Make a sequence of the selected object" : "Make a sequence of everything")),
+    ...seqs.map(q => h("div", { class: "krow" }, h("b", {}, q.name), h("span", { class: "muted" }, q.dur.toFixed(1) + " s, " + Object.keys(q.tracks).length + " objects"),
+      h("button", { class: "btn", onclick: () => { C.addShot(A, q.id, S.time); redo(); } }, "Place at playhead"),
+      h("button", { class: "btn", onclick: () => { A.seqs = seqs.filter(x => x !== q); A.shots = shots.filter(x => x.seq !== q.id); redo(); } }, "Delete"))),
+    shots.length ? h("div", { class: "muted", style: "margin-top:6px" }, "Placed on the timeline") : null,
+    ...shots.slice().sort((x, y) => x.t - y.t).map(sh => h("div", { class: "krow", style: "flex-wrap:wrap;gap:4px" }, h("b", {}, name(sh.seq)),
+      numField("At (s)", () => sh.t, v => { sh.t = Math.max(0, v); redo(); }, { step: 0.1, min: 0 }), numField("Speed", () => sh.speed, v => { sh.speed = Math.max(0.05, v); redo(); }, { step: 0.1, min: 0.05 }),
+      checkField("Repeat", () => !!sh.loop, v => { sh.loop = v; redo(); }),
+      h("div", { class: "vec" }, h("span", { class: "vl" }, "Move by"), ...[0, 1, 2].map(i => { const inp = h("input", { type: "number", step: 0.5, value: sh.offset[i] }); inp.onchange = () => { sh.offset[i] = +inp.value || 0; applyTime(true); commit("seq"); }; return inp; })),
+      numField("Turn (degrees)", () => sh.turn || 0, v => { sh.turn = v; applyTime(true); commit("seq"); }, { step: 5 }), h("button", { class: "btn", onclick: () => { A.shots = shots.filter(x => x !== sh); redo(); } }, "Remove"))));
+}
 function panelWorld(ins) {
   const s = S.project.settings, ch = () => { S.stage.applyWorld(); S.stage.invalidate(); commit("world"); };
   const hasSun = S.project.objects.some(o => o.type === "light" && o.light.kind === "sun" && o.visible);
@@ -1107,7 +1164,7 @@ Names of objects must match the Outliner. Put "note: ..." at the start of a line
 IN THE GAME: F uses or picks up things, X takes down a nearby character, V takes a disguise from a body, C throws a coin, hold I for instinct.
 Set up characters, items, doors, areas and waypoint markers with the Behaviour tab.`;
 function roadmapDialog() {
-  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels, remembered settings", "Both", "In Play"], ["Reusable Flow functions, arrays", "Both", "In Play"], ["Vehicles (drivable cars) and path finding", "Both", "In Play"], ["3D modelling: edit meshes, sculpt, booleans", "Both", "In Play"], ["Behaviour trees (visual AI)", "Both", "In Play"], ["Landscape sculpting and painting, foliage, water", "Both", "In Play"], ["Animation graphs, IK, ragdolls", "Both", "In Play"], ["Node-based materials, post-process volumes", "Both", "In Play"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
+  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels, remembered settings", "Both", "In Play"], ["Reusable Flow functions, arrays", "Both", "In Play"], ["Vehicles (drivable cars) and path finding", "Both", "In Play"], ["3D modelling: edit meshes, sculpt, booleans", "Both", "In Play"], ["Behaviour trees (visual AI)", "Both", "In Play"], ["Landscape sculpting and painting, foliage, water", "Both", "In Play"], ["Animation graphs, IK, ragdolls", "Both", "In Play"], ["Node-based materials, post-process volumes", "Both", "In Play"], ["Sequencer extras: curves, rigs, sub-sequences", "Both", "In Play"], ["Multiplayer", "App", "Planned"]];
   const t = h("table", { class: "road" }, h("tr", {}, h("th", {}, "Feature"), h("th", {}, "Where"), h("th", {}, "State")), ...rows.map(r => h("tr", {}, h("td", {}, r[0]), h("td", {}, r[1]), h("td", { class: "st-" + r[2].replace(/\s/g, "") }, r[2]))));
   modal("What is in Play, and what is coming", h("div", {}, h("p", { class: "muted" }, "The desktop app is the full version. The web page is a demo with the features that work well in a browser."), t), [["Close", closeModal]]);
 }
@@ -1198,6 +1255,7 @@ function refreshTimeline() {
   inner.append(cr);
   const sr = h("div", { class: "trow cuts" }); (A.audio || []).forEach((ev, k) => { sr.append(h("span", { class: "cut snd", style: "left:" + px(ev.t) + "px", "data-snd": k, title: "Sound at " + ev.t.toFixed(2) + " s (click to delete)" }, "♪ " + (ev.clip.startsWith("builtin:") ? (C.SOUNDS[ev.clip.slice(8)] || "sound") : ((S.project.assets[ev.clip] || {}).name || "sound")))); });
   inner.append(sr);
+  if ((A.shots || []).length) { names.append(h("div", { class: "nm cuts" }, "Sequences")); const qr = h("div", { class: "trow cuts" }); A.shots.forEach(sh => { const q = (A.seqs || []).find(x => x.id === sh.seq); if (!q) return; const w = Math.max(14, px(Math.min(dur, sh.t + (sh.loop ? dur : q.dur / (sh.speed || 1)))) - px(sh.t)); qr.append(h("span", { class: "cut", style: "left:" + px(sh.t) + "px;width:" + w + "px;background:rgba(106,140,255,.35);border:1px solid #6a8cff;border-radius:4px;overflow:hidden;white-space:nowrap;font-size:10px;padding:0 3px", title: q.name + " at " + sh.t.toFixed(2) + " s", onclick: () => setTime(sh.t) }, q.name)); }); inner.append(qr); }
   inner.append(h("div", { class: "playhead", id: "playhead" }));
   inner.style.minWidth = "100%"; updPlayhead();
 }

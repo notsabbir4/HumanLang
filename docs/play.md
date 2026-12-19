@@ -149,6 +149,14 @@ Limits: the tree has no live highlight of the running box yet, a character is ei
 
 Limits, honestly: node materials are trees (a node can't feed two places, you copy it), they apply to shapes and your own meshes (imported models and the land keep their own materials), and there is no depth-of-field, motion blur or screen-space reflections in the post-process yet.
 
+## Sequencer extras (movies)
+
+- **Curves.** In the Keys tab each key has a travel style: Smooth, Steady, Jump, Slow start, Slow end, Slow both ends, Overshoot, Bounce, Springy, *Curve through keys* (a smooth spline through the neighbouring keys) and *Custom curve* with two draggable handles, like a CSS cubic-bezier.
+- **Rigs.** In the Rig tab of a movie: *Key the whole pose*, *Mirror the pose* (left and right swapped), and a pose library (save a pose, use it later). IK works in movies too: feet on the ground, hands reaching, the head looking at **camera** or any object, and you can key the strength of each (“Fade the IK in and out”).
+- **Sequences.** Keys tab: save a time range as a named sequence, then *Place at playhead* as many times as you like. Each place can start at any time, run faster or slower, repeat, be moved and be turned. Placed sequences show as blue blocks on the timeline.
+
+Limits, honestly: a placed sequence replaces the object's own keys while it plays (no blending between them), sub-sequences are not nested inside each other, they are not exported to the HumanLang (.hum) movie text, and curves are per key (there is no free-form curve window for each property yet).
+
 ## Honest limits
 - Play draws with WebGL, so it is still not Unreal Engine 5. What is *equivalent in purpose* but not the same: the terrain/scatter/auto-LOD system is not Nanite (no virtualised micro-polygon streaming of photo-scanned assets; a multi-million-polygon scan is simplified, not streamed); the probe grid is soft diffuse bounce light, not Lumen (no sharp bounced shadows or mirror reflections in real time; use live path tracing or Cinematic for those); live path tracing is low resolution and noisy and depends on your graphics card; physics is Rapier rigid bodies (no soft bodies, cloth, fluids or destruction); the animation editor poses bones and plays clips but has no IK, retargeting or state-machine graph.
 - Video rendering needs a browser with WebCodecs (Chrome, Edge, the desktop app, recent Safari and Firefox). Otherwise use the PNG frames option.
