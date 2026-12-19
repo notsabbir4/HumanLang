@@ -20,6 +20,7 @@ import { Particles } from "./particles.js";
 import { makeMannequin, Rig } from "./anim.js";
 import { makeWater, waveHeight } from "./water.js";
 import { GraphRunner } from "./animgraph.js";
+import * as MG from "./matgraph.js";
 import { Ragdoll } from "./ragdoll.js";
 import { scatterSig, terrainSig, makeTerrain, makeScatter, updateTerrainLOD, updateScatterLOD, autoLOD } from "./world.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
@@ -30,11 +31,15 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 const C = self.HLStudioCore;
 const GRADE_SHADER = {   // the last touch of a film look, after tone mapping: gentle contrast, vignette, a little grain
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.32 }, grain: { value: 0.018 }, contrast: { value: 1.06 }, saturation: { value: 1.06 } },
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.32 }, grain: { value: 0.018 }, contrast: { value: 1.06 }, saturation: { value: 1.06 }, warmth: { value: 0 }, chroma: { value: 0 }, pixel: { value: 0 }, scan: { value: 0 }, res: { value: new THREE.Vector2(1280, 720) } },
   vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, vignette, grain, contrast, saturation; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, vignette, grain, contrast, saturation, warmth, chroma, pixel, scan; uniform vec2 res; varying vec2 vUv;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + time) * 43758.5453); }
-    void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 col = c.rgb;
+    void main(){ vec2 uv0 = vUv; if (pixel > 0.5) { vec2 cell = res / pixel; uv0 = (floor(vUv * cell) + 0.5) / cell; }
+      vec4 c = texture2D(tDiffuse, uv0); vec3 col = c.rgb;
+      if (chroma > 0.0) { vec2 o = (vUv - 0.5) * chroma; col.r = texture2D(tDiffuse, uv0 + o).r; col.b = texture2D(tDiffuse, uv0 - o).b; }
+      col.r *= 1.0 + warmth * 0.14; col.b *= 1.0 - warmth * 0.14;
+      if (scan > 0.0) col *= 1.0 - scan * 0.35 * (0.5 + 0.5 * sin(vUv.y * res.y * 3.14159));
       col = (col - 0.5) * contrast + 0.5; float l = dot(col, vec3(0.2126,0.7152,0.0722)); col = mix(vec3(l), col, saturation);
       vec2 d = vUv - 0.5; col *= 1.0 - vignette * smoothstep(0.25, 0.85, length(d) * 1.25);
       col += (hash(vUv * 1200.0) - 0.5) * grain; gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a); }`
@@ -114,7 +119,7 @@ export class Stage {
   setSize(w, h, pr) {
     pr = pr || 1; this.size = { w, h, pr };
     this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(pr); this.composer.setSize(w, h);
+    this.composer.setPixelRatio(pr); this.composer.setSize(w, h); if (this.grade) this.grade.uniforms.res.value.set(w * pr, h * pr);
     this.editCam.aspect = w / h; this.editCam.updateProjectionMatrix();
     this.otherCam.aspect = w / h; this.otherCam.updateProjectionMatrix();
     this.dirty = true;
@@ -124,7 +129,7 @@ export class Stage {
 
   // ---- building the scene from the project ----------------------------------------------------------
   sync() {
-    const p = this.project, seen = new Set();
+    const p = this.project, seen = new Set(); this._animMats = false;
     p.objects.forEach(o => {
       seen.add(o.id);
       let n = this.nodes.get(o.id);
@@ -256,6 +261,7 @@ export class Stage {
     mt.color.set(d.color); mt.metalness = d.metalness; mt.roughness = d.roughness;
     mt.emissive.set(d.emissive); mt.emissiveIntensity = d.emissiveIntensity;
     mt.opacity = d.opacity; mt.transparent = d.opacity < 1; mt.envMapIntensity = s.environment;
+    this.applyGraph(mt, d);
     const tk = o.type === "mesh" && o.mesh && o.mesh.checker ? "__checker" : d.texture;
     if (tk !== m.userData.tex) {
       m.userData.tex = tk;
@@ -340,6 +346,45 @@ export class Stage {
   }
   isRagdoll(id) { const st = this.play; return !!(st && st.rd && st.rd.has(id)); }
   stepRagdolls() { const st = this.play; if (!st || !st.rd) return; st.rd.forEach((rd, id) => { rd.apply(); if (st.ragdollP && st.player && st.player.o.id === id) { st.pos.copy(st.player.g.position); } }); }
+  /** node material: turn the graph into shader code on this material (rebuilt only when the graph changes) */
+  applyGraph(mt, d) {
+    const gr = d.graph && MG.count(d.graph) > 0 ? d.graph : null, key = gr ? MG.sig(gr) : "";
+    if (!this.hlTime) this.hlTime = { value: 0 };
+    if (gr) { const f = MG.features(gr); if (f.time) this._animMats = true; }
+    if (mt.userData.hlKey === key) return; mt.userData.hlKey = key;
+    if (!gr) { mt.onBeforeCompile = () => { }; mt.customProgramCacheKey = () => ""; mt.needsUpdate = true; return; }
+    const S = MG.surface(gr), T = this.hlTime;
+    mt.onBeforeCompile = sh => {
+      sh.uniforms.hlTime = T;
+      sh.vertexShader = sh.vertexShader.replace("void main() {", "varying vec3 hlP; varying vec3 hlW; varying vec3 hlNrm; varying vec2 hlUV;\nvoid main() {")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nhlP = position; hlNrm = normal; hlUV = uv; hlW = (modelMatrix * vec4(position, 1.0)).xyz;");
+      let fs = sh.fragmentShader.replace("void main() {", S.pars + "\nvoid main() {");
+      fs = fs.replace("#include <color_fragment>", "#include <color_fragment>\nHLOut hl = hlEval(); if (hl.color.x >= 0.0) diffuseColor.rgb = hl.color; if (hl.alpha >= 0.0) diffuseColor.a *= hl.alpha;");
+      fs = fs.replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nif (hl.rough >= 0.0) roughnessFactor = clamp(hl.rough, 0.04, 1.0);");
+      fs = fs.replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nif (hl.metal >= 0.0) metalnessFactor = clamp(hl.metal, 0.0, 1.0);");
+      fs = fs.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\nif (hl.glow.x >= 0.0) totalEmissiveRadiance = hl.glow;");
+      if (S.bump) fs = fs.replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n{ vec2 dh = vec2(dFdx(hl.height), dFdy(hl.height)); vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition); vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1); vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2); normal = normalize(abs(det) * normal - 0.6 * grad); }");
+      sh.fragmentShader = fs;
+    };
+    mt.customProgramCacheKey = () => key; if (S.alpha) mt.transparent = true; mt.needsUpdate = true;
+  }
+  /** the full-screen post-process graph (Project > Post-process) */
+  applyPostGraph(post) {
+    const g = post && post.graph, key = g && MG.count(g) ? MG.sig(g) : "", pass = this.grade;
+    if (!this.hlTime) this.hlTime = { value: 0 };
+    if (pass._gkey === key) return; pass._gkey = key;
+    const base = GRADE_SHADER.fragmentShader, sc = key ? MG.screen(g) : null;
+    pass.material.fragmentShader = sc ? base.replace("void main(){", sc.pars + "void main(){").replace("gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a); }", "vec3 hlScene = clamp(col, 0.0, 1.0); vec3 hlR = " + sc.expr + "; gl_FragColor = vec4(clamp(hlR, 0.0, 1.0), c.a); }") : base;
+    pass.material.uniforms.hlTime = this.hlTime; pass.material.needsUpdate = true; pass._graph = !!sc;
+  }
+  /** film look and post-process effects (Project > Post-process). Always on when switched on; Ultra turns on a gentle default. */
+  applyPost(s) {
+    const p = s && s.post, pass = this.grade, u = pass.uniforms, on = !!(p && p.on);
+    pass.enabled = on || !!this.ultra;
+    const D = { vignette: 0.32, grain: 0.018, contrast: 1.06, saturation: 1.06, warmth: 0, chroma: 0, pixel: 0, scan: 0 };
+    Object.keys(D).forEach(k => { u[k].value = on && p[k] != null ? p[k] : (on ? (k === "vignette" || k === "grain" || k === "contrast" || k === "saturation" ? D[k] : 0) : D[k]); });
+    this.applyPostGraph(on ? p : null); this._animMats = this._animMats || !!(on && pass._graph); this.dirty = true;
+  }
   updateLODs() {
     const cp = this.camera.getWorldPosition(new THREE.Vector3());
     const wt = (performance.now() / 1000) % 3600; this.nodes.forEach(g => { if (g.userData.type === "water" && g.userData.waterGroup && g.visible) { g.userData.waterGroup.userData.waterTick(wt); this.dirty = true; } });
@@ -415,7 +460,7 @@ export class Stage {
     if (s.background !== "sky") sc.background = new THREE.Color(s.skyColor);
     this.renderer.toneMappingExposure = s.exposure;
     sc.fog = s.fog > 0 ? new THREE.FogExp2(s.background === "sky" ? 0xb4c8dc : new THREE.Color(s.skyColor), s.fog * 0.03) : null;
-    this.bloom.strength = s.bloom; this.bloom.enabled = s.bloom > 0.001;
+    this.bloom.strength = s.bloom; this.bloom.enabled = s.bloom > 0.001; this.applyPost(s);
     this.nodes.forEach((g, id) => { if (g.userData.type !== "light" && g.userData.type !== "camera") { /* env intensity handled in updateNode */ } });
   }
 
@@ -565,12 +610,13 @@ export class Stage {
     }
     this.updateLODs();
     if (this.grade.enabled) this.grade.uniforms.time.value = (performance.now() % 1000) / 1000;
+    if (this.hlTime) this.hlTime.value = (performance.now() / 1000) % 3600;
     if (this.gtao) this.gtao.camera = this.camera;
     if (this.gi && this.gi.enabled) this.giTick();
     if (this.box) this.box.update();
     this.renderPass.camera = this.camera; this.fxPrepare();
     this.composer.render();
-    this.dirty = (this.grade.enabled && this.playing) || !!(this.gi && this.gi.enabled && (this.playing || this.giFrame < 400));
+    this.dirty = (this.grade.enabled && this.playing) || !!(this._animMats && this.hlTime) || !!(this.gi && this.gi.enabled && (this.playing || this.giFrame < 400));
   }
 
   dispose() { this.stopPlay(); this.renderer.dispose(); if (this.renderer.domElement.parentNode) this.renderer.domElement.parentNode.removeChild(this.renderer.domElement); }
@@ -588,7 +634,7 @@ export class Stage {
       this.composer.insertPass(this.gtao, 1);
     }
     if (this.gtao) this.gtao.enabled = !!on;
-    this.grade.enabled = !!on;
+    this.applyPost(this.project.settings);
     this.dirty = true;
   }
 

@@ -142,6 +142,13 @@ Ready trees: Guard (patrols, chases and hits), Villager (wanders and waves), Cow
 
 Limits: the tree has no live highlight of the running box yet, a character is either on a tree or on the built-in habits, and there is no shared "blackboard" between characters beyond Script variables.
 
+## Node materials and post-process
+
+- **Node material.** Select a shape, open the **Material** tab, and press a ready material (Marble, Lava, Rusty metal, Floor tiles, Hologram) or *Start empty*. A material is made of nodes in boxes: Values, Where (UV, position, edge glow, time), Patterns (noise, cells, checkerboard, stripes), Maths (add, mix, power, stretch, wave…) and Colour (ramp, hue/saturation). Each line (colour, shine, metal, glow, see-through, bumps) can be connected to a node, and a node's inputs can be connected to other nodes. The graph becomes shader code, so it runs on the graphics card and can move with Time.
+- **Post-process** (World tab). Turn it on for vignette, film grain, contrast, colour strength, warm/cool, lens colour fringes, pixel size and scan lines. Add a ready effect (Old photo, Night vision, Heat haze, Dream) or build a **Custom effect** from nodes, starting from "The picture so far". It works in the editor, in games and in exports.
+
+Limits, honestly: node materials are trees (a node can't feed two places, you copy it), they apply to shapes and your own meshes (imported models and the land keep their own materials), and there is no depth-of-field, motion blur or screen-space reflections in the post-process yet.
+
 ## Honest limits
 - Play draws with WebGL, so it is still not Unreal Engine 5. What is *equivalent in purpose* but not the same: the terrain/scatter/auto-LOD system is not Nanite (no virtualised micro-polygon streaming of photo-scanned assets; a multi-million-polygon scan is simplified, not streamed); the probe grid is soft diffuse bounce light, not Lumen (no sharp bounced shadows or mirror reflections in real time; use live path tracing or Cinematic for those); live path tracing is low resolution and noisy and depends on your graphics card; physics is Rapier rigid bodies (no soft bodies, cloth, fluids or destruction); the animation editor poses bones and plays clips but has no IK, retargeting or state-machine graph.
 - Video rendering needs a browser with WebCodecs (Chrome, Edge, the desktop app, recent Safari and Firefox). Otherwise use the PNG frames option.

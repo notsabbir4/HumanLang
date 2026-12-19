@@ -1,6 +1,7 @@
 /* HumanLang Play: the editor. Pick Movie or Game, build a 3D scene with the mouse, then play it, render it or export it. */
 import * as AG from "./animgraph.js";
 import * as BT from "./btree.js";
+import * as MG from "./matgraph.js";
 import * as THREE from "three";
 import { PRESETS as FXP, PRESET_LIST, TEXTURES, defaults, normalize } from "./particles.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -565,6 +566,7 @@ function panelMaterial(ins) {
     colorField("Colour", () => m.color, v => { m.color = v; ch(); }), rangeField("Metal", () => m.metalness, v => { m.metalness = v; ch(); }, 0, 1, 0.01), rangeField("Roughness", () => m.roughness, v => { m.roughness = v; ch(); }, 0, 1, 0.01),
     rangeField("Opacity", () => m.opacity, v => { m.opacity = v; ch(); }, 0.05, 1, 0.01)));
   ins.append(sect("Glow", colorField("Glow colour", () => m.emissive, v => { m.emissive = v; ch(); }), rangeField("Glow strength", () => m.emissiveIntensity, v => { m.emissiveIntensity = v; ch(); }, 0, 10, 0.1)));
+  ins.append(matGraphSection(o));
   const tex = m.texture && S.project.assets[m.texture];
   ins.append(sect("Picture on the surface", tex ? h("p", { class: "muted" }, tex.name) : h("p", { class: "muted" }, "No picture. You can add a PNG or JPG."),
     h("button", { class: "btn", onclick: () => pickFile(".png,.jpg,.jpeg,.webp", async f => { const key = "tex" + C.uid(); S.project.assets[key] = { name: f.name, kind: "image", data: await readDataURL(f) }; m.texture = key; ch(); refreshInspector(); }) }, tex ? "Change picture…" : "Add picture…"),
@@ -600,6 +602,51 @@ function panelBehaviour(ins) {
   if (b.kind === "npc") ins.append(treeSection(o));
 }
 
+
+// ---- node graph editor (node materials and post-process) --------------------------------------------------------------------------------
+const MG_COLOR = { Value: "#8fa3c8", Where: "#5ec27a", Pattern: "#f2b84b", Maths: "#b58cff", Colour: "#ff7a9c", Screen: "#46d0d0" };
+/** boxes inside boxes: each output slot can be connected to a node, and each node's inputs to other nodes */
+function graphEditor(g, outs, ctx, redo, ch) {
+  const kinds = k => { const K = MG.KINDS[k]; return K.post ? ctx === "post" : !(ctx === "post" && K.only === "surface"); };
+  const pick = (placeholder, onpick) => { const s = h("select", {}, h("option", { value: "" }, placeholder), MG.GROUPS.map(gr => { const ks = Object.keys(MG.KINDS).filter(k => MG.KINDS[k].g === gr && kinds(k)); return ks.length ? h("optgroup", { label: gr }, ks.map(k => h("option", { value: k }, MG.KINDS[k].label))) : null; }).filter(Boolean)); s.value = ""; s.onchange = () => { if (s.value) onpick(s.value); }; return s; };
+  const typeSel = (cur, onpick) => { const s = pick("", onpick); s.firstChild.remove(); s.value = cur; return s; };
+  const card = (n, holder, key, depth) => {
+    const K = MG.KINDS[n.type] || MG.KINDS.number, col = MG_COLOR[K.g] || "#888";
+    const params = (K.p || []).map(([k, label, kind, def]) => kind === "num" ? numField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }, { step: 0.1 }) : kind === "color" ? colorField(label, () => n[k] || def, v => { n[k] = v; ch(); }) : String(kind).startsWith("opt:") ? selField(label, kind.slice(4).split(";").map(x => x.split(":")), () => n[k] || def, v => { n[k] = v; ch(); }) : null);
+    const ins = (K.i || []).map(([name, label, def]) => {
+      const sub = n.in && n.in[name];
+      return h("div", { class: "gin", style: "margin-left:8px" }, h("div", { class: "muted", style: "font-size:11px" }, label),
+        sub ? card(sub, n.in, name, depth + 1)
+          : h("div", { class: "row", style: "gap:4px;flex-wrap:wrap" }, typeof def === "string" && def[0] === "#" ? colorField("", () => (n.d && n.d[name]) || def, v => { (n.d = n.d || {})[name] = v; ch(); }) : typeof def === "number" ? numField("", () => n.d && n.d[name] != null ? n.d[name] : def, v => { (n.d = n.d || {})[name] = v; ch(); }, { step: 0.1 }) : h("span", { class: "muted" }, "(automatic)"),
+            pick("Connect a node…", t => { n.in = n.in || {}; n.in[name] = MG.node(t); redo(); })));
+    });
+    return h("div", { class: "btbox", style: "border-left:4px solid " + col + ";margin:4px 0;padding:6px 8px;background:rgba(255,255,255,.04);border-radius:6px" },
+      h("div", { class: "row", style: "gap:4px" }, typeSel(n.type, t => { const nn = MG.node(t); nn.in = {}; Object.entries(n.in || {}).forEach(([k, v]) => { if ((MG.KINDS[t].i || []).some(x => x[0] === k)) nn.in[k] = v; }); Object.keys(n).forEach(k => delete n[k]); Object.assign(n, nn); redo(); }),
+        h("button", { class: "btn", title: "Remove this node", onclick: () => { if (holder === g.out) delete g.out[key]; else delete holder[key]; redo(); } }, "×")), ...params, ...ins);
+  };
+  return h("div", {}, ...outs.map(([key, label, def]) => {
+    const n = g.out[key];
+    return h("div", { class: "gout", style: "margin:6px 0;padding:4px 0;border-top:1px solid rgba(255,255,255,.08)" }, h("div", { style: "font-weight:600" }, label), n ? card(n, g.out, key, 0) : h("div", { class: "row", style: "gap:4px" }, h("span", { class: "muted" }, ctx === "post" ? "Not set: the picture is left alone" : "Using the normal setting"), pick("Connect a node…", t => { g.out[key] = MG.node(t); redo(); })));
+  }));
+}
+function matGraphSection(o) {
+  const m = o.material, redo = () => { S.stage.sync(); commit("matgraph"); refreshInspector(); }, ch = () => { S.stage.sync(); commit("matgraph"); };
+  if (!m.graph) return sect("Node material", h("p", { class: "muted" }, "Build the surface from nodes, like in Unreal's Material Editor: noise, stripes, cells, colour ramps, edge glow. Nodes can drive colour, shine, metal, glow, see-through and bumps. Start from a ready one."),
+    h("div", { class: "chips" }, ...Object.keys(MG.MATERIALS).map(k => h("button", { class: "btn" + (k === "marble" ? " pri" : ""), onclick: () => { m.graph = MG.MATERIALS[k].make(); redo(); } }, MG.MATERIALS[k].name)), h("button", { class: "btn", onclick: () => { m.graph = { out: {} }; redo(); } }, "Start empty")));
+  return sect("Node material", h("p", { class: "muted" }, "Each line below is something the surface can get from a node. Boxes inside boxes feed the one above. “Where” nodes use the object's own position, so patterns stick to it."),
+    graphEditor(m.graph, MG.OUTPUTS, "surface", redo, ch), h("div", { class: "row" }, h("button", { class: "btn", onclick: () => { delete m.graph; redo(); } }, "Remove the node material")));
+}
+function postSection() {
+  const s = S.project.settings, p = s.post = s.post || { on: false }, ch = () => { S.stage.applyPost(s); commit("post"); }, redo = () => { ch(); refreshInspector(); };
+  p.graph = p.graph || null;
+  const row = (label, key, min, max, step, def) => rangeField(label, () => p[key] == null ? def : p[key], v => { p[key] = v; ch(); }, min, max, step);
+  return sect("Post-process (the whole picture)", h("p", { class: "muted" }, "Effects applied to the finished picture, like a Post Process Volume in Unreal. They work in the editor, in games and in exports."),
+    checkField("Turn on post-process", () => !!p.on, v => { p.on = v; redo(); }),
+    p.on ? h("div", {}, row("Vignette (dark corners)", "vignette", 0, 1, 0.01, 0.32), row("Film grain", "grain", 0, 0.2, 0.002, 0.018), row("Contrast", "contrast", 0.5, 1.8, 0.01, 1.06), row("Colour strength", "saturation", 0, 2, 0.01, 1.06),
+      row("Warm (+) or cool (−)", "warmth", -1, 1, 0.01, 0), row("Colour fringes (lens)", "chroma", 0, 0.03, 0.001, 0), row("Pixel size (0 = off)", "pixel", 0, 24, 1, 0), row("Scan lines", "scan", 0, 1, 0.01, 0),
+      h("div", { class: "chips" }, ...Object.keys(MG.POSTS).map(k => h("button", { class: "btn", onclick: () => { p.graph = MG.POSTS[k].make(); redo(); } }, MG.POSTS[k].name)), h("button", { class: "btn", onclick: () => { p.graph = { out: {} }; redo(); } }, "Custom effect")),
+      p.graph ? h("div", {}, h("p", { class: "muted" }, "Your own effect. Use “The picture so far” as the start."), graphEditor(p.graph, [["color", "Final picture", "#000000"]], "post", redo, ch), h("button", { class: "btn", onclick: () => { p.graph = null; redo(); } }, "Remove the custom effect")) : null) : null);
+}
 
 const BT_COLOR = { Flow: "#6a8cff", Wrap: "#b58cff", Ask: "#f2b84b", Do: "#5ec27a" };
 /** the behaviour tree editor: boxes inside boxes, each with its own settings */
@@ -864,6 +911,7 @@ function panelWorld(ins) {
     s.background === "sky" && hasSun ? h("p", { class: "muted" }, "The sky follows the position of your Sun light.") : null));
   ins.append(sect("Camera film", rangeField("Exposure", () => s.exposure, v => { s.exposure = v; ch(); }, 0.2, 3, 0.05), rangeField("Light from the sky", () => s.environment, v => { s.environment = v; S.stage.sync(); commit("world"); }, 0, 2, 0.05),
     rangeField("Haze (fog)", () => s.fog, v => { s.fog = v; ch(); }, 0, 1, 0.01), rangeField("Glow (bloom)", () => s.bloom, v => { s.bloom = v; ch(); }, 0, 2, 0.01), checkField("Shadows", () => s.shadows, v => { s.shadows = v; S.stage.sync(); commit("world"); })));
+  ins.append(postSection());
   ins.append(cinematicSection());
 }
 function levelsSection() {
@@ -1059,7 +1107,7 @@ Names of objects must match the Outliner. Put "note: ..." at the start of a line
 IN THE GAME: F uses or picks up things, X takes down a nearby character, V takes a disguise from a body, C throws a coin, hold I for instinct.
 Set up characters, items, doors, areas and waypoint markers with the Behaviour tab.`;
 function roadmapDialog() {
-  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels, remembered settings", "Both", "In Play"], ["Reusable Flow functions, arrays", "Both", "In Play"], ["Vehicles (drivable cars) and path finding", "Both", "In Play"], ["3D modelling: edit meshes, sculpt, booleans", "Both", "In Play"], ["Behaviour trees (visual AI)", "Both", "In Play"], ["Landscape sculpting and painting, foliage, water", "Both", "In Play"], ["Animation graphs, IK, ragdolls", "Both", "In Play"], ["Node-based materials, post-process volumes", "App", "Planned"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
+  const rows = [["Blueprints-style visual scripting (Flow)", "Both", "In Play"], ["Script (HumanLang text)", "Both", "In Play"], ["Physics, sound, animation, terrain, scatter worlds", "Both", "In Play"], ["Path tracing, live bounce light, Ultra look", "App only", "In the app"], ["Particles: fire, smoke, sparks, snow, rain, magic", "Both", "In Play"], ["Menus and buttons: title, pause, game over, health bars, pictures", "Both", "In Play"], ["Save games, many levels, remembered settings", "Both", "In Play"], ["Reusable Flow functions, arrays", "Both", "In Play"], ["Vehicles (drivable cars) and path finding", "Both", "In Play"], ["3D modelling: edit meshes, sculpt, booleans", "Both", "In Play"], ["Behaviour trees (visual AI)", "Both", "In Play"], ["Landscape sculpting and painting, foliage, water", "Both", "In Play"], ["Animation graphs, IK, ragdolls", "Both", "In Play"], ["Node-based materials, post-process volumes", "Both", "In Play"], ["Sequencer extras: curves, rigs, sub-sequences", "App", "Planned"], ["Multiplayer", "App", "Planned"]];
   const t = h("table", { class: "road" }, h("tr", {}, h("th", {}, "Feature"), h("th", {}, "Where"), h("th", {}, "State")), ...rows.map(r => h("tr", {}, h("td", {}, r[0]), h("td", {}, r[1]), h("td", { class: "st-" + r[2].replace(/\s/g, "") }, r[2]))));
   modal("What is in Play, and what is coming", h("div", {}, h("p", { class: "muted" }, "The desktop app is the full version. The web page is a demo with the features that work well in a browser."), t), [["Close", closeModal]]);
 }
@@ -1294,7 +1342,7 @@ async function renderMovie(fmt, cancelled, progress, opt) {
 // ---------------------------------------------------------------- exporting a game as one web page
 const THREE_FILES = ["three.module.min.js", "addons/postprocessing/EffectComposer.js", "addons/postprocessing/RenderPass.js", "addons/postprocessing/UnrealBloomPass.js", "addons/postprocessing/OutputPass.js", "addons/postprocessing/Pass.js", "addons/postprocessing/MaskPass.js", "addons/postprocessing/ShaderPass.js",
   "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js", "addons/postprocessing/GTAOPass.js", "addons/shaders/GTAOShader.js", "addons/shaders/PoissonDenoiseShader.js", "addons/math/SimplexNoise.js", "addons/utils/SkeletonUtils.js", "addons/libs/meshopt_decoder.module.js"];
-const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js", "meshrig.js", "water.js", "rigik.js", "animgraph.js", "ragdoll.js", "btree.js"];
+const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js", "meshrig.js", "water.js", "rigik.js", "animgraph.js", "ragdoll.js", "btree.js", "matgraph.js"];
 function resolveRel(from, rel) { const parts = from.split("/").slice(0, -1); rel.split("/").forEach(p => { if (p === "..") parts.pop(); else if (p !== ".") parts.push(p); }); return parts.join("/"); }
 const specOf = f => f === "three.module.min.js" ? "three" : "three/" + f;
 async function buildGameHTML() {

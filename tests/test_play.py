@@ -505,6 +505,30 @@ class Browser(unittest.TestCase):
         self.assertTrue(r["has"], r); self.assertGreater(r["ticks"], 5, r); self.assertTrue(r["moved"], r)
         pg.evaluate("__studioApi.togglePlay()"); self.assertEqual(self.errors, []); pg.close()
 
+    def test_node_materials_and_post_process(self):
+        pg = self.open("game", "blank")
+        logs = []
+        pg.on("console", lambda m: logs.append(m.text) if m.type in ("error", "warning") else None)
+        pg.evaluate("__studioApi.addObject('sphere',{name:'Ball',position:[0,1,0]})")
+        r = pg.evaluate("""(async()=>{const M=await import('/play/matgraph.js'),st=__studio.stage,o=__studio.project.objects.find(x=>x.name==='Ball'),out={};
+          for(const k of Object.keys(M.MATERIALS)){ o.material.graph=M.MATERIALS[k].make(); st.sync(); st.renderer.compile(st.scene,st.camera); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+            const mt=st.nodes.get(o.id).userData.mesh.material; out[k]=!!mt.onBeforeCompile && mt.userData.hlKey.length>10; }
+          o.material.graph=null; st.sync(); return out;})()""")
+        self.assertTrue(all(r.values()), r)
+        # post-process: built-in effects and each ready custom effect
+        r = pg.evaluate("""(async()=>{const M=await import('/play/matgraph.js'),st=__studio.stage,s=__studio.project.settings,out={};
+          s.post={on:true,vignette:0.6,pixel:6,warmth:0.3,scan:0.3,chroma:0.01};
+          for(const k of Object.keys(M.POSTS)){ s.post.graph=M.POSTS[k].make(); st.applyPost(s); st.dirty=true; await new Promise(r=>setTimeout(r,250)); out[k]=st.grade.enabled&&st.grade._graph===true; }
+          s.post={on:false}; st.applyPost(s); out.off=!st.grade.enabled; return out;})()""")
+        self.assertTrue(all(r.values()), r)
+        bad = [l for l in logs if "Shader" in l or "shader" in l or "GLSL" in l or "THREE.WebGLProgram" in l]
+        self.assertEqual(bad, [], bad[:2]); self.assertEqual(self.errors, [])
+        # the editor draws nodes
+        pg.evaluate("(()=>{const o=__studio.project.objects.find(x=>x.name==='Ball'); __studioApi.select(o.id);})()"); pg.wait_for_timeout(300)
+        pg.get_by_text('Material', exact=True).first.click(); pg.wait_for_timeout(300); pg.get_by_text('Marble').first.click(); pg.wait_for_timeout(500)
+        self.assertGreater(pg.evaluate("document.querySelectorAll('.btbox').length"), 4)
+        pg.close()
+
     def test_animation_graph_ik_and_ragdoll(self):
         pg = self.open("game", "blank")
         pg.evaluate("__studioApi.addObject('plane',{name:'Floor',scale:[40,1,40],position:[0,0,0],behaviour:{kind:'solid'}})")
