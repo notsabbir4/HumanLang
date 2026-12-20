@@ -11,6 +11,7 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copy(os.path.join(site, name), out)
     for d in ("play", "vendor"):
         shutil.copytree(os.path.join(site, d), os.path.join(out, d))
+shutil.copy(os.path.join(HERE, "build", "icon.png"), os.path.join(out, "icon.png"))
 # the app does not need the website's download box or link back
 sys.path.insert(0, ROOT)
 from humanlang import __version__

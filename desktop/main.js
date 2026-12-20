@@ -10,7 +10,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: "hlplay", privileges: { standard
 
 function createWindow() {
   const win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 900, minHeight: 600, backgroundColor: "#15171c", title: "HumanLang Play", autoHideMenuBar: true,
+    width: 1440, height: 900, minWidth: 900, minHeight: 600, backgroundColor: "#15171c", title: "HumanLang Play", icon: path.join(ROOT, "icon.png"), autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
   win.loadURL("hlplay://app/play.html");
