@@ -10,6 +10,7 @@ import { Stage } from "./stage.js";
 import { openUIDesigner } from "./uidesign.js";
 import { mountFlow } from "./flow.js";
 import * as ME from "./meshedit.js";
+import { installBlenderNav } from "./blendernav.js";
 import { Landscape } from "./landscape.js";
 import { Modeler, toMesh, booleanOp, applyScale, originToCenter, exportOBJ, nextRev } from "./modeler.js";
 const HS = () => self.HLScript;
@@ -164,7 +165,7 @@ function openProject(p, fresh) {
   stopEverything(); if (S.modeler && S.modeler.active) S.modeler.exit(true); S.modeler = null; if (S.landscape && S.landscape.active) S.landscape.exit(true); S.landscape = null;
   if (S.stage) { S.stage.dispose(); S.stage = null; $("#stage").innerHTML = ""; }
   closeModal();
-  S.project = p; S.sel = null; S.time = 0; S.camView = false; S.selKey = null; S.undo = []; S.redo = []; S.cur = JSON.stringify(strip(p)); S.tab = "object"; S.playing = false;
+  S.project = p; S.sel = null; S.multi = new Set(); S.time = 0; S.camView = false; S.selKey = null; S.undo = []; S.redo = []; S.cur = JSON.stringify(strip(p)); S.tab = "object"; S.playing = false;
   document.body.dataset.screen = "editor"; document.body.dataset.kind = p.kind;
   $("#gate").hidden = true; $("#app").hidden = false;
   $("#app").dataset.kind = p.kind;
@@ -176,6 +177,7 @@ function openProject(p, fresh) {
   tc.addEventListener("dragging-changed", e => { S.orbit.enabled = !e.value; if (!e.value) endDrag(); else S.dragStart = snapshotSel(); });
   tc.addEventListener("objectChange", () => { writeBack(); stage.render(); });
   stage.scene.add(tc); tc.setMode(S.tool);
+  installBlenderNav(S, { selObjs, toast, busyEdit, obj, snapshotSel, writeBack, endDrag, focusSel, duplicateSel, deleteSel, editShape, fitView, select, changed, refreshValues, setTransformNow: (o, prop, v) => { setTransform(o, prop, v); changed("reset"); } });
   setSnap(S.snap); tc.setSpace(S.space);
   S.lgTab = "logic"; buildChrome(); document.body.classList.toggle("nobottom", p.kind === "game" && p.template !== "heist"); if (p.kind === "game" && p.template === "heist") { S.layout = S.layout || loadLayout(); if (S.layout.bottom < 320) S.layout.bottom = 340; } applyLayout(); resize(); fitView(); applyQuality();
   if (p.kind === "movie") stage.applyPose(0);
@@ -202,25 +204,44 @@ function restore(json) {
 function undo() { if (!S.undo.length) return; S.redo.push(S.cur); restore(S.undo.pop()); S.lastTag = ""; }
 function redo() { if (!S.redo.length) return; S.undo.push(S.cur); restore(S.redo.pop()); S.lastTag = ""; }
 function updUndoBtns() { const u = $("#b-undo"), r = $("#b-redo"); if (u) { u.disabled = !S.undo.length; r.disabled = !S.redo.length; } }
+const selObjs = () => S.project.objects.filter(o => S.multi && S.multi.has(o.id));
 function obj(id) { return S.project.objects.find(o => o.id === (id || S.sel)); }
 function changed(tag) { S.stage.sync(); if (S.project.kind === "movie") applyTime(true); commit(tag); refreshLists(); refreshValues(); }
 
 // ---------------------------------------------------------------- gizmo -> project
-function snapshotSel() { const o = obj(); return o ? { id: o.id, position: o.position.slice(), rotation: o.rotation.slice(), scale: o.scale.slice() } : null; }
+function snapshotSel() {
+  const o = obj(); if (!o) return null; const all = {};
+  selObjs().forEach(x => { all[x.id] = { position: x.position.slice(), rotation: x.rotation.slice(), scale: x.scale.slice() }; });
+  return { id: o.id, position: o.position.slice(), rotation: o.rotation.slice(), scale: o.scale.slice(), all };
+}
+function readNode(o, g) { o._p = g.position.toArray().map(r3); o._r = [g.rotation.x / DEG, g.rotation.y / DEG, g.rotation.z / DEG].map(r3); o._s = g.scale.toArray().map(r3); }
 function writeBack() {
   const o = obj(), g = o && S.stage.nodes.get(o.id); if (!g) return;
-  const g2 = g;
-  o._p = g2.position.toArray().map(r3); o._r = [g2.rotation.x / DEG, g2.rotation.y / DEG, g2.rotation.z / DEG].map(r3); o._s = g2.scale.toArray().map(r3);
-  // show the numbers while dragging
+  readNode(o, g);
+  if (S.noFollow) selObjs().forEach(x => { const n = S.stage.nodes.get(x.id); if (n && x !== o) readNode(x, n); });
+  // the other selected objects follow the one you are moving
+  const d = S.dragStart; if (!S.noFollow && d && d.all && S.multi.size > 1) {
+    const ref = d.all[o.id]; if (ref) {
+      const dp = g.position.clone().sub(new THREE.Vector3(...ref.position)), dq = g.quaternion.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(ref.rotation[0] * DEG, ref.rotation[1] * DEG, ref.rotation[2] * DEG)).invert()), ds = g.scale.toArray().map((v, i) => ref.scale[i] ? v / ref.scale[i] : 1);
+      selObjs().forEach(x => { if (x === o) return; const n = S.stage.nodes.get(x.id), b = d.all[x.id]; if (!n || !b) return;
+        n.position.set(b.position[0] + dp.x, b.position[1] + dp.y, b.position[2] + dp.z);
+        if (S.tool === "rotate") n.quaternion.copy(dq).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(b.rotation[0] * DEG, b.rotation[1] * DEG, b.rotation[2] * DEG)));
+        if (S.tool === "scale" && x.type !== "light" && x.type !== "camera") n.scale.set(b.scale[0] * ds[0], b.scale[1] * ds[1], b.scale[2] * ds[2]);
+        readNode(x, n); });
+    }
+  }
   setField("position", o._p); setField("rotation", o._r); if (o.type !== "light" && o.type !== "camera") setField("scale", o._s);
 }
 function endDrag() {
-  const o = obj(), before = S.dragStart; S.dragStart = null;
-  if (!o || !o._p) return;
-  const np = o._p, nr = o._r, ns = o._s; delete o._p; delete o._r; delete o._s;
-  const changedP = before && np.some((v, i) => Math.abs(v - before.position[i]) > 1e-4), changedR = before && nr.some((v, i) => Math.abs(v - before.rotation[i]) > 1e-4), changedS = before && ns.some((v, i) => Math.abs(v - before.scale[i]) > 1e-4);
-  if (changedP) setTransform(o, "position", np); if (changedR) setTransform(o, "rotation", nr); if (changedS && o.type !== "light" && o.type !== "camera") setTransform(o, "scale", ns);
-  changed("drag");
+  const before = S.dragStart; S.dragStart = null; let any = false;
+  selObjs().forEach(o => {
+    if (!o._p) return; const np = o._p, nr = o._r, ns = o._s; delete o._p; delete o._r; delete o._s;
+    const b = before && before.all && before.all[o.id] || (before && before.id === o.id ? before : null); if (!b) return;
+    const cP = np.some((v, i) => Math.abs(v - b.position[i]) > 1e-4), cR = nr.some((v, i) => Math.abs(v - b.rotation[i]) > 1e-4), cS = ns.some((v, i) => Math.abs(v - b.scale[i]) > 1e-4);
+    if (cP) setTransform(o, "position", np); if (cR) setTransform(o, "rotation", nr); if (cS && o.type !== "light" && o.type !== "camera") setTransform(o, "scale", ns);
+    any = true;
+  });
+  if (any) changed("drag");
 }
 /** write a position/rotation/scale; in a movie, an animated value becomes a keyframe at the playhead */
 function setTransform(o, prop, v) {
@@ -238,8 +259,11 @@ function setTransform(o, prop, v) {
 // ---------------------------------------------------------------- tools
 function setTool(t) { S.tool = t; if (S.tc) S.tc.setMode(t); if (S.modeler && S.modeler.active) S.modeler.setToolMode(t); $$("[data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool === t)); S.stage && S.stage.invalidate(); }
 function setSnap(on) { S.snap = on; if (S.tc) { S.tc.setTranslationSnap(on ? 0.5 : null); S.tc.setRotationSnap(on ? 15 * DEG : null); S.tc.setScaleSnap(on ? 0.1 : null); } const b = $("#b-snap"); if (b) b.classList.toggle("on", on); }
-function select(id) {
-  S.sel = id || null; S.selKey = null; S.stage.select(S.sel);
+function select(id, add) {
+  if (!S.multi) S.multi = new Set();
+  if (add && id) { if (S.multi.has(id)) { S.multi.delete(id); id = S.multi.size ? [...S.multi].pop() : null; } else S.multi.add(id); }
+  else S.multi = new Set(id ? [id] : []);
+  S.sel = id || null; S.selKey = null; S.stage.select(S.sel, [...S.multi].filter(x => x !== S.sel));
   const g = S.sel && S.stage.nodes.get(S.sel); const o = S.sel && obj();
   if (g && !S.playing) { S.tc.attach(g); S.tc.visible = true; } else { S.tc.detach(); }
   if (o && (o.type === "light" || o.type === "camera") && S.tool === "scale") setTool("translate");
@@ -254,13 +278,16 @@ function addObject(type, over) {
 function deleteSel() {
   if (busyEdit()) return;
   if (S.selKey) { C.removeKey(S.project.anim, S.selKey.id, S.selKey.prop, S.selKey.t); S.selKey = null; applyTime(true); commit("key"); refreshAll(); return; }
-  const o = obj(); if (!o) return;
-  S.project.objects = S.project.objects.filter(x => x !== o); delete S.project.anim.tracks[o.id]; S.project.anim.cuts = S.project.anim.cuts.filter(c => c.id !== o.id);
-  S.sel = null; S.stage.sync(); S.tc.detach(); commit("del"); refreshAll();
+  const gone = selObjs(); if (!gone.length) return; const ids = new Set(gone.map(x => x.id));
+  S.project.objects = S.project.objects.filter(x => !ids.has(x.id)); ids.forEach(id => { delete S.project.anim.tracks[id]; }); S.project.anim.cuts = S.project.anim.cuts.filter(c => !ids.has(c.id));
+  S.project.objects.forEach(x => { if (x.parent && ids.has(x.parent)) x.parent = null; });
+  S.sel = null; S.multi = new Set(); S.stage.sync(); S.tc.detach(); S.stage.select(null, []); commit("del"); refreshAll();
 }
 function duplicateSel() {
-  const o = obj(); if (!o) return; const n = C.clone(o); n.id = C.uid(); n.name = o.name.replace(/ copy( \d+)?$/, "") + " copy"; n.position = [o.position[0] + 1, o.position[1], o.position[2] + 1];
-  S.project.objects.push(n); S.stage.sync(); commit("dup"); select(n.id);
+  const list = selObjs(); if (!list.length) return; const ids = [], map = new Map();
+  list.forEach(o => { const n = C.clone(o); n.id = C.uid(); n.name = o.name.replace(/ copy( \d+)?$/, "") + " copy"; map.set(o.id, n.id); if (list.length === 1) n.position = [o.position[0] + 1, o.position[1], o.position[2] + 1]; S.project.objects.push(n); ids.push(n.id); });
+  S.project.objects.forEach(n => { if (ids.includes(n.id) && n.parent && map.has(n.parent)) n.parent = map.get(n.parent); });
+  S.stage.sync(); commit("dup"); select(ids[0]); ids.slice(1).forEach(id => select(id, true));
 }
 function fitView() {
   const st = S.stage; const box = new THREE.Box3(), one = new THREE.Box3(), v = new THREE.Vector3();
@@ -319,7 +346,7 @@ function buildOverlay() {
   const litItems = [{ head: "How the picture is drawn" }, { label: "Standard (fast, good for editing)", check: () => !(CINE && S.project.settings.quality === "ultra"), run: () => { S.project.settings.quality = "standard"; applyQuality(); commit("cine"); litBtn(); } },
     CINE ? { label: "Ultra (ambient occlusion, bounce light, film look)", check: () => S.project.settings.quality === "ultra", run: () => { S.project.settings.quality = "ultra"; applyQuality(); commit("cine"); litBtn(); } }
       : { label: "Ultra (desktop app only)", disabled: true, run: null }];
-  const persp = menu("", [{ head: "Camera view" }, { label: "Perspective (free look)", run: () => { S.viewName = "Perspective"; vname(); } }, { label: "Front", run: () => viewFrom([0, 0.2, 1]) }, { label: "Right", run: () => viewFrom([1, 0.2, 0]) }, { label: "Top", run: () => viewFrom([0.001, 1, 0.001]) }, "-", { label: "Frame everything", key: "Home", run: fitView },
+  const persp = menu("", [{ head: "Camera view" }, { label: "Perspective (free look)", run: () => { S.viewName = "Perspective"; vname(); } }, { label: "Front", run: () => viewFrom([0, 0.2, 1]) }, { label: "Right", run: () => viewFrom([1, 0.2, 0]) }, { label: "Top", run: () => viewFrom([0.001, 1, 0.001]) }, "-", { label: "Frame everything", key: "Home", run: fitView }, { label: "Blender controls (middle mouse orbits)", check: () => S.navMode === "blender", run: () => S.setNavMode("blender") }, { label: "Easy controls (drag to look around)", check: () => S.navMode !== "blender", run: () => S.setNavMode("easy") }, { label: "Orthographic / perspective", key: "Numpad 5", run: () => S.orbit && document.querySelector(".bn-b[data-b=ortho]").dispatchEvent(new PointerEvent("pointerdown")) }, { label: "Wireframe / solid", key: "Z", run: () => S.setShading(S.shading === "wire" ? "solid" : "wire") },
     ...(movie ? [{ label: "Look through the movie camera", run: toggleCamView }] : [])], { cls: "pillmenu", html: '<span id="vname">Perspective</span> <i class="caret">▼</i>' });
   const lit = menu("", litItems, { cls: "pillmenu", html: '<span id="litname">' + q() + '</span> <i class="caret">▼</i>' });
   const show = menu("", [{ head: "Show in the 3D view" }, { label: "Grid", check: () => S.showGrid !== false, run: () => setShow("grid", S.showGrid === false) }, { label: "Hint bar", check: () => S.showHint !== false, run: () => setShow("hint", S.showHint === false) }, { label: "Gizmos and helpers", check: () => S.stage.helpers !== false, run: () => S.stage.setHelpers(S.stage.helpers === false) }], { cls: "pillmenu", html: 'Show <i class="caret">▼</i>' });
@@ -438,7 +465,7 @@ function buildChrome() {
   buildSide(); buildBottom();
   if (!$("#ptinfo")) $("#view").append(h("div", { id: "ptinfo", class: "ptinfo", hidden: true }));
   buildOverlay(); buildStatus();
-  $("#hint").innerHTML = "Drag: look around &middot; Right-drag or Shift-drag: slide &middot; Wheel: zoom &middot; Click: select &middot; G / R / S: move, rotate, scale";
+  S.applyNav ? S.applyNav() : ($("#hint").innerHTML = "Drag: look around &middot; Wheel: zoom &middot; Click: select");
 }
 function confirmLeave() { return true; }
 
@@ -457,7 +484,7 @@ function refreshLists() {
   const flt = S.filter || "", TYPE = { particles: "Particles", cube: "Cube", sphere: "Sphere", plane: "Plane", cylinder: "Cylinder", cone: "Cone", torus: "Torus", light: "Light", camera: "Camera", model: "Model", terrain: "Terrain", scatter: "Scatter" };
   S.project.objects.forEach(o => {
     if (flt && o.name.toLowerCase().indexOf(flt) < 0 && (TYPE[o.type] || "").toLowerCase().indexOf(flt) < 0) return;
-    const row = h("div", { class: "orow" + (o.id === S.sel ? " on" : ""), role: "option", "aria-selected": String(o.id === S.sel), tabindex: 0, onclick: () => select(o.id), onkeydown: e => { if (e.key === "Enter") select(o.id); }, ondblclick: () => rename(o) },
+    const row = h("div", { class: "orow" + (S.multi && S.multi.has(o.id) ? " on" : "") + (o.id === S.sel ? " active" : ""), role: "option", "aria-selected": String(o.id === S.sel), tabindex: 0, onclick: e => select(o.id, e.shiftKey || e.ctrlKey || e.metaKey), onkeydown: e => { if (e.key === "Enter") select(o.id); }, ondblclick: () => rename(o) },
       h("span", { class: "oi" }, ICON[o.type] || "■"), h("span", { class: "on" }, o.name), S.project.kind === "game" && o.behaviour && o.behaviour.kind !== "none" ? h("span", { class: "bh" }, o.behaviour.kind) : null,
       h("span", { class: "otype" }, TYPE[o.type] || o.type),
       h("button", { class: "eye", title: o.visible ? "Hide" : "Show", "aria-label": (o.visible ? "Hide " : "Show ") + o.name, onclick: e => { e.stopPropagation(); o.visible = !o.visible; changed("vis"); } }, o.visible ? "👁" : "·"));
@@ -1417,7 +1444,7 @@ async function renderMovie(fmt, cancelled, progress, opt) {
 // ---------------------------------------------------------------- exporting a game as one web page
 const THREE_FILES = ["three.module.min.js", "addons/postprocessing/EffectComposer.js", "addons/postprocessing/RenderPass.js", "addons/postprocessing/UnrealBloomPass.js", "addons/postprocessing/OutputPass.js", "addons/postprocessing/Pass.js", "addons/postprocessing/MaskPass.js", "addons/postprocessing/ShaderPass.js",
   "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js", "addons/postprocessing/GTAOPass.js", "addons/shaders/GTAOShader.js", "addons/shaders/PoissonDenoiseShader.js", "addons/math/SimplexNoise.js", "addons/utils/SkeletonUtils.js", "addons/libs/meshopt_decoder.module.js"];
-const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js", "meshrig.js", "water.js", "rigik.js", "animgraph.js", "ragdoll.js", "btree.js", "matgraph.js"];
+const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js", "meshrig.js", "water.js", "rigik.js", "blendernav.js", "animgraph.js", "ragdoll.js", "btree.js", "matgraph.js"];
 function resolveRel(from, rel) { const parts = from.split("/").slice(0, -1); rel.split("/").forEach(p => { if (p === "..") parts.pop(); else if (p !== ".") parts.push(p); }); return parts.join("/"); }
 const specOf = f => f === "three.module.min.js" ? "three" : "three/" + f;
 async function buildGameHTML() {
@@ -1500,7 +1527,7 @@ function setupViewportInput() {
     const mkPlane = vertical => vertical ? new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(dirv.x, 0, dirv.z).normalize(), g.position) : new THREE.Plane(new THREE.Vector3(0, 1, 0), -g.position.y);
     let plane = mkPlane(e.shiftKey), hit = new THREE.Vector3(); if (!ray.ray.intersectPlane(plane, hit)) return;
     const grab = hit.clone().sub(g.position); let started = false, lastShift = e.shiftKey;
-    select(id);
+    if (!(S.multi && S.multi.has(id))) select(id);
     const mv = ev => {
       if (!started && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return;
       if (!started) { started = true; S.dragStart = snapshotSel(); S.orbit.enabled = false; }
@@ -1522,7 +1549,7 @@ function setupViewportInput() {
     if (moved > 4 || dt > 500 || S.camView) return;
     const r = S.stage.renderer.domElement.getBoundingClientRect();
     const id = S.stage.pick(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1));
-    select(id);
+    select(id, e.shiftKey || e.ctrlKey || e.metaKey);
   });
 }
 document.addEventListener("keydown", e => {

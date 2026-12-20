@@ -181,7 +181,7 @@ export class Stage {
     if (this.invalidateScatter) { this.invalidateScatter = false; p.objects.forEach(o => { if (o.type === "scatter") { const n = this.nodes.get(o.id); if (n) this.updateNode(n, o); } }); }
     this.applyWorld();
     this.setHelpers(this.helpers && !this.playing);
-    this.select(this.selectedId);
+    this.select(this.selectedId, this.extraSel);
     this.dirty = true; this.ptInvalidate && this.ptInvalidate();
   }
 
@@ -665,11 +665,13 @@ export class Stage {
     return null;
   }
 
-  select(id) {
-    this.selectedId = id;
+  select(id, extra) {
+    this.selectedId = id; this.extraSel = extra || this.extraSel || [];
     if (this.box) { this.scene.remove(this.box); this.box.dispose && this.box.dispose(); this.box = null; }
+    (this.boxes || []).forEach(b => { this.scene.remove(b); b.dispose && b.dispose(); }); this.boxes = [];
     const g = id && this.nodes.get(id);
     if (g && !this.playing) { this.box = new THREE.BoxHelper(g, 0xffb02e); this.box.userData.helper = true; this.box.visible = this.helpers; this.scene.add(this.box); }
+    if (!this.playing) this.extraSel.forEach(x => { const n = this.nodes.get(x); if (!n) return; const b = new THREE.BoxHelper(n, 0xffd98a); b.userData.helper = true; b.visible = this.helpers; this.scene.add(b); this.boxes.push(b); });
     this.dirty = true;
   }
 
@@ -685,7 +687,7 @@ export class Stage {
     if (this.hlTime) this.hlTime.value = (performance.now() / 1000) % 3600;
     if (this.gtao) this.gtao.camera = this.camera;
     if (this.gi && this.gi.enabled) this.giTick();
-    if (this.box) this.box.update();
+    if (this.box) this.box.update(); if (this.boxes) this.boxes.forEach(b => b.update());
     this.renderPass.camera = this.camera; this.fxPrepare();
     if (this.lens.enabled) this.lensPrepare();
     this.composer.render();
@@ -872,7 +874,7 @@ export class Stage {
     const withL = String((p.levelWith || {})[this.curLevel] || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean); this._lvOff = lv.length ? p.objects.filter(o => o.level && o.level !== this.curLevel && withL.indexOf(String(o.level).toLowerCase()) < 0 && o.visible !== false) : []; this._lvOff.forEach(o => { o.visible = false; });
     if (this._lvOff.length) this.sync();
     if (this._fade) { this._fade.remove(); this._fade = null; } if (this._fadeIn) { this._fadeIn = false; this.fadeOverlay(1, 0).then(() => this.fadeOverlay(0, 500)); }
-    this.playing = true; this.setHelpers(false); this.select(this.selectedId);
+    this.playing = true; this.setHelpers(false); this.select(this.selectedId, this.extraSel);
     this.scene.updateMatrixWorld(true);
     const solids = [], pickups = [], hazards = [], goals = [], movers = [], doors = [], solidOf = new Map();
     let player = null;

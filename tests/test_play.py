@@ -327,6 +327,45 @@ class Browser(unittest.TestCase):
         self.assertEqual(pg.evaluate(vis + "('CaveRock')"), True)
         pg.close()
 
+    def test_blender_controls(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addObject('cube',{name:'C1',position:[0,0.5,0]})")
+        pg.keyboard.press("Numpad7"); pg.wait_for_timeout(150)
+        self.assertEqual(pg.evaluate("__studio.stage.editCam.fov"), 1)          # flat (orthographic) top view
+        pg.keyboard.press("Numpad5"); pg.wait_for_timeout(100)
+        self.assertEqual(pg.evaluate("__studio.stage.editCam.fov"), 50)
+        g = lambda: pg.evaluate("__studio.project.objects.find(o=>o.name=='C1')")
+        pg.mouse.move(400, 300); pg.keyboard.press("g"); pg.mouse.move(520, 300); pg.keyboard.press("x"); pg.keyboard.type("2"); pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
+        self.assertEqual(g()["position"], [2, 0.5, 0])
+        pg.keyboard.press("s"); pg.keyboard.press("y"); pg.keyboard.type("3"); pg.keyboard.press("Enter"); pg.wait_for_timeout(100)
+        self.assertEqual(g()["scale"], [1, 3, 1])
+        pg.keyboard.press("g"); pg.mouse.move(300, 200); pg.keyboard.press("Escape"); pg.wait_for_timeout(100)
+        self.assertEqual(g()["position"], [2, 0.5, 0])                           # cancelled
+        pg.keyboard.press("Alt+g"); pg.wait_for_timeout(100)
+        self.assertEqual(g()["position"], [0, 0, 0])
+        pg.evaluate("__studioApi.addMesh('cube','M1')"); pg.keyboard.press("Tab"); pg.wait_for_timeout(300)
+        pg.keyboard.press("3"); pg.keyboard.press("a"); pg.keyboard.press("g"); pg.keyboard.press("y"); pg.keyboard.type("1.5"); pg.keyboard.press("Enter"); pg.wait_for_timeout(300)
+        v = pg.evaluate("__studio.project.objects.find(o=>o.name=='M1').mesh.v.slice(0,3)")
+        self.assertEqual(v, [-0.5, 1, -0.5])                                      # points moved in edit mode
+        self.assertEqual(self.errors, [])
+        pg.close()
+
+    def test_multi_select(self):
+        pg = self.open("game", "blank")
+        for n, x in (("A", -2), ("B", 0), ("C", 2)):
+            pg.evaluate("__studioApi.addObject('cube',{name:'%s',position:[%d,0.5,0]})" % (n, x))
+        P = lambda n: pg.evaluate("__studio.project.objects.find(o=>o.name=='%s').position" % n)
+        pg.mouse.move(400, 300); pg.keyboard.press("a"); pg.wait_for_timeout(100)
+        pg.keyboard.press("g"); pg.keyboard.press("z"); pg.keyboard.type("3"); pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
+        self.assertEqual([P("A"), P("B"), P("C")], [[-2, 0.5, 3], [0, 0.5, 3], [2, 0.5, 3]])
+        pg.keyboard.press("s"); pg.keyboard.type("2"); pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
+        self.assertEqual([P("A")[0], P("C")[0]], [-4, 4])                          # scaled about the middle of the group
+        pg.keyboard.press("x"); pg.wait_for_timeout(200)
+        self.assertEqual(pg.evaluate("__studio.project.objects.length"), 0)
+        pg.keyboard.press("Control+z"); pg.wait_for_timeout(200)
+        self.assertEqual(pg.evaluate("__studio.project.objects.length"), 3)
+        self.assertEqual(self.errors, []); pg.close()
+
     def test_functions_and_lists(self):
         pg = self.open("game", "coins")
         script = ("define double with n\n    give back n * 2\n"
