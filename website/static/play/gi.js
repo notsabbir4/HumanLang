@@ -18,7 +18,7 @@ const N = 12; // pixels per probe face
 export const GI_GLSL_HEAD = `
 precision highp sampler3D;
 uniform sampler3D giC0; uniform sampler3D giC1; uniform sampler3D giC2; uniform sampler3D giC3;
-uniform vec3 giMin; uniform vec3 giSize; uniform mat4 giInvView; uniform float giGain;
+uniform vec3 giMin; uniform vec3 giSize; uniform mat4 giInvView; uniform float giGain; uniform float giSpec;
 vec3 giEval(vec3 wp, vec3 n) {
   vec3 uvw = clamp((wp - giMin) / giSize, vec3(0.0), vec3(1.0));
   vec3 c0 = texture(giC0, uvw).rgb, c1 = texture(giC1, uvw).rgb, c2 = texture(giC2, uvw).rgb, c3 = texture(giC3, uvw).rgb;
@@ -30,7 +30,7 @@ vec3 giEval(vec3 wp, vec3 n) {
 
 export class ProbeGI {
   constructor(renderer) {
-    this.r = renderer; this.enabled = false; this.gain = 1;
+    this.r = renderer; this.enabled = false; this.gain = 1; this.epic = false; this.blend = 1;
     this.res = [10, 5, 10]; this.min = new THREE.Vector3(-20, 0, -20); this.size = new THREE.Vector3(40, 10, 40);
     this.rt = new THREE.WebGLRenderTarget(N, N, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: true });
     this.cam = new THREE.PerspectiveCamera(90, 1, 0.05, 400);
@@ -48,7 +48,7 @@ export class ProbeGI {
       }
       this.dir.push(list);
     });
-    this.uniforms = { giC0: { value: null }, giC1: { value: null }, giC2: { value: null }, giC3: { value: null }, giMin: { value: this.min }, giSize: { value: this.size }, giInvView: { value: new THREE.Matrix4() }, giGain: { value: 1 } };
+    this.uniforms = { giSpec: { value: 0 }, giC0: { value: null }, giC1: { value: null }, giC2: { value: null }, giC3: { value: null }, giMin: { value: this.min }, giSize: { value: this.size }, giInvView: { value: new THREE.Matrix4() }, giSpec: { value: 0 }, giGain: { value: 1 } };
     this.build(this.res);
   }
 
@@ -71,10 +71,10 @@ export class ProbeGI {
     scene.traverse(o => { if (!o.isMesh || !o.visible || (skip && skip(o))) return; if (o.isSky || o.userData.helper || o.isLine || o.isLineSegments) return; if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); if (o.isInstancedMesh) return; tmp.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); if (isFinite(tmp.min.x) && tmp.max.x - tmp.min.x < 500 && tmp.max.y - tmp.min.y < 500 && tmp.max.z - tmp.min.z < 500) box.union(tmp); });
     if (box.isEmpty()) box.set(new THREE.Vector3(-10, 0, -10), new THREE.Vector3(10, 6, 10));
     const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
-    const span = 120; s.x = Math.min(Math.max(s.x, 8), span); s.z = Math.min(Math.max(s.z, 8), span); s.y = Math.min(Math.max(s.y, 4), 40);
+    const span = this.epic ? 240 : 120; s.x = Math.min(Math.max(s.x, 8), span); s.z = Math.min(Math.max(s.z, 8), span); s.y = Math.min(Math.max(s.y, 4), 40);
     this.min.set(c.x - s.x / 2, box.min.y - 0.5, c.z - s.z / 2); this.size.copy(s); this.size.y += 1;
-    let cell = Math.max(1.5, Math.max(s.x, s.z) / 14), res;
-    for (;;) { res = [Math.max(2, Math.min(32, Math.round(s.x / cell))), Math.max(2, Math.min(10, Math.round(this.size.y / cell))), Math.max(2, Math.min(32, Math.round(s.z / cell)))]; if (res[0] * res[1] * res[2] <= 900) break; cell *= 1.15; }
+    let cell = Math.max(this.epic ? 0.8 : 1.5, Math.max(s.x, s.z) / (this.epic ? 40 : 14)), res;
+    for (;;) { res = [Math.max(2, Math.min(this.epic ? 64 : 32, Math.round(s.x / cell))), Math.max(2, Math.min(this.epic ? 20 : 10, Math.round(this.size.y / cell))), Math.max(2, Math.min(this.epic ? 64 : 32, Math.round(s.z / cell)))]; if (res[0] * res[1] * res[2] <= (this.epic ? 14000 : 900)) break; cell *= 1.15; }
     if (res.join() !== this.res.join()) this.build(res);
     this.cursor = 0;
   }
@@ -88,7 +88,7 @@ export class ProbeGI {
       if (prev) prev.call(m, sh, rr);
       Object.assign(sh.uniforms, self.uniforms);
       sh.fragmentShader = sh.fragmentShader.replace("void main() {", GI_GLSL_HEAD + "\nvoid main() {")
-        .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n{ vec3 gwp = (giInvView * vec4(-vViewPosition, 1.0)).xyz; vec3 gn = inverseTransformDirection(normal, viewMatrix); reflectedLight.indirectDiffuse += giEval(gwp, gn) * BRDF_Lambert(material.diffuseColor); }");
+        .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n{ vec3 gwp = (giInvView * vec4(-vViewPosition, 1.0)).xyz; vec3 gn = inverseTransformDirection(normal, viewMatrix); reflectedLight.indirectDiffuse += giEval(gwp, gn) * BRDF_Lambert(material.diffuseColor); if (giSpec > 0.0) { vec3 gR = inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix); float gr = material.roughness; reflectedLight.indirectSpecular += giEval(gwp, normalize(mix(gR, gn, gr * gr))) * material.specularColor * (1.0 - gr * 0.7) * giSpec; } }");
     };
     const key = m.customProgramCacheKey; m.customProgramCacheKey = () => "gi" + (key ? key.call(m) : "");
     m.needsUpdate = true;
@@ -98,7 +98,7 @@ export class ProbeGI {
 
   /** look around from `n` probes. `prepare()` hides sky and helpers for the pictures; `restore()` brings them back. */
   update(scene, camera, prepare, restore, n) {
-    this.uniforms.giInvView.value.copy(camera.matrixWorld); this.uniforms.giGain.value = this.enabled ? this.gain : 0;
+    this.uniforms.giInvView.value.copy(camera.matrixWorld); this.uniforms.giGain.value = this.enabled ? this.gain : 0; this.uniforms.giSpec.value = this.enabled && this.epic ? 1 : 0;
     if (!this.enabled || !this.count) return;
     const r = this.r, [nx, ny, nz] = this.res; const saved = { sa: r.shadowMap.autoUpdate, rt: r.getRenderTarget(), xr: r.xr.enabled };
     r.shadowMap.autoUpdate = false; prepare && prepare();
@@ -121,7 +121,7 @@ export class ProbeGI {
             for (let c = 0; c < 4; c++) { sh[c * 3] += R * b[c] * w; sh[c * 3 + 1] += G * b[c] * w; sh[c * 3 + 2] += B * b[c] * w; }
           }
         });
-        for (let c = 0; c < 4; c++) { const d = this.data[c], o = idx * 4; d[o] = THREE.DataUtils.toHalfFloat(sh[c * 3]); d[o + 1] = THREE.DataUtils.toHalfFloat(sh[c * 3 + 1]); d[o + 2] = THREE.DataUtils.toHalfFloat(sh[c * 3 + 2]); }
+        const bl = this.epic ? 0.5 : 1; for (let c = 0; c < 4; c++) { const d = this.data[c], o = idx * 4; for (let q = 0; q < 3; q++) { const nv = sh[c * 3 + q]; d[o + q] = THREE.DataUtils.toHalfFloat(bl < 1 ? THREE.DataUtils.fromHalfFloat(d[o + q]) * (1 - bl) + nv * bl : nv); } }
       }
       this.tex.forEach(t => { t.needsUpdate = true; });
     } finally { r.setRenderTarget(saved.rt); r.shadowMap.autoUpdate = saved.sa; restore && restore(); }

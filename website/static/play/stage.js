@@ -730,10 +730,10 @@ export class Stage {
   }
 
   /** live global illumination from a grid of light probes (see gi.js) */
-  setGI(on, gain) {
+  setGI(on, gain, epic) {
     if (on && !this.gi) { try { this.gi = new ProbeGI(this.renderer); } catch (e) { this.gi = null; throw e; } }
     if (!this.gi) return;
-    this.gi.enabled = !!on; this.gi.gain = gain == null ? 1 : gain; this.giFrame = 0;
+    const wasEpic = this.gi.epic; this.gi.epic = !!epic; this.gi.enabled = !!on; this.gi.gain = gain == null ? 1 : gain; this.giFrame = 0; if (wasEpic !== this.gi.epic) this.gi.res = [0, 0, 0];
     if (on) { this.gi.fit(this.scene, o => o === this.sky || o === this.grid); this.gi.patchScene(this.scene); }
     this.gi.uniforms.giGain.value = on ? this.gi.gain : 0;
     this.dirty = true;
@@ -747,7 +747,7 @@ export class Stage {
       this._giSaved = { bg: sc.background, env: sc.environment, fog: sc.fog, sky: this.sky.visible, grid: this.grid.visible };
       sc.background = null; sc.environment = null; sc.fog = null; this.sky.visible = false; this.grid.visible = false;
       sc.traverse(o => { if ((o.userData.helper || o.isTransformControls || o.isBoxHelper) && o.visible) { o.visible = false; hide.push(o); } });
-    }, () => { const v = this._giSaved; sc.background = v.bg; sc.environment = v.env; sc.fog = v.fog; this.sky.visible = v.sky; this.grid.visible = v.grid; hide.forEach(o => { o.visible = true; }); }, this.playing ? 3 : 2);
+    }, () => { const v = this._giSaved; sc.background = v.bg; sc.environment = v.env; sc.fog = v.fog; this.sky.visible = v.sky; this.grid.visible = v.grid; hide.forEach(o => { o.visible = true; }); }, gi.epic ? (this.playing ? 10 : 8) : (this.playing ? 3 : 2));
   }
 
   async loadPT() {

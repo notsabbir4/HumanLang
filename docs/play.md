@@ -232,3 +232,19 @@ Play is built step by step. The "Not yet" column is the plan, in roughly this or
 - **Selecting:** click, Shift-click to add, drag a box on empty space, A for all, Alt + A for none. Moving, turning, scaling (about the middle of the group), duplicating (Shift + D), hiding (H, Alt + H shows all) and deleting (X) work on everything selected. Right-click opens a menu.
 - **Parenting:** select the children, then the parent last, Ctrl + P. The child's numbers are then measured from the parent. Alt + P frees it. Deleting a parent leaves its children where they stand. Children follow their parent in play and in movies too, but a script that moves a child by name is overridden by the parent each frame; move the parent instead.
 - **My assets:** select what you built, Edit > Save the selection as my asset, then Add > My assets > Place.
+
+## Content Browser, modifiers, node canvas, animation editor, curves, geometry nodes
+
+- **Content Browser:** Ctrl+Space (or the Content button at the bottom left of the 3D view). Categories: My assets, Shapes, Mesh shapes, Lights, Characters and vehicles, Materials (Save material stores the selected object's material), Sounds. Drag a tile into the view or double-click it. Right-click an asset or material tile to rename or delete it.
+- **Spawning assets in a game:** after saving an asset, a script can say `spawn Street lamp at Spot` (any asset name, any marker or object as the place). The asset's parts keep their parent links.
+- **Modifiers:** Mesh tab > Modifiers. They run from the top; the arrows reorder them. Bake modifiers (Edit mode) makes them permanent.
+- **Node canvas:** Material tab (and World > post-process, and Geometry nodes). Drag a box by its title, pull a wire from its right dot to an input dot, click an input dot to unplug (the box stays as a free box), Open big editor for a roomy window.
+- **Animation editor (movies):** Dope sheet: click or box-select keys, drag to retime (Ctrl snaps to 0.25 s, Shift is free), X deletes, Shift+D copies to the playhead, A selects all. Graph editor: tick which of X, Y, Z to show, drag points, wheel zooms (Ctrl+wheel for values), middle mouse pans, Home frames everything. The Interpolation menu sets how selected keys blend into the next key.
+- **Curves and geometry nodes:** see Add > Procedural. Both write ordinary mesh data (so they export and play like any shape). Edit their points only after Bake to an editable shape.
+- **Epic bounce light:** World/Quality > Bounce light quality (desktop app, Ultra look).
+
+### What Play still cannot do (honest list)
+- Nanite-style virtual geometry and Lumen's screen-traced global illumination are not possible in a browser engine like this; Epic bounce light is a dense probe grid with soft glossy bounce, and the path tracer (desktop app) gives true bouncing light for stills and movies.
+- Geometry nodes have no loops or custom functions, and a node's output feeds only one input (use "Name (reuse)" in materials; geometry nodes have no reuse yet).
+- The graph editor has no hand-drawn Bezier handles in the window (use the Bezier editor in the Inspector for that).
+- Curves have no per-point thickness or tilt yet.

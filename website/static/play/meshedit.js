@@ -373,7 +373,7 @@ function vnoise3(x, y, z, s) {
   const c = (i, j, k) => hash3(xi + i, yi + j, zi + k, s);
   return L(L(L(c(0, 0, 0), c(1, 0, 0), u), L(c(0, 1, 0), c(1, 1, 0), u), v), L(L(c(0, 0, 1), c(1, 0, 1), u), L(c(0, 1, 1), c(1, 1, 1), u), v), w) * 2 - 1;
 }
-function applyMod(m, md) {
+export function applyMod(m, md) {
   const ax = k => Math.max(0, Math.min(2, Math.round(md.axis != null ? md.axis : 1)));
   switch (md.t) {
     case "mirror": case "array": case "solidify": case "subsurf": {
@@ -392,7 +392,7 @@ function applyMod(m, md) {
   return m;
 }
 export function evaluate(src) {
-  if (!src.mods) return evaluateLegacy(src);
+  if (!src.mods || !src.mods.length) return evaluateLegacy(src);
   let m = src, any = false; for (const md of src.mods) { if (md.on === false) continue; const r = applyMod(m, md); if (r !== m) { m = r; any = true; } if (vcount(m) > 600000) break; }
   return any ? m : src;
 }

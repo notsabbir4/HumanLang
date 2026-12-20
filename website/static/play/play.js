@@ -13,6 +13,8 @@ import * as ME from "./meshedit.js";
 import { installBlenderNav } from "./blendernav.js";
 import { installContentBrowser } from "./contentbrowser.js";
 import { openAnimEditor } from "./animeditor.js";
+import * as GN from "./geonodes.js";
+import * as CV from "./curves.js";
 import { Landscape } from "./landscape.js";
 import { Modeler, toMesh, booleanOp, applyScale, originToCenter, exportOBJ, nextRev } from "./modeler.js";
 const HS = () => self.HLScript;
@@ -47,7 +49,7 @@ let toastT;
 function modeler() { if (!S.modeler) S.modeler = new Modeler({ S, h, toast, commit, refreshInspector, refreshAll, addMeshObject }); return S.modeler; }
 function landscape() { if (!S.landscape) S.landscape = new Landscape({ S, h, toast, commit, refreshInspector, refreshAll, addObject, select }); return S.landscape; }
 const busyEdit = () => (S.modeler && S.modeler.active) || (S.landscape && S.landscape.active);
-function editShape(mode) { const o = obj(); if (!o) { toast("Click a shape first, then press Tab."); return; } if (S.playing) return; if (o.type === "terrain") { landscape().enter(o); return; } modeler().enter(o, mode); }
+function editShape(mode) { const o = obj(); if (!o) { toast("Click a shape first, then press Tab."); return; } if (S.playing) return; if (o.mesh && (o.mesh.gn || o.mesh.curve)) { S.tab = "mesh"; refreshInspector(); toast("This shape is made by nodes or a curve. Press Bake to an editable shape first to edit its points."); return; } if (o.type === "terrain") { landscape().enter(o); return; } modeler().enter(o, mode); }
 function addMeshObject(name, mesh, from) { const o = C.makeObject("mesh", { name, mesh: Object.assign(ME.newMeshData(mesh), { smooth: from && from.mesh ? from.mesh.smooth : 35 }) }); S.project.objects.push(o); if (from) { o.position = from.position.slice(); o.rotation = from.rotation.slice(); o.scale = from.scale.slice(); if (from.material) o.material = JSON.parse(JSON.stringify(from.material)); } o.mesh.rev = nextRev(); S.stage.sync(); commit("separate"); return o; }
 function addMesh(kind, name, at) { const o = addObject("mesh", Object.assign(at ? { position: [at.x, 0.5, at.z] } : {}, { name: name || kind[0].toUpperCase() + kind.slice(1), mesh: ME.newMeshData(ME.PRIMITIVES[kind]()) })); o.mesh.smooth = (kind === "cube" || kind === "plane" || kind === "grid" || kind === "circle") ? 35 : 60; o.mesh.rev = nextRev(); S.stage.sync(); S.tab = "mesh"; refreshInspector(); return o; }
 function toast(msg, ms) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), ms || 2600); }
@@ -174,7 +176,7 @@ function openProject(p, fresh) {
   const stage = S.stage = new Stage($("#stage"), p); stage.canLive = CINE;
   S.orbit = new OrbitControls(stage.editCam, stage.renderer.domElement);
   S.orbit.enableDamping = true; S.orbit.dampingFactor = 0.12; S.orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
-  S.orbit.target.set(0, 0.8, 0); S.orbit.maxPolarAngle = Math.PI * 0.499; S.orbit.addEventListener("change", () => { stage.invalidate(); if (stage.ptActive) stage.ptCameraMoved(); });
+  S.orbit.target.set(0, 0.8, 0); S.orbit.maxPolarAngle = Math.PI * 0.499; S.orbit.addEventListener("change", () => { if (S.curveRedraw) S.curveRedraw(); stage.invalidate(); if (stage.ptActive) stage.ptCameraMoved(); });
   const tc = S.tc = new TransformControls(stage.editCam, stage.renderer.domElement);
   tc.addEventListener("dragging-changed", e => { S.orbit.enabled = !e.value; if (!e.value) endDrag(); else S.dragStart = snapshotSel(); });
   tc.addEventListener("objectChange", () => { writeBack(); stage.render(); });
@@ -202,7 +204,7 @@ function commit(tag) {
 function restore(json) {
   const keepAssets = S.project.assets, p = JSON.parse(json); p.assets = keepAssets; S.project = p; S.stage.project = p; S.cur = json;
   if (S.sel && !p.objects.some(o => o.id === S.sel)) S.sel = null;
-  S.stage.sync(); if (S.modeler && S.modeler.active) S.modeler.rebind(); if (S.landscape && S.landscape.active) S.landscape.rebind(); if (p.kind === "movie") applyTime(); refreshAll(); if (p.kind === "game") buildBottom(); autosave(); updUndoBtns();
+  S.stage.sync(); if (S.modeler && S.modeler.active) S.modeler.rebind(); if (S.landscape && S.landscape.active) S.landscape.rebind(); if (p.kind === "movie") applyTime(); refreshAll(); curveHandles(); if (p.kind === "game") buildBottom(); autosave(); updUndoBtns();
 }
 function undo() { if (!S.undo.length) return; S.redo.push(S.cur); restore(S.undo.pop()); S.lastTag = ""; }
 function redo() { if (!S.redo.length) return; S.undo.push(S.cur); restore(S.redo.pop()); S.lastTag = ""; }
@@ -224,7 +226,7 @@ function readNode(o, g) {
   o._p = g.position.toArray().map(r3); o._r = [g.rotation.x / DEG, g.rotation.y / DEG, g.rotation.z / DEG].map(r3); o._s = g.scale.toArray().map(r3); }
 function writeBack() {
   const o = obj(), g = o && S.stage.nodes.get(o.id); if (!g) return;
-  readNode(o, g);
+  readNode(o, g); if (S.curveRedraw) S.curveRedraw();
   if (S.noFollow) selObjs().forEach(x => { const n = S.stage.nodes.get(x.id); if (n && x !== o) readNode(x, n); });
   // the other selected objects follow the one you are moving
   const d = S.dragStart; if (!S.noFollow && d && d.wall && S.multi.size > 1) {
@@ -274,7 +276,7 @@ function select(id, add) {
   const g = S.sel && S.stage.nodes.get(S.sel); const o = S.sel && obj();
   if (g && !S.playing) { S.tc.attach(g); S.tc.visible = true; } else { S.tc.detach(); }
   if (o && (o.type === "light" || o.type === "camera") && S.tool === "scale") setTool("translate");
-  refreshAll();
+  refreshAll(); curveHandles();
 }
 function addObject(type, over) {
   const o = C.makeObject(type, over); S.project.objects.push(o);
@@ -449,7 +451,7 @@ function buildChrome() {
   const p = S.project, movie = p.kind === "movie";
   const top = $("#top"); top.innerHTML = "";
   const nameIn = h("input", { id: "pname", type: "text", value: p.name, maxlength: 60, "aria-label": "Project name", onchange: e => { p.name = e.target.value.trim() || "Untitled"; commit("name"); } });
-  const addItems = [{ label: "My assets…", run: assetsDialog }, "-", { head: "Shapes" }, ...["cube", "sphere", "plane", "cylinder", "cone", "torus"].map(t => ({ label: t[0].toUpperCase() + t.slice(1), run: () => addObject(t) })), "-", { head: "Lights and cameras" },
+  const addItems = [{ label: "My assets…", run: assetsDialog }, "-", { head: "Procedural" }, { label: "Curve (pipe, road, rail)", run: () => addProcedural("curve") }, { label: "Geometry nodes shape", run: () => addProcedural("gn", "rock") }, "-", { head: "Shapes" }, ...["cube", "sphere", "plane", "cylinder", "cone", "torus"].map(t => ({ label: t[0].toUpperCase() + t.slice(1), run: () => addObject(t) })), "-", { head: "Lights and cameras" },
     { label: "Sun light", run: () => addObject("light", { name: "Sun", light: { kind: "sun", color: "#fff4e0", intensity: 3, distance: 0, angle: 45 }, position: [8, 14, 6] }) },
     { label: "Point light", run: () => addObject("light") }, { label: "Spot light", run: () => addObject("light", { name: "Spot", light: { kind: "spot", color: "#ffffff", intensity: 120, distance: 0, angle: 35 }, position: [0, 8, 0] }) },
     { label: "Camera", run: () => addObject("camera") }, "-", { head: "Effects" },
@@ -709,12 +711,14 @@ function panelBehaviour(ins) {
 
 
 // ---- node graph editor (node materials and post-process) --------------------------------------------------------------------------------
+const GEO_COLOR = { Shapes: "#5ec27a", Place: "#8fa3c8", Points: "#f2b84b", Change: "#b58cff" };
 const MG_COLOR = { Value: "#8fa3c8", Where: "#5ec27a", Pattern: "#f2b84b", Maths: "#b58cff", Colour: "#ff7a9c", Screen: "#46d0d0" };
 /** boxes inside boxes: each output slot can be connected to a node, and each node's inputs to other nodes */
 /** a node canvas like Blender's Shader Editor or Unreal's Material Editor: boxes you drag, wires you pull from a node's dot to another node's input dot */
-function nodeCanvas(g, outs, ctx, redo, ch) {
+function nodeCanvas(g, outs, ctx, redo, ch, lib) {
+  const L = lib || MG, colorOf = grp => MG_COLOR[grp] || GEO_COLOR[grp] || "#888";
   g.free = g.free || [];
-  const BW = 210, COLW = 260, ROWH = 18, PAD = 14, kinds = k => { const K = MG.KINDS[k]; return K.post ? ctx === "post" : !(ctx === "post" && K.only === "surface"); };
+  const BW = 210, COLW = 260, ROWH = 18, PAD = 14, kinds = k => { const K = L.KINDS[k]; return K.post ? ctx === "post" : !(ctx === "post" && K.only === "surface"); };
   const wrap = h("div", { class: "ncv", tabindex: 0 }), svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("class", "ncv-wires");
   const layer = h("div", { class: "ncv-nodes" }); wrap.append(svg, layer);
   const nodes = []; // { n, holder, key, el, depth, x, y }
@@ -724,7 +728,7 @@ function nodeCanvas(g, outs, ctx, redo, ch) {
   g.free.forEach((n, i) => place(n, g.free, i, 1, true));
   const named = []; nodes.forEach(r => { if (r.n.name) named.push([r.n.name, r.n.name]); });
   // auto layout for anything that was never dragged
-  const colY = {}; nodes.slice().sort((a, b) => a.depth - b.depth).forEach(r => { if (r.n.pos) return; const c = r.depth; const y = colY[c] || 0; r.auto = [PAD + (6 - Math.min(5, c)) * COLW * 0.0 + (Math.max(...nodes.map(q => q.depth)) - c + 0) * COLW, PAD + y]; colY[c] = y + 40 + ((MG.KINDS[r.n.type].p || []).length + (MG.KINDS[r.n.type].i || []).length) * 30 + 30; });
+  const colY = {}; nodes.slice().sort((a, b) => a.depth - b.depth).forEach(r => { if (r.n.pos) return; const c = r.depth; const y = colY[c] || 0; r.auto = [PAD + (6 - Math.min(5, c)) * COLW * 0.0 + (Math.max(...nodes.map(q => q.depth)) - c + 0) * COLW, PAD + y]; colY[c] = y + 40 + ((L.KINDS[r.n.type].p || []).length + (L.KINDS[r.n.type].i || []).length) * 30 + 30; });
   const maxD = Math.max(1, ...nodes.map(r => r.depth)), outX = PAD + maxD * COLW;
   const sockets = new Map(); // "id:input" -> element
   const outBox = h("div", { class: "ncv-node out", style: "left:" + outX + "px;top:" + PAD + "px;width:" + BW + "px" }, h("div", { class: "ncv-h" }, "Output"),
@@ -732,7 +736,7 @@ function nodeCanvas(g, outs, ctx, redo, ch) {
   layer.append(outBox);
   let uid = 0;
   nodes.forEach(r => {
-    const n = r.n, K = MG.KINDS[n.type] || MG.KINDS.number, col = MG_COLOR[K.g] || "#888"; r.id = ++uid;
+    const n = r.n, K = L.KINDS[n.type] || L.KINDS.number, col = colorOf(K.g); r.id = ++uid;
     const pos = n.pos || r.auto || [PAD, PAD];
     const el = h("div", { class: "ncv-node", style: "left:" + pos[0] + "px;top:" + pos[1] + "px;width:" + BW + "px;border-top:3px solid " + col }); r.el = el;
     const head = h("div", { class: "ncv-h" }, h("span", {}, K.label), h("button", { class: "ncv-x", title: "Delete this node", onclick: () => { if (r.free) g.free.splice(g.free.indexOf(n), 1); else delete r.holder[r.key]; redo(); } }, "×"));
@@ -755,13 +759,13 @@ function nodeCanvas(g, outs, ctx, redo, ch) {
         const unplug = () => { if (r.free) g.free.splice(g.free.indexOf(n), 1); else delete r.holder[r.key]; };
         if (dot.dataset.sink) { unplug(); g.out[dot.dataset.sink] = n; redo(); return; }
         const tid = +dot.dataset.node, tr = nodes.find(q => q.id === tid); if (!tr || tr.n === n) return;
-        let bad = false; MG.walk(n, x => { if (x === tr.n) bad = true; }); if (bad) { toast("That would make a loop."); return; }
+        let bad = false; L.walk(n, x => { if (x === tr.n) bad = true; }); if (bad) { toast("That would make a loop."); return; }
         unplug(); tr.n.in = tr.n.in || {}; const old = tr.n.in[dot.dataset.in]; if (old) g.free.push(old); tr.n.in[dot.dataset.in] = n; redo();
       };
       window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); draw(e);
     });
     const body = h("div", { class: "ncv-b" });
-    (K.p || []).forEach(([k, label, kind, def]) => body.append(kind === "ref" ? selField(label, [["", "Choose…"]].concat(named.filter(x => x[0] !== n.name)), () => n[k] || "", v => { n[k] = v; ch(); }) : kind === "num" ? numField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }, { step: 0.1 }) : kind === "color" ? colorField(label, () => n[k] || def, v => { n[k] = v; ch(); }) : String(kind).startsWith("opt:") ? selField(label, kind.slice(4).split(";").map(x => x.split(":")), () => n[k] || def, v => { n[k] = v; ch(); }) : null));
+    (K.p || []).forEach(([k, label, kind, def]) => body.append(kind === "text" ? txtField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }, "") : kind === "ref" ? selField(label, [["", "Choose…"]].concat(named.filter(x => x[0] !== n.name)), () => n[k] || "", v => { n[k] = v; ch(); }) : kind === "num" ? numField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }, { step: 0.1 }) : kind === "color" ? colorField(label, () => n[k] || def, v => { n[k] = v; ch(); }) : String(kind).startsWith("opt:") ? selField(label, kind.slice(4).split(";").map(x => x.split(":")), () => n[k] || def, v => { n[k] = v; ch(); }) : null));
     (K.i || []).forEach(([name, label, def]) => {
       const dot = h("span", { class: "ncv-in", "data-node": String(r.id), "data-in": name, title: n.in && n.in[name] ? "Connected. Click to unplug." : "Drop a wire here" }); sockets.set(r.id + ":" + name, dot);
       if (n.in && n.in[name]) dot.addEventListener("click", () => { g.free.push(n.in[name]); delete n.in[name]; redo(); });
@@ -775,11 +779,11 @@ function nodeCanvas(g, outs, ctx, redo, ch) {
     svg.innerHTML = ""; const rc = wrap.getBoundingClientRect(), sl = wrap.scrollLeft, st = wrap.scrollTop; let W = 600, H2 = 300;
     const pt = el => { const b = el.getBoundingClientRect(); return [b.left - rc.left + sl + 5, b.top - rc.top + st + 5]; };
     const link = (a, b, col) => { if (!a || !b) return; const [x1, y1] = pt(a), [x2, y2] = pt(b), p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", "M" + x1 + "," + y1 + " C" + (x1 + 70) + "," + y1 + " " + (x2 - 70) + "," + y2 + " " + x2 + "," + y2); p.setAttribute("class", "ncv-w"); p.setAttribute("stroke", col); svg.append(p); };
-    nodes.forEach(r => { Object.keys(r.n.in || {}).forEach(k => { const c = nodes.find(q => q.n === r.n.in[k]); if (c) link(sockets.get("o:" + c.id), sockets.get(r.id + ":" + k), MG_COLOR[(MG.KINDS[c.n.type] || {}).g] || "#888"); }); if (!r.free && r.holder === g.out) link(sockets.get("o:" + r.id), sockets.get("out:" + r.key), MG_COLOR[(MG.KINDS[r.n.type] || {}).g] || "#888"); });
+    nodes.forEach(r => { Object.keys(r.n.in || {}).forEach(k => { const c = nodes.find(q => q.n === r.n.in[k]); if (c) link(sockets.get("o:" + c.id), sockets.get(r.id + ":" + k), colorOf((L.KINDS[c.n.type] || {}).g)); }); if (!r.free && r.holder === g.out) link(sockets.get("o:" + r.id), sockets.get("out:" + r.key), colorOf((L.KINDS[r.n.type] || {}).g)); });
     layer.querySelectorAll(".ncv-node").forEach(e => { W = Math.max(W, e.offsetLeft + e.offsetWidth + 40); H2 = Math.max(H2, e.offsetTop + e.offsetHeight + 40); }); svg.setAttribute("width", W); svg.setAttribute("height", H2); layer.style.width = W + "px"; layer.style.height = H2 + "px";
   }
   setTimeout(() => { wrap.scrollLeft = 99999; wires(); }, 0); setTimeout(wires, 120);
-  const add = h("select", { "aria-label": "Add a node", onchange: e => { const t = e.target.value; if (!t) return; const nn = MG.node(t); nn.pos = [PAD + wrap.scrollLeft + 20, PAD + wrap.scrollTop + 20]; g.free.push(nn); redo(); } }, h("option", { value: "" }, "+ Add a node…"), MG.GROUPS.map(gr => { const ks = Object.keys(MG.KINDS).filter(k => MG.KINDS[k].g === gr && kinds(k)); return ks.length ? h("optgroup", { label: gr }, ks.map(k => h("option", { value: k }, MG.KINDS[k].label))) : null; }));
+  const add = h("select", { "aria-label": "Add a node", onchange: e => { const t = e.target.value; if (!t) return; const nn = L.node(t); nn.pos = [PAD + wrap.scrollLeft + 20, PAD + wrap.scrollTop + 20]; g.free.push(nn); redo(); } }, h("option", { value: "" }, "+ Add a node…"), L.GROUPS.map(gr => { const ks = Object.keys(L.KINDS).filter(k => L.KINDS[k].g === gr && kinds(k)); return ks.length ? h("optgroup", { label: gr }, ks.map(k => h("option", { value: k }, L.KINDS[k].label))) : null; }));
   return h("div", {}, h("div", { class: "row", style: "gap:6px;align-items:center" }, add, h("span", { class: "muted" }, "Drag a box by its title. Pull a wire from a box's right dot to an input dot. Click an input dot to unplug.")), wrap);
 }
 function graphEditor(g, outs, ctx, redo, ch) {
@@ -1000,6 +1004,58 @@ function addEffect(k) {
   S.tab = "fx"; refreshInspector(); return o;
 }
 
+// ---------------------------------------------------------------- geometry nodes and curves (both write ordinary mesh data, so everything else works on them)
+function regenProc(o) {
+  const m = o.mesh; let r;
+  if (m.gn) r = GN.evaluate(m.gn); else if (m.curve) r = CV.build(m.curve); else return;
+  m.v = r.v; m.f = r.f; m.cr = {}; delete m.uv; delete m.col; delete m.w; m.rev = nextRev(); S.stage.sync(); if (S.curveRedraw) S.curveRedraw();
+}
+function addProcedural(kind, sample) {
+  const o = addObject("mesh", { name: kind === "curve" ? "Curve" : "Procedural shape", mesh: Object.assign(ME.newMeshData({ v: [], f: [] }), { smooth: kind === "curve" ? 60 : 35 }) });
+  if (kind === "curve") o.mesh.curve = CV.defaults(); else o.mesh.gn = GN.SAMPLES[sample || "rock"].make();
+  regenProc(o); commit("proc"); S.tab = "mesh"; refreshInspector(); return o;
+}
+function panelProc(ins, o) {
+  const m = o.mesh, redo = () => { regenProc(o); commit("proc"); refreshInspector(); }, ch = () => { regenProc(o); commit("proc"); };
+  const bake = h("button", { class: "btn", title: "Make it an ordinary shape you can edit point by point", onclick: () => { delete m.gn; delete m.curve; commit("bake"); refreshInspector(); toast("Baked. You can edit its points now (Tab)."); } }, "Bake to an editable shape");
+  if (m.gn) {
+    ins.append(sect("Geometry nodes", h("p", { class: "muted" }, "Build the shape from boxes. Wire the last box into Output. Shapes, then move/turn/size, scatter points, put copies on points, and change it. Nothing here is a preset: every box has its own settings."),
+      h("div", { class: "chips" }, ...Object.keys(GN.SAMPLES).map(k => h("button", { class: "btn", onclick: () => { m.gn = GN.SAMPLES[k].make(); redo(); } }, GN.SAMPLES[k].name)), h("button", { class: "btn", onclick: () => { m.gn = { out: {}, free: [] }; redo(); } }, "Empty")),
+      nodeCanvas(m.gn, GN.OUTPUTS, "geo", redo, ch, GN),
+      h("div", { class: "row" }, h("button", { class: "btn pri", onclick: () => bigGraph("Geometry nodes: " + o.name, draw => nodeCanvas(m.gn, GN.OUTPUTS, "geo", () => { regenProc(o); commit("proc"); draw(); }, ch, GN)) }, "Open big editor"), bake),
+      h("p", { class: "muted" }, ME.vcount(m) + " points, " + m.f.length + " faces.")));
+  } else if (m.curve) {
+    const c = m.curve, P = c.points, N = (label, key, lo, hi, st) => numField(label, () => c[key], v => { c[key] = Math.max(lo, Math.min(hi, v)); ch(); }, { step: st, min: lo, max: hi });
+    ins.append(sect("Curve", h("p", { class: "muted" }, "A smooth line through points, turned into a pipe, road or plank. Drag the white dots in the 3D view, or type the numbers below."),
+      selField("Shape", [["pipe", "Pipe (round)"], ["ribbon", "Flat strip (road, ribbon)"], ["plank", "Plank (flat with thickness)"]], () => c.shape, v => { c.shape = v; redo(); }),
+      c.shape === "pipe" ? N("Thickness at the start", "radius", 0.005, 5, 0.01) : N("Width", "width", 0.05, 30, 0.05), c.shape === "pipe" ? N("Thickness at the end", "radius2", 0.005, 5, 0.01) : null, c.shape === "plank" ? N("Plank thickness", "thick", 0.005, 2, 0.01) : null,
+      c.shape === "pipe" ? N("Sides", "sides", 3, 48, 1) : null, N("Smoothness (steps per section)", "res", 1, 64, 1), N("Twist along it (degrees)", "twist", -1440, 1440, 10),
+      checkField("Smooth curve (off = straight sections)", () => c.smooth, v => { c.smooth = v; ch(); }), checkField("Closed loop", () => c.closed, v => { c.closed = v; ch(); }), c.shape !== "ribbon" ? checkField("Closed ends", () => c.caps, v => { c.caps = v; ch(); }) : null,
+      h("b", {}, "Points"), ...P.map((pt, i) => h("div", { class: "vec" }, h("span", { class: "vl" }, i + 1), ...[0, 1, 2].map(j => { const inp = h("input", { type: "number", step: 0.1, value: r3(pt[j]) }); inp.onchange = () => { pt[j] = parseFloat(inp.value) || 0; ch(); }; return inp; }),
+        h("button", { class: "btn sm", title: "Add a point after this one", onclick: () => { const nx = P[(i + 1) % P.length] || pt; P.splice(i + 1, 0, [r3((pt[0] + nx[0]) / 2 + (i === P.length - 1 ? 1 : 0)), r3((pt[1] + nx[1]) / 2), r3((pt[2] + nx[2]) / 2)]); redo(); } }, "+"), h("button", { class: "btn sm", title: "Remove this point", disabled: P.length <= 2, onclick: () => { P.splice(i, 1); redo(); } }, "\u00D7"))),
+      h("div", { class: "row" }, bake), h("p", { class: "muted" }, "Length " + CV.length(c).toFixed(2) + " m.")));
+  }
+}
+// white dots on a curve's points: drag them in the 3D view
+function curveHandles() {
+  const st = S.stage, o = obj(); if (S.curveGroup) { S.curveGroup.parent && S.curveGroup.parent.remove(S.curveGroup); S.curveGroup = null; }
+  if (!st || !o || !o.mesh || !o.mesh.curve || S.playing || busyEdit()) { S.curveRedraw = null; return; }
+  const g = st.nodes.get(o.id); if (!g) return; const grp = new THREE.Group(); grp.userData.helper = true; S.curveGroup = grp; st.scene.add(grp);
+  const draw = () => { grp.clear(); o.mesh.curve.points.forEach((p, i) => { const s = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshBasicMaterial({ color: i === 0 ? 0x7bd84a : 0xffffff, depthTest: false })); s.renderOrder = 30; s.userData.helper = true; s.userData.pi = i; const w = g.localToWorld(new THREE.Vector3(...p)); s.position.copy(w); const sc = Math.max(0.5, st.editCam.position.distanceTo(w) * 0.25); s.scale.setScalar(sc); grp.add(s); }); st.invalidate(); };
+  S.curveRedraw = draw; draw();
+}
+function setupCurveDrag() {
+  const el = $("#stage");
+  el.addEventListener("pointerdown", e => {
+    const o = obj(), st = S.stage; if (e.button !== 0 || !o || !o.mesh || !o.mesh.curve || !S.curveGroup || S.playing) return;
+    const r = st.renderer.domElement.getBoundingClientRect(), nx = ((e.clientX - r.left) / r.width) * 2 - 1, ny = -(((e.clientY - r.top) / r.height) * 2 - 1), ray = new THREE.Raycaster(); ray.setFromCamera({ x: nx, y: ny }, st.editCam);
+    const hit = ray.intersectObjects(S.curveGroup.children, false)[0]; if (!hit) return; e.stopPropagation(); e.preventDefault(); S.orbit.enabled = false;
+    const g = st.nodes.get(o.id), i = hit.object.userData.pi, pt = o.mesh.curve.points[i], dir = new THREE.Vector3(); st.editCam.getWorldDirection(dir); const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(dir, hit.object.position);
+    const mv = ev => { const q = ((ev.clientX - r.left) / r.width) * 2 - 1, w = -(((ev.clientY - r.top) / r.height) * 2 - 1); ray.setFromCamera({ x: q, y: w }, st.editCam); const p = new THREE.Vector3(); if (!ray.ray.intersectPlane(plane, p)) return; g.worldToLocal(p); pt[0] = r3(p.x); pt[1] = r3(p.y); pt[2] = r3(p.z); regenProc(o); };
+    const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); S.orbit.enabled = true; commit("curve"); refreshInspector(); };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+  }, true);
+}
 function panelMesh(ins) {
   const o = obj(); if (!o) return;
   const isMesh = o.type === "mesh" && o.mesh, M = () => { toMesh(o); return o.mesh; }, bump = tag => { o.mesh.rev = nextRev(); S.stage.sync(); commit(tag || "mesh"); if (S.modeler && S.modeler.active) S.modeler.rebuild(); };
@@ -1007,6 +1063,7 @@ function panelMesh(ins) {
     h("div", { class: "chips" }, h("button", { class: "btn pri", onclick: () => editShape("edit") }, "Edit shape (Tab)"), h("button", { class: "btn", onclick: () => editShape("sculpt") }, "Sculpt"))));
   if (!isMesh) { ins.append(sect("Note", h("p", { class: "muted" }, "This is a basic shape. Editing turns it into a mesh you can shape freely (it looks the same until you change it)."))); return; }
   const m = o.mesh;
+  if (m.gn || m.curve) panelProc(ins, o);
   ins.append(sect("Look", rangeField("Smooth shading angle", () => m.smooth != null ? m.smooth : 35, v => { m.smooth = Math.round(v); bump("shade"); }, 0, 180, 1),
     h("p", { class: "muted" }, "0 = faceted, 180 = fully smooth. Edges sharper than this angle stay sharp.")));
   ins.append(modStack(m, bump));
@@ -1236,7 +1293,7 @@ window.addEventListener("resize", () => resize());
 // ---------------------------------------------------------------- Ultra and Cinematic (desktop app)
 function applyQuality() {
   const st = S.stage; if (!st) return;
-  try { const u = CINE && S.project.settings.quality === "ultra"; st.setUltra(u); st.setGI(u && S.project.settings.gi !== false, S.project.settings.giGain || 1); } catch (e) { toast("Ultra look is not available on this graphics card.", 5000); }
+  try { const u = CINE && S.project.settings.quality === "ultra"; st.setUltra(u); st.setGI(u && S.project.settings.gi !== false, S.project.settings.giGain || 1, S.project.settings.giQuality === "epic"); } catch (e) { toast("Ultra look is not available on this graphics card.", 5000); }
 }
 async function togglePT() {
   const st = S.stage; if (!CINE) return;
@@ -1253,6 +1310,7 @@ function cinematicSection() {
   if (!CINE) return sect("Quality", h("p", { class: "muted" }, "Ultra look and Cinematic path tracing (real bouncing light, true reflections, depth of field) are in the Play desktop app."), h("a", { class: "btn", href: "play.html#dl", onclick: e => { e.preventDefault(); showGate(); setTimeout(() => { const d = $("#dl"); d && d.scrollIntoView(); }, 50); } }, "Get the desktop app"));
   return sect("Quality", selField("Real-time look", [["standard", "Standard"], ["ultra", "Ultra (ambient occlusion, film look)"]], () => s.quality || "standard", v => { s.quality = v; applyQuality(); commit("cine"); }),
     checkField("Live bounce light (global illumination)", () => S.project.settings.gi !== false, v => { S.project.settings.gi = v; applyQuality(); commit("cine"); }),
+    selField("Bounce light quality", [["high", "High (coarse grid, soft diffuse bounce)"], ["epic", "Epic (fine grid, glossy bounce, smoothing; needs a strong graphics card)"]], () => S.project.settings.giQuality || "high", v => { S.project.settings.giQuality = v; applyQuality(); commit("cine"); }),
     rangeField("Bounce light strength", () => S.project.settings.giGain || 1, v => { S.project.settings.giGain = v; if (S.stage.gi) S.stage.gi.gain = v; S.stage.dirty = true; commit("cine"); }, 0, 3, 0.1),
     h("p", { class: "muted" }, "Cinematic path tracing: press the Path trace button on the left to preview it, or choose it when you render."),
     selField("Samples (more = cleaner)", [["64", "64 (quick)"], ["128", "128"], ["256", "256"], ["512", "512"], ["1024", "1024 (best)"], ["2048", "2048"]], () => String(c.samples), v => { c.samples = +v; if (S.stage.ptActive) S.stage.ptTarget = c.samples; commit("cine"); }),
@@ -1735,7 +1793,7 @@ function boot() {
   $$(".np-cats .kind").forEach(b => b.onclick = () => { NP.kind = b.classList.contains("movie") ? "movie" : "game"; $("#np-name").value = ""; buildNewPane(); });
   $("#np-create").onclick = createFromGate; $("#np-cancel").onclick = () => gatePane("recent");
   $("#np-name").onkeydown = e => { if (e.key === "Enter") createFromGate(); };
-  setupViewportInput(); requestAnimationFrame(loop);
+  setupViewportInput(); setupCurveDrag(); requestAnimationFrame(loop);
   DB.open().then(() => { renderRecent(); });
   // the desktop download buttons
   const ua = (navigator.userAgent || "") + " " + (navigator.platform || "");
@@ -1746,4 +1804,4 @@ function boot() {
   window.__studioReady = true;
 }
 boot();
-window.__studioApi = { makeAsset, placeAsset,  landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
+window.__studioApi = { addProcedural,  makeAsset, placeAsset,  landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };

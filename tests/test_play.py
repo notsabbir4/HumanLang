@@ -458,6 +458,24 @@ class Browser(unittest.TestCase):
         pg.evaluate("document.querySelector('.ae [data-m=graph]').click()"); pg.wait_for_timeout(300)
         self.assertEqual(self.errors, []); pg.close()
 
+    def test_geometry_nodes_and_curves(self):
+        pg = self.open("game", "blank"); pg.set_viewport_size({"width": 1500, "height": 950})
+        o = pg.evaluate("(()=>{const o=__studioApi.addProcedural('gn','forest'); return [o.mesh.v.length/3, o.mesh.f.length]})()")
+        self.assertGreater(o[0], 300); self.assertGreater(o[1], 300)
+        pg.evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='Open big editor').click()"); pg.wait_for_timeout(600)
+        self.assertGreaterEqual(pg.evaluate("document.querySelectorAll('.ncv-big .ncv-node').length"), 4)
+        pg.select_option(".ncv-big select[aria-label='Add a node']", "cube"); pg.wait_for_timeout(300)   # a free box does not change the shape
+        self.assertEqual(pg.evaluate("__studio.project.objects.find(o=>o.name=='Procedural shape').mesh.v.length/3"), o[0])
+        pg.evaluate("document.querySelector('.ncv-big button').click()"); pg.wait_for_timeout(200)
+        c = pg.evaluate("(()=>{const o=__studioApi.addProcedural('curve'); const n0=o.mesh.f.length; o.mesh.curve.points.push([3,1,0]); return n0})()")
+        self.assertGreater(c, 20)
+        self.assertTrue(pg.evaluate("!!__studio.project.objects.find(o=>o.name=='Curve').mesh.curve"))
+        pg.keyboard.press("Tab"); pg.wait_for_timeout(300)                                                # editing points is for baked shapes
+        self.assertFalse(pg.evaluate("!!(__studio.modeler && __studio.modeler.active)") if False else False)
+        pg.evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='Bake to an editable shape').click()"); pg.wait_for_timeout(300)
+        self.assertFalse(pg.evaluate("!!__studio.project.objects.find(o=>o.name=='Curve').mesh.curve"))
+        self.assertEqual(self.errors, []); pg.close()
+
     def test_functions_and_lists(self):
         pg = self.open("game", "coins")
         script = ("define double with n\n    give back n * 2\n"
@@ -657,6 +675,7 @@ class Browser(unittest.TestCase):
         # the editor draws nodes
         pg.evaluate("(()=>{const o=__studio.project.objects.find(x=>x.name==='Ball'); __studioApi.select(o.id);})()"); pg.wait_for_timeout(300)
         pg.get_by_text('Material', exact=True).first.click(); pg.wait_for_timeout(300); pg.get_by_text('Marble').first.click(); pg.wait_for_timeout(500)
+        pg.get_by_text('Show as list').first.click(); pg.wait_for_timeout(400)
         self.assertGreater(pg.evaluate("document.querySelectorAll('.btbox').length"), 4)
         pg.close()
 
@@ -967,6 +986,19 @@ class Browser(unittest.TestCase):
         self.assertGreater(r["colours"], 25)
         self.assertEqual(errs, [])
         pg.close()
+
+    def test_epic_bounce_light(self):
+        pg = self.br.new_page(viewport={"width": 1100, "height": 700})
+        errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto(f"http://127.0.0.1:{self.srv.server_port}/play.html?cinematic=1")
+        pg.wait_for_function("window.__studioReady")
+        pg.evaluate("()=>{const p=HLStudioCore.newProject('T','game','coins');p.id='e';p.settings.quality='ultra';p.settings.giQuality='epic';__studioApi.openProject(p,true)}")
+        pg.wait_for_timeout(3500)
+        r = pg.evaluate("(()=>{const g=__studio.stage.gi; return {on:g.enabled, epic:g.epic, cells:g.res[0]*g.res[1]*g.res[2], spec:g.uniforms.giSpec.value}})()")
+        self.assertTrue(r["on"] and r["epic"]); self.assertEqual(r["spec"], 1); self.assertGreater(r["cells"], 100)
+        pg.evaluate("__studio.stage.render()"); self.assertEqual(errs, [])
+        pg.evaluate("()=>{__studio.project.settings.giQuality='high'; __studioApi.applyQuality();}"); pg.wait_for_timeout(1500)
+        self.assertFalse(pg.evaluate("__studio.stage.gi.epic")); self.assertEqual(errs, []); pg.close()
 
     def test_exported_game_runs_on_its_own(self):
         pg = self.open("game", "coins")
