@@ -177,7 +177,7 @@ function openProject(p, fresh) {
   tc.addEventListener("dragging-changed", e => { S.orbit.enabled = !e.value; if (!e.value) endDrag(); else S.dragStart = snapshotSel(); });
   tc.addEventListener("objectChange", () => { writeBack(); stage.render(); });
   stage.scene.add(tc); tc.setMode(S.tool);
-  installBlenderNav(S, { selObjs, toast, busyEdit, obj, snapshotSel, writeBack, endDrag, focusSel, duplicateSel, deleteSel, editShape, fitView, select, changed, refreshValues, setTransformNow: (o, prop, v) => { setTransform(o, prop, v); changed("reset"); } });
+  installBlenderNav(S, { makeAsset, selObjs, parentSelected, clearParentSel, toast, busyEdit, obj, snapshotSel, writeBack, endDrag, focusSel, duplicateSel, deleteSel, editShape, fitView, select, changed, refreshValues, setTransformNow: (o, prop, v) => { setTransform(o, prop, v); changed("reset"); } });
   setSnap(S.snap); tc.setSpace(S.space);
   S.lgTab = "logic"; buildChrome(); document.body.classList.toggle("nobottom", p.kind === "game" && p.template !== "heist"); if (p.kind === "game" && p.template === "heist") { S.layout = S.layout || loadLayout(); if (S.layout.bottom < 320) S.layout.bottom = 340; } applyLayout(); resize(); fitView(); applyQuality();
   if (p.kind === "movie") stage.applyPose(0);
@@ -210,20 +210,24 @@ function changed(tag) { S.stage.sync(); if (S.project.kind === "movie") applyTim
 
 // ---------------------------------------------------------------- gizmo -> project
 function snapshotSel() {
-  const o = obj(); if (!o) return null; const all = {};
-  selObjs().forEach(x => { all[x.id] = { position: x.position.slice(), rotation: x.rotation.slice(), scale: x.scale.slice() }; });
-  return { id: o.id, position: o.position.slice(), rotation: o.rotation.slice(), scale: o.scale.slice(), all };
+  const o = obj(); if (!o) return null; if (S.stage) S.stage.frozen = new Set(S.multi); const all = {};
+  const wall = {}; selObjs().forEach(x => { all[x.id] = { position: x.position.slice(), rotation: x.rotation.slice(), scale: x.scale.slice() }; const n = S.stage.nodes.get(x.id); if (n) wall[x.id] = { position: n.position.toArray(), rotation: [n.rotation.x / DEG, n.rotation.y / DEG, n.rotation.z / DEG], scale: n.scale.toArray() }; });
+  return { id: o.id, position: o.position.slice(), rotation: o.rotation.slice(), scale: o.scale.slice(), all, wall };
 }
-function readNode(o, g) { o._p = g.position.toArray().map(r3); o._r = [g.rotation.x / DEG, g.rotation.y / DEG, g.rotation.z / DEG].map(r3); o._s = g.scale.toArray().map(r3); }
+const _M1 = new THREE.Matrix4(), _M2 = new THREE.Matrix4(), _Q = new THREE.Quaternion(), _V1 = new THREE.Vector3(), _V2 = new THREE.Vector3(), _E = new THREE.Euler();
+function readNode(o, g) {
+  const pn = o.parent && S.stage.nodes.get(o.parent);
+  if (pn) { pn.updateMatrix(); _M1.copy(pn.matrix).invert(); _M2.compose(g.position, g.quaternion, g.scale); _M2.premultiply(_M1); _M2.decompose(_V1, _Q, _V2); _E.setFromQuaternion(_Q); o._p = _V1.toArray().map(r3); o._r = [_E.x / DEG, _E.y / DEG, _E.z / DEG].map(r3); o._s = _V2.toArray().map(r3); return; }
+  o._p = g.position.toArray().map(r3); o._r = [g.rotation.x / DEG, g.rotation.y / DEG, g.rotation.z / DEG].map(r3); o._s = g.scale.toArray().map(r3); }
 function writeBack() {
   const o = obj(), g = o && S.stage.nodes.get(o.id); if (!g) return;
   readNode(o, g);
   if (S.noFollow) selObjs().forEach(x => { const n = S.stage.nodes.get(x.id); if (n && x !== o) readNode(x, n); });
   // the other selected objects follow the one you are moving
-  const d = S.dragStart; if (!S.noFollow && d && d.all && S.multi.size > 1) {
-    const ref = d.all[o.id]; if (ref) {
+  const d = S.dragStart; if (!S.noFollow && d && d.wall && S.multi.size > 1) {
+    const ref = d.wall[o.id]; if (ref) {
       const dp = g.position.clone().sub(new THREE.Vector3(...ref.position)), dq = g.quaternion.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(ref.rotation[0] * DEG, ref.rotation[1] * DEG, ref.rotation[2] * DEG)).invert()), ds = g.scale.toArray().map((v, i) => ref.scale[i] ? v / ref.scale[i] : 1);
-      selObjs().forEach(x => { if (x === o) return; const n = S.stage.nodes.get(x.id), b = d.all[x.id]; if (!n || !b) return;
+      selObjs().forEach(x => { if (x === o) return; const n = S.stage.nodes.get(x.id), b = d.wall[x.id]; if (!n || !b) return;
         n.position.set(b.position[0] + dp.x, b.position[1] + dp.y, b.position[2] + dp.z);
         if (S.tool === "rotate") n.quaternion.copy(dq).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(b.rotation[0] * DEG, b.rotation[1] * DEG, b.rotation[2] * DEG)));
         if (S.tool === "scale" && x.type !== "light" && x.type !== "camera") n.scale.set(b.scale[0] * ds[0], b.scale[1] * ds[1], b.scale[2] * ds[2]);
@@ -233,7 +237,7 @@ function writeBack() {
   setField("position", o._p); setField("rotation", o._r); if (o.type !== "light" && o.type !== "camera") setField("scale", o._s);
 }
 function endDrag() {
-  const before = S.dragStart; S.dragStart = null; let any = false;
+  const before = S.dragStart; S.dragStart = null; let any = false; if (S.stage) S.stage.frozen = null;
   selObjs().forEach(o => {
     if (!o._p) return; const np = o._p, nr = o._r, ns = o._s; delete o._p; delete o._r; delete o._s;
     const b = before && before.all && before.all[o.id] || (before && before.id === o.id ? before : null); if (!b) return;
@@ -279,9 +283,51 @@ function deleteSel() {
   if (busyEdit()) return;
   if (S.selKey) { C.removeKey(S.project.anim, S.selKey.id, S.selKey.prop, S.selKey.t); S.selKey = null; applyTime(true); commit("key"); refreshAll(); return; }
   const gone = selObjs(); if (!gone.length) return; const ids = new Set(gone.map(x => x.id));
+  S.stage.applyParents(); S.project.objects.forEach(x => { if (x.parent && ids.has(x.parent) && !ids.has(x.id)) { const w = worldOf(x); if (w) { const e = new THREE.Euler().setFromQuaternion(w.q); x.position = w.p.toArray().map(r3); x.rotation = [e.x / DEG, e.y / DEG, e.z / DEG].map(r3); x.scale = w.s.toArray().map(r3); } x.parent = null; } });
   S.project.objects = S.project.objects.filter(x => !ids.has(x.id)); ids.forEach(id => { delete S.project.anim.tracks[id]; }); S.project.anim.cuts = S.project.anim.cuts.filter(c => !ids.has(c.id));
-  S.project.objects.forEach(x => { if (x.parent && ids.has(x.parent)) x.parent = null; });
   S.sel = null; S.multi = new Set(); S.stage.sync(); S.tc.detach(); S.stage.select(null, []); commit("del"); refreshAll();
+}
+const worldOf = o => { const n = S.stage.nodes.get(o.id); return n ? { p: n.position.clone(), q: n.quaternion.clone(), s: n.scale.clone() } : null; };
+function descendants(id) { const out = new Set(); let grow = true; while (grow) { grow = false; S.project.objects.forEach(x => { if (x.parent && (x.parent === id || out.has(x.parent)) && !out.has(x.id)) { out.add(x.id); grow = true; } }); } return out; }
+/** attach objects to a parent and keep them where they are */
+function setParent(kids, parentId) {
+  S.stage.applyParents();
+  const list = kids.filter(o => o.id !== parentId && !(parentId && descendants(o.id).has(parentId)));
+  list.forEach(o => {
+    const n = S.stage.nodes.get(o.id); if (!n) return; n.updateMatrix(); const w = new THREE.Matrix4().compose(n.position, n.quaternion, n.scale), pn = parentId && S.stage.nodes.get(parentId);
+    if (pn) { pn.updateMatrix(); w.premultiply(new THREE.Matrix4().copy(pn.matrix).invert()); }
+    const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); w.decompose(p, q, sc); const e = new THREE.Euler().setFromQuaternion(q);
+    o.parent = parentId || null; o.position = p.toArray().map(r3); o.rotation = [e.x / DEG, e.y / DEG, e.z / DEG].map(r3); if (o.type !== "light" && o.type !== "camera") o.scale = sc.toArray().map(r3);
+  });
+  S.stage.sync(); commit("parent"); refreshAll(); return list.length;
+}
+function parentSelected() { const a = obj(); if (!a) return toast("Select the things to attach, then the parent last."); const kids = selObjs().filter(o => o !== a); if (!kids.length) return toast("Select the things to attach first, then the parent last (Shift-click)."); const n = setParent(kids, a.id); toast(n + " attached to " + a.name + ". They move with it now (Alt+P frees them)."); }
+function clearParentSel() { const k = selObjs().filter(o => o.parent); if (!k.length) return; setParent(k, null); toast("Freed."); }
+// ---------------------------------------------------------------- my assets: anything you build can be saved and placed again
+function makeAsset(name) {
+  const list = selObjs(); if (!list.length) { toast("Select what you built first (Shift-click for several things)."); return; }
+  const ids = new Set(list.map(o => o.id)); S.stage.applyParents();
+  const roots = list.filter(o => !o.parent || !ids.has(o.parent)); const c = [0, 0]; roots.forEach(o => { c[0] += o.position[0]; c[1] += o.position[2]; }); c[0] /= roots.length; c[1] /= roots.length;
+  S.project.prefabs = S.project.prefabs || [];
+  const a = { id: C.uid(), name: name || (list.length === 1 ? list[0].name : "My asset " + (S.project.prefabs.length + 1)), origin: c, objs: list.map(o => { const n = JSON.parse(JSON.stringify(o)); if (n.parent && !ids.has(n.parent)) n.parent = null; return n; }) };
+  S.project.prefabs.push(a); commit("asset"); toast("Saved as \"" + a.name + "\". Add > My assets puts it in again."); return a;
+}
+function placeAsset(a, at) {
+  const t = at || S.orbit.target, map = new Map(), made = []; const dx = t.x - a.origin[0], dz = t.z - a.origin[1];
+  a.objs.forEach(o => { const n = JSON.parse(JSON.stringify(o)); n.id = C.uid(); map.set(o.id, n.id); made.push(n); });
+  made.forEach(n => { if (n.parent && map.has(n.parent)) n.parent = map.get(n.parent); else { n.parent = null; n.position = [r3(n.position[0] + dx), n.position[1], r3(n.position[2] + dz)]; } S.project.objects.push(n); });
+  S.stage.sync(); commit("asset"); select(made[0].id); made.slice(1).forEach(n => select(n.id, true)); return made;
+}
+function assetsDialog() {
+  const P = S.project; P.prefabs = P.prefabs || [];
+  const body = h("div", {}, h("p", { class: "muted" }, "Build something once (shapes, lights, characters, anything), select it, and save it here. Then place it as many times as you like."),
+    h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => { closeModal(); makeAsset(); } }, "Save the selection as an asset")),
+    P.prefabs.length ? h("div", { class: "assets" }, P.prefabs.map(a => h("div", { class: "row", style: "align-items:center;gap:8px;margin:6px 0" },
+      h("b", { style: "flex:1" }, a.name), h("span", { class: "muted" }, a.objs.length + (a.objs.length === 1 ? " object" : " objects")),
+      h("button", { class: "btn", onclick: () => { closeModal(); placeAsset(a); } }, "Place"),
+      h("button", { class: "btn", onclick: () => { const n = prompt("New name", a.name); if (n) { a.name = n.slice(0, 40); commit("asset"); assetsDialog(); } } }, "Rename"),
+      h("button", { class: "btn", onclick: () => { P.prefabs = P.prefabs.filter(x => x !== a); commit("asset"); assetsDialog(); } }, "Delete")))) : h("p", { class: "muted" }, "Nothing saved yet."));
+  modal("My assets", body, [{ label: "Close" }]);
 }
 function duplicateSel() {
   const list = selObjs(); if (!list.length) return; const ids = [], map = new Map();
@@ -400,7 +446,7 @@ function buildChrome() {
   const p = S.project, movie = p.kind === "movie";
   const top = $("#top"); top.innerHTML = "";
   const nameIn = h("input", { id: "pname", type: "text", value: p.name, maxlength: 60, "aria-label": "Project name", onchange: e => { p.name = e.target.value.trim() || "Untitled"; commit("name"); } });
-  const addItems = [{ head: "Shapes" }, ...["cube", "sphere", "plane", "cylinder", "cone", "torus"].map(t => ({ label: t[0].toUpperCase() + t.slice(1), run: () => addObject(t) })), "-", { head: "Lights and cameras" },
+  const addItems = [{ label: "My assets…", run: assetsDialog }, "-", { head: "Shapes" }, ...["cube", "sphere", "plane", "cylinder", "cone", "torus"].map(t => ({ label: t[0].toUpperCase() + t.slice(1), run: () => addObject(t) })), "-", { head: "Lights and cameras" },
     { label: "Sun light", run: () => addObject("light", { name: "Sun", light: { kind: "sun", color: "#fff4e0", intensity: 3, distance: 0, angle: 45 }, position: [8, 14, 6] }) },
     { label: "Point light", run: () => addObject("light") }, { label: "Spot light", run: () => addObject("light", { name: "Spot", light: { kind: "spot", color: "#ffffff", intensity: 120, distance: 0, angle: 35 }, position: [0, 8, 0] }) },
     { label: "Camera", run: () => addObject("camera") }, "-", { head: "Effects" },
@@ -423,7 +469,7 @@ function buildChrome() {
     menu("File", [{ label: "New project…", run: () => { if (confirmLeave()) showGate(); } }, { label: "Open project file…", run: openFileDialog }, { label: "Save to computer", key: "Ctrl+S", run: saveFile }, "-",
       { head: "Export" }, { label: "HumanLang script (.hum)", run: exportHL }, ...(movie ? [{ label: "Render video (.webm)…", run: () => renderDialog("video") }, { label: "Render picture frames (.zip)…", run: () => renderDialog("frames") }, { label: "Save current picture (.png)", run: savePicture }, ...(CINE ? [{ label: "Cinematic still, path traced (.png)…", run: () => stillDialog() }] : [])]
         : [{ label: "Game as a web page (.html)", run: exportGame }, { label: "Save current picture (.png)", run: savePicture }, ...(CINE ? [{ label: "Cinematic still, path traced (.png)…", run: () => stillDialog() }] : [])]), "-", { label: "Back to project list", run: () => { if (confirmLeave()) showGate(); } }]),
-    menu("Edit", [{ label: "Undo", key: "Ctrl+Z", run: undo }, { label: "Redo", key: "Ctrl+Y", run: redo }, "-", { label: "Duplicate", key: "Shift+D", run: duplicateSel }, { label: "Delete", key: "X", run: deleteSel }, { label: "Frame selected", key: "F", run: focusSel }]),
+    menu("Edit", [{ label: "Undo", key: "Ctrl+Z", run: undo }, { label: "Redo", key: "Ctrl+Y", run: redo }, "-", { label: "Attach selected to the last one picked", key: "Ctrl+P", run: parentSelected }, { label: "Free from parent", key: "Alt+P", run: clearParentSel }, { label: "Save the selection as my asset…", run: () => makeAsset() }, "-", { label: "Duplicate", key: "Shift+D", run: duplicateSel }, { label: "Delete", key: "X", run: deleteSel }, { label: "Frame selected", key: "F", run: focusSel }]),
     menu("Add", addItems), menu("View", viewItems), menu("Help", helpItems),
     h("span", { class: "grow" }), nameIn, h("span", { id: "savestate", class: "muted" }, ""));
   const tsep = () => h("span", { class: "tsep" });
@@ -482,10 +528,13 @@ function refreshLists() {
   setTimeout(refreshLogicNames, 0);
   const ol = $("#outliner"); if (!ol) return; ol.innerHTML = "";
   const flt = S.filter || "", TYPE = { particles: "Particles", cube: "Cube", sphere: "Sphere", plane: "Plane", cylinder: "Cylinder", cone: "Cone", torus: "Torus", light: "Light", camera: "Camera", model: "Model", terrain: "Terrain", scatter: "Scatter" };
-  S.project.objects.forEach(o => {
+  const ordered = [], seen = new Set(), kidsOf = id => S.project.objects.filter(x => x.parent === id), ids0 = new Set(S.project.objects.map(x => x.id));
+  const walk = (o, d) => { if (seen.has(o.id)) return; seen.add(o.id); ordered.push([o, d]); if (!(S.folded && S.folded.has(o.id))) kidsOf(o.id).forEach(k => walk(k, d + 1)); };
+  S.project.objects.filter(x => !x.parent || !ids0.has(x.parent)).forEach(o => walk(o, 0));
+  ordered.forEach(([o, depth]) => {
     if (flt && o.name.toLowerCase().indexOf(flt) < 0 && (TYPE[o.type] || "").toLowerCase().indexOf(flt) < 0) return;
-    const row = h("div", { class: "orow" + (S.multi && S.multi.has(o.id) ? " on" : "") + (o.id === S.sel ? " active" : ""), role: "option", "aria-selected": String(o.id === S.sel), tabindex: 0, onclick: e => select(o.id, e.shiftKey || e.ctrlKey || e.metaKey), onkeydown: e => { if (e.key === "Enter") select(o.id); }, ondblclick: () => rename(o) },
-      h("span", { class: "oi" }, ICON[o.type] || "■"), h("span", { class: "on" }, o.name), S.project.kind === "game" && o.behaviour && o.behaviour.kind !== "none" ? h("span", { class: "bh" }, o.behaviour.kind) : null,
+    const row = h("div", { class: "orow" + (S.multi && S.multi.has(o.id) ? " on" : "") + (o.id === S.sel ? " active" : ""), role: "option", style: depth ? "padding-left:" + (8 + depth * 16) + "px" : null, "aria-selected": String(o.id === S.sel), tabindex: 0, onclick: e => select(o.id, e.shiftKey || e.ctrlKey || e.metaKey), onkeydown: e => { if (e.key === "Enter") select(o.id); }, ondblclick: () => rename(o) },
+      kidsOf(o.id).length ? h("button", { class: "fold", title: "Show or hide what is attached", onclick: e => { e.stopPropagation(); S.folded = S.folded || new Set(); S.folded.has(o.id) ? S.folded.delete(o.id) : S.folded.add(o.id); refreshLists(); } }, S.folded && S.folded.has(o.id) ? "▸" : "▾") : null, h("span", { class: "oi" }, ICON[o.type] || "■"), h("span", { class: "on" }, o.name), S.project.kind === "game" && o.behaviour && o.behaviour.kind !== "none" ? h("span", { class: "bh" }, o.behaviour.kind) : null,
       h("span", { class: "otype" }, TYPE[o.type] || o.type),
       h("button", { class: "eye", title: o.visible ? "Hide" : "Show", "aria-label": (o.visible ? "Hide " : "Show ") + o.name, onclick: e => { e.stopPropagation(); o.visible = !o.visible; changed("vis"); } }, o.visible ? "👁" : "·"));
     ol.append(row);
@@ -570,6 +619,7 @@ function panelObjectBase(ins) {
   const o = obj();
   if (!o) { ins.append(h("div", { class: "empty-ins", html: icon(ICO.cube, 46) }, h("b", {}, "Nothing selected"), h("span", {}, "Click something in the 3D view or in the Outliner to change its position, colour and more. Or press Add to make something new."))); return; }
   ins.append(sect("Object", h("label", { class: "f" }, h("span", {}, "Name"), h("input", { type: "text", value: o.name, maxlength: 40, onchange: e => { o.name = e.target.value.trim() || o.name; commit("name"); refreshLists(); } })), checkField("Visible", () => o.visible, v => { o.visible = v; changed("vis"); })));
+  { const bad = new Set([o.id, ...descendants(o.id)]); ins.append(sect("Parent", selField("Attached to", [["", "Nothing (free)"], ...S.project.objects.filter(x => !bad.has(x.id)).map(x => [x.id, x.name])], () => o.parent || "", v => { setParent([o], v || null); refreshInspector(); }), h("p", { class: "muted" }, "An attached object moves, turns and grows with its parent. Its numbers below are measured from the parent."))); }
   ins.append(sect("Transform", vec3("Position", "position", o, 0.1), vec3("Rotation", "rotation", o, 5), o.type === "light" || o.type === "camera" ? null : vec3("Scale", "scale", o, 0.1)));
   if (o.type === "light") {
     const d = o.light;
@@ -1561,7 +1611,9 @@ document.addEventListener("keydown", e => {
   if (ctrl && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (ctrl && k === "y") { e.preventDefault(); redo(); return; }
   if (ctrl && k === "s") { e.preventDefault(); saveFile(); return; }
+  if (ctrl && k === "p") { e.preventDefault(); parentSelected(); return; }
   if (ctrl) return;
+  if (e.altKey && k === "p") { e.preventDefault(); clearParentSel(); return; }
   if (k === "tab" && S.sel) { e.preventDefault(); editShape(); return; }
   if (k === "g") setTool("translate"); else if (k === "r") setTool("rotate"); else if (k === "s") setTool("scale");
   else if (k === "x" || k === "delete" || k === "backspace") { e.preventDefault(); deleteSel(); }
@@ -1596,4 +1648,4 @@ function boot() {
   window.__studioReady = true;
 }
 boot();
-window.__studioApi = { landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
+window.__studioApi = { makeAsset, placeAsset,  landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };

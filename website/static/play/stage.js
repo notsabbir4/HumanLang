@@ -178,6 +178,7 @@ export class Stage {
       this.updateNode(n, o);
     });
     Array.from(this.nodes.keys()).forEach(id => { if (!seen.has(id)) this.removeNode(id); });
+    this.applyParents();
     if (this.invalidateScatter) { this.invalidateScatter = false; p.objects.forEach(o => { if (o.type === "scatter") { const n = this.nodes.get(o.id); if (n) this.updateNode(n, o); } }); }
     this.applyWorld();
     this.setHelpers(this.helpers && !this.playing);
@@ -665,6 +666,19 @@ export class Stage {
     return null;
   }
 
+  /** objects with a parent follow it: their numbers are relative to the parent */
+  applyParents() {
+    const objs = this.project.objects; let any = false; for (const o of objs) if (o.parent) { any = true; break; } if (!any) return;
+    const byId = new Map(objs.map(o => [o.id, o])), depth = o => { let d = 0, x = o; while (x && x.parent && d < 50) { x = byId.get(x.parent); d++; } return d; };
+    const list = objs.filter(o => o.parent && byId.has(o.parent)).map(o => [depth(o), o]).sort((a, b) => a[0] - b[0]);
+    const L = new THREE.Matrix4(), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3(), D = Math.PI / 180;
+    for (const [, o] of list) {
+      const n = this.nodes.get(o.id), pn = this.nodes.get(o.parent); if (!n || !pn || (this.frozen && this.frozen.has(o.id))) continue;
+      pn.updateMatrix(); const pm = pn.parent && pn.parent.matrixWorld ? M.multiplyMatrices(pn.parent.matrixWorld, pn.matrix) : pn.matrix.clone();
+      e.set(o.rotation[0] * D, o.rotation[1] * D, o.rotation[2] * D); q.setFromEuler(e); L.compose(p.set(o.position[0], o.position[1], o.position[2]), q, sc.set(o.scale[0], o.scale[1], o.scale[2]));
+      L.premultiply(pm); L.decompose(n.position, n.quaternion, n.scale); n.updateMatrix();
+    }
+  }
   select(id, extra) {
     this.selectedId = id; this.extraSel = extra || this.extraSel || [];
     if (this.box) { this.scene.remove(this.box); this.box.dispose && this.box.dispose(); this.box = null; }
@@ -687,6 +701,7 @@ export class Stage {
     if (this.hlTime) this.hlTime.value = (performance.now() / 1000) % 3600;
     if (this.gtao) this.gtao.camera = this.camera;
     if (this.gi && this.gi.enabled) this.giTick();
+    this.applyParents();
     if (this.box) this.box.update(); if (this.boxes) this.boxes.forEach(b => b.update());
     this.renderPass.camera = this.camera; this.fxPrepare();
     if (this.lens.enabled) this.lensPrepare();

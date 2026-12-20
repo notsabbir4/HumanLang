@@ -224,3 +224,11 @@ Honest answer: not all of it, and not everything is possible in a web page. This
 | Materials | Colour, metal, roughness, glow, opacity, textures | A node-based material editor | |
 
 Play is built step by step. The "Not yet" column is the plan, in roughly this order: behaviour trees, landscape tools, animation graphs, node materials, sequencer extras, then multiplayer. Done so far: particles, menus, saves and levels, functions and lists, vehicles and path finding.
+
+## Blender-style controls, parenting and your own assets
+
+- **Moving the view (default):** middle mouse orbits, Shift + middle mouse slides, Ctrl + middle mouse or the wheel zooms towards the pointer, Alt + left mouse also orbits. The axis gizmo in the top right is clickable (X, Y, Z for the views, drag it to orbit) and has hand and zoom buttons for trackpads. Numpad 1 / 3 / 7 give front / right / top (Ctrl for back / left / bottom) as flat orthographic views, 5 switches perspective and orthographic, 0 is the camera, numpad . frames the selection, 2 4 6 8 turn the view in steps. Z toggles wireframe. View > Easy controls restores drag-to-look-around and right-drag to slide.
+- **G / R / S:** works on objects and on points, edges and faces in edit mode. After pressing the key, move the mouse; press X, Y or Z to lock an axis (press again for the object's own axis); type a number for an exact amount; hold Ctrl to snap and Shift for fine steps; click or Enter to finish, Esc or right-click to cancel. Alt + G / R / S puts position, rotation or scale back.
+- **Selecting:** click, Shift-click to add, drag a box on empty space, A for all, Alt + A for none. Moving, turning, scaling (about the middle of the group), duplicating (Shift + D), hiding (H, Alt + H shows all) and deleting (X) work on everything selected. Right-click opens a menu.
+- **Parenting:** select the children, then the parent last, Ctrl + P. The child's numbers are then measured from the parent. Alt + P frees it. Deleting a parent leaves its children where they stand. Children follow their parent in play and in movies too, but a script that moves a child by name is overridden by the parent each frame; move the parent instead.
+- **My assets:** select what you built, Edit > Save the selection as my asset, then Add > My assets > Place.

@@ -366,6 +366,35 @@ class Browser(unittest.TestCase):
         self.assertEqual(pg.evaluate("__studio.project.objects.length"), 3)
         self.assertEqual(self.errors, []); pg.close()
 
+    def test_parenting(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addObject('cube',{name:'Car',position:[0,0.5,0]}); __studioApi.addObject('sphere',{name:'Wheel',position:[1,0.5,0]})")
+        pg.evaluate("(()=>{const o=n=>__studio.project.objects.find(x=>x.name==n).id; __studioApi.select(o('Wheel')); __studioApi.select(o('Car'),true);})()")
+        pg.mouse.move(400, 300); pg.keyboard.press("Control+p"); pg.wait_for_timeout(300)
+        wheel = lambda: pg.evaluate("(()=>{const o=__studio.project.objects.find(x=>x.name=='Wheel'), g=__studio.stage.nodes.get(o.id); return {parent:!!o.parent, local:o.position, world:g.position.toArray().map(v=>+v.toFixed(3))}})()")
+        w = wheel(); self.assertTrue(w["parent"]); self.assertEqual(w["world"], [1, 0.5, 0])
+        pg.evaluate("__studioApi.select(__studio.project.objects.find(x=>x.name=='Car').id)")
+        pg.keyboard.press("g"); pg.keyboard.press("x"); pg.keyboard.type("3"); pg.keyboard.press("Enter"); pg.wait_for_timeout(300)
+        pg.evaluate("__studio.stage.render()"); w = wheel()
+        self.assertEqual(w["world"], [4, 0.5, 0]); self.assertEqual(w["local"], [1, 0, 0])      # it came along; its own numbers are measured from the car
+        pg.keyboard.press("s"); pg.keyboard.type("2"); pg.keyboard.press("Enter"); pg.wait_for_timeout(200); pg.evaluate("__studio.stage.render()")
+        self.assertEqual(wheel()["world"], [5, 0.5, 0])                                        # the car grew, the wheel moved out with it
+        pg.keyboard.press("x"); pg.wait_for_timeout(200)                                       # delete the car: the wheel stays where it was
+        w = wheel(); self.assertFalse(w["parent"]); self.assertEqual(w["world"], [5, 0.5, 0]); self.assertEqual(w["local"], [5, 0.5, 0])
+        self.assertEqual(self.errors, []); pg.close()
+
+    def test_my_assets(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addObject('cube',{name:'Tower',position:[2,0.5,2]}); __studioApi.addObject('sphere',{name:'Ball',position:[2,2,2]})")
+        pg.evaluate("(()=>{const o=n=>__studio.project.objects.find(x=>x.name==n).id; __studioApi.select(o('Tower')); __studioApi.select(o('Ball'),true);})()")
+        pg.keyboard.press("Control+p"); pg.wait_for_timeout(200)
+        pg.evaluate("(()=>{const o=n=>__studio.project.objects.find(x=>x.name==n).id; __studioApi.select(o('Ball')); __studioApi.select(o('Tower'),true); __studioApi.makeAsset('Lamp post');})()")
+        self.assertEqual(pg.evaluate("__studio.project.prefabs.map(p=>[p.name,p.objs.length])"), [["Lamp post", 2]])
+        pg.evaluate("__studioApi.placeAsset(__studio.project.prefabs[0], {x:10,z:-4})"); pg.wait_for_timeout(200)
+        r = pg.evaluate("(()=>{const l=__studio.project.objects; const ts=l.filter(o=>o.name=='Tower'), bs=l.filter(o=>o.name=='Ball'); const g=o=>__studio.stage.nodes.get(o.id).position.toArray().map(v=>+v.toFixed(2)); return {n:l.length, t:g(ts[1]), b:g(bs[1]), linked: ts[1].parent===bs[1].id}})()")
+        self.assertEqual(r["n"], 4); self.assertEqual(r["t"], [10, 0.5, -4]); self.assertTrue(r["linked"])
+        self.assertEqual(self.errors, []); pg.close()
+
     def test_functions_and_lists(self):
         pg = self.open("game", "coins")
         script = ("define double with n\n    give back n * 2\n"

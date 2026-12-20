@@ -203,7 +203,7 @@ export function installBlenderNav(S, H) {
     });
   }
   function finish(ok) {
-    if (!M) return; const m = M; M = null; S.noFollow = false; bar.hidden = true; line.visible = false; S.orbit.enabled = true; S.tc.enabled = true; S.tc.visible = true;
+    if (!M) return; const m = M; M = null; S.noFollow = false; if (!ok && st()) st().frozen = null; bar.hidden = true; line.visible = false; S.orbit.enabled = true; S.tc.enabled = true; S.tc.visible = true;
     if (m.me) {
       const md = S.modeler; md.tc.enabled = true;
       if (!ok) { m.g.position.copy(m.p0); m.g.quaternion.copy(m.q0); m.g.scale.copy(m.s0); md.dragMove(); md.base = null; md.moving = false; md.rebuild(); st().invalidate(); return; }
@@ -307,7 +307,7 @@ export function installBlenderNav(S, H) {
     if (M) return; const r = st().renderer.domElement.getBoundingClientRect(); const id = st().pick(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1)); if (id && id !== S.sel) H.select(id);
     const o = H.obj(); const items = o ? [
       ["Move  (G)", () => start("translate", e)], ["Rotate  (R)", () => start("rotate", e)], ["Scale  (S)", () => start("scale", e)], "-",
-      ["Edit shape  (Tab)", () => H.editShape()], ["Duplicate  (Shift+D)", () => { H.duplicateSel(); start("translate", e); }], ["Hide  (H)", () => { o.visible = false; H.changed("hide"); H.select(null); }], ["Focus  (Numpad .)", () => H.focusSel()], "-", ["Delete  (X)", () => H.deleteSel()]
+      ["Edit shape  (Tab)", () => H.editShape()], ["Attach to the last picked  (Ctrl+P)", () => H.parentSelected()], ["Save as my asset", () => H.makeAsset()], ["Duplicate  (Shift+D)", () => { H.duplicateSel(); start("translate", e); }], ["Hide  (H)", () => { o.visible = false; H.changed("hide"); H.select(null); }], ["Focus  (Numpad .)", () => H.focusSel()], "-", ["Delete  (X)", () => H.deleteSel()]
     ] : [["Add something  (Shift+A)", () => { const b = document.getElementById("b-add"); b && b.click(); }], ["Frame everything  (Home)", () => H.fitView()], ["Show all hidden  (Alt+H)", () => { S.project.objects.forEach(x => x.visible = true); H.changed("show"); }]];
     popup(e.clientX, e.clientY, items);
   });
