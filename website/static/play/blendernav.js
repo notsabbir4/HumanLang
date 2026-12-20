@@ -21,7 +21,7 @@ export function installBlenderNav(S, H) {
     o.zoomToCursor = blender; o.maxPolarAngle = blender ? Math.PI : Math.PI * 0.499; o.minDistance = 0.02; o.maxDistance = 3000;
     const hint = document.getElementById("hint");
     if (hint) hint.innerHTML = blender
-      ? "Middle-drag: orbit &middot; Shift+middle-drag: pan &middot; Ctrl+middle-drag or wheel: zoom &middot; Click: select &middot; G / R / S: move, rotate, scale (then X Y Z or type a number) &middot; Numpad 1 3 7: views &middot; Tab: edit shape"
+      ? "Middle-drag: orbit &middot; Shift+middle-drag: pan &middot; Wheel: zoom &middot; G / R / S: move, rotate, scale (then X Y Z or a number) &middot; Numpad 1 3 7: views &middot; Tab: edit"
       : "Drag: look around &middot; Right-drag or Shift-drag: slide &middot; Wheel: zoom &middot; Click: select &middot; G / R / S: move, rotate, scale";
   }
   S.applyNav = applyNav;
@@ -321,6 +321,7 @@ export function installBlenderNav(S, H) {
   // ---------------------------------------------------------------- style
   const css = document.createElement("style"); css.textContent = `
   #view{position:relative}
+  #hint{left:96px !important;max-width:calc(100% - 330px)}
   .bn-gizmo{position:absolute;right:10px;top:10px;width:120px;display:flex;flex-direction:column;align-items:center;gap:4px;z-index:6;user-select:none}
   .bn-cv{width:120px;height:120px;cursor:grab}
   .bn-btns{display:flex;gap:4px}
@@ -335,3 +336,16 @@ export function installBlenderNav(S, H) {
   document.head.append(css);
   return { goView, toggleOrtho, start, active, setShading };
 }
+(() => { const c = document.createElement("style"); c.textContent = `
+.ncv{position:relative;height:440px;min-height:240px;overflow:auto;resize:vertical;background:#0f1217 radial-gradient(#1d232d 1px,transparent 1px);background-size:20px 20px;border:1px solid #2a303c;border-radius:8px;margin-top:6px}
+.ncv-wires{position:absolute;left:0;top:0;pointer-events:none}.ncv-nodes{position:relative}
+.ncv-w{fill:none;stroke-width:2.5;opacity:.9}.ncv-w.live{stroke:#fff;stroke-dasharray:5 4}
+.ncv-node{position:absolute;background:#1c212b;border:1px solid #3a4150;border-radius:8px;box-shadow:0 4px 14px #0008;font:12px system-ui;color:#e6ebf5}
+.ncv-node.out{border-top:3px solid #ffb02e}
+.ncv-h{display:flex;align-items:center;gap:6px;padding:5px 8px;font-weight:600;cursor:grab;position:relative;background:#232936;border-radius:6px 6px 0 0}.ncv-h span:first-child{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ncv-x{background:none;border:0;color:#9aa4b5;cursor:pointer;font-size:15px;padding:0 4px}.ncv-x:hover{color:#ff6b6b}
+.ncv-b{padding:6px 8px;display:flex;flex-direction:column;gap:4px}.ncv-row{display:flex;align-items:center;gap:6px;padding:3px 8px}.ncv-b .ncv-row{padding:0}.ncv-l{min-width:60px;color:#b8c2d4}
+.ncv-big{position:fixed;inset:4%;z-index:2000;background:#141821;border:1px solid #3a4150;border-radius:12px;padding:12px;display:flex;flex-direction:column;box-shadow:0 20px 80px #000c}.ncv-big .ncv{flex:1;height:auto;resize:none}
+.ncv-in,.ncv-out{width:12px;height:12px;border-radius:50%;background:#e6ebf5;border:2px solid #0f1217;flex:none;cursor:crosshair}.ncv-in:hover,.ncv-out:hover{background:#2f7dff}
+.ncv-out{position:absolute;right:-7px;top:9px}.ncv-node .f,.ncv-node label.f{margin:0}.ncv-node input[type=number]{width:70px}
+`; document.head.append(c); })();

@@ -395,6 +395,69 @@ class Browser(unittest.TestCase):
         self.assertEqual(r["n"], 4); self.assertEqual(r["t"], [10, 0.5, -4]); self.assertTrue(r["linked"])
         self.assertEqual(self.errors, []); pg.close()
 
+    def test_content_browser_and_spawn_asset(self):
+        pg = self.open("game", "coins")
+        pg.evaluate("__studioApi.addObject('cube',{name:'Crate',position:[2,0.5,2]}); __studioApi.addObject('sphere',{name:'Lamp',position:[2,2,2]})")
+        pg.evaluate("(()=>{const o=n=>__studio.project.objects.find(x=>x.name==n).id; __studioApi.select(o('Crate')); __studioApi.select(o('Lamp'),true); __studioApi.makeAsset('Street lamp');})()")
+        pg.keyboard.press("Control+Space"); pg.wait_for_timeout(300)
+        self.assertTrue(pg.evaluate("!document.querySelector('.cb').hidden && document.querySelectorAll('.cb-tile').length === 1"))
+        pg.evaluate("(()=>{const o=__studio.project.objects.find(x=>x.name=='Crate'); o.name='Pad'; __studio.project.objects.find(x=>x.name=='Lamp').position=[30,0.5,30]; })()")
+        script = "when the game starts\n    spawn Street lamp at Pad\n"
+        pg.evaluate("(s=>{const P=__studio.project;P.logic.mode='script';P.logic.script=s;__studio.stage.sync();})(%s)" % json.dumps(script))
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(1500)
+        n = pg.evaluate("__studio.project.objects.filter(o=>o.name=='Lamp').length"); self.assertEqual(n, 2)   # the spawned copy joined the original
+        pg.evaluate("__studioApi.togglePlay()"); self.assertEqual(self.errors, []); pg.close()
+
+    def test_modifier_stack(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addMesh('cube','M1')")
+        r = pg.evaluate("""(async()=>{const m=await import('/play/meshedit.js'); const src=__studio.project.objects.find(o=>o.name=='M1').mesh;
+          const base=m.vcount(src); const mk=(mods)=>{const c=Object.assign({},src,{mods}); return m.vcount(m.evaluate(c))};
+          return {base, array:mk([{t:'array',on:true,count:3,offset:[2,0,0]}]), off:mk([{t:'array',on:false,count:3,offset:[2,0,0]}]), sub:mk([{t:'subsurf',on:true,levels:1}]), stacked:mk([{t:'array',on:true,count:2,offset:[2,0,0]},{t:'subsurf',on:true,levels:1}]),
+                  bev:mk([{t:'bevel',on:true,width:0.1,segments:2,angle:35}]), dec:mk([{t:'subsurf',on:true,levels:2},{t:'decimate',on:true,ratio:0.3}]), tw:mk([{t:'twist',on:true,degrees:90,axis:1}]), dis:mk([{t:'displace',on:true,strength:0.1,scale:3,seed:1}])}})()""")
+        self.assertEqual(r["base"], 8); self.assertEqual(r["array"], 24); self.assertEqual(r["off"], 8); self.assertGreater(r["sub"], 8)
+        self.assertGreater(r["stacked"], r["sub"]); self.assertGreater(r["bev"], 8); self.assertLess(r["dec"], 100); self.assertEqual(r["tw"], 8); self.assertEqual(r["dis"], 8)
+        pg.evaluate("__studioApi.select(__studio.project.objects.find(o=>o.name=='M1').id)"); pg.wait_for_timeout(300)
+        pg.evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.trim().toLowerCase()==='mesh').click()"); pg.wait_for_timeout(300)
+        self.assertTrue(pg.evaluate("[...document.querySelectorAll('select')].some(s=>s.getAttribute('aria-label')==='Add a modifier')"))
+        pg.select_option("select[aria-label='Add a modifier']", "array"); pg.wait_for_timeout(300)
+        self.assertEqual(pg.evaluate("__studio.project.objects.find(o=>o.name=='M1').mesh.mods.length"), 1)
+        self.assertEqual(self.errors, []); pg.close()
+
+    def test_node_canvas(self):
+        pg = self.open("game", "blank"); pg.set_viewport_size({"width": 1500, "height": 1000})
+        pg.evaluate("__studioApi.addObject('cube',{name:'C1',position:[0,0.5,0]})"); pg.wait_for_timeout(300)
+        pg.evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.trim().toLowerCase()==='material').click()"); pg.wait_for_timeout(300)
+        pg.evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='Marble').click()"); pg.wait_for_timeout(700)
+        self.assertGreaterEqual(pg.evaluate("document.querySelectorAll('.ncv-node').length"), 5)
+        pg.evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='Open big editor').click()"); pg.wait_for_timeout(600)
+        self.assertTrue(pg.evaluate("!!document.querySelector('.ncv-big .ncv-node')"))
+        # add a free node, then pull a wire from it into the Output 'Glow' socket
+        pg.select_option(".ncv-big select[aria-label='Add a node']", "noise"); pg.wait_for_timeout(500)
+        r = pg.evaluate("""(()=>{const g=__studio.project.objects.find(o=>o.name=='C1').material.graph; return {free:g.free.length, glow:!!g.out.emissive}})()""")
+        self.assertEqual(r["free"], 1); self.assertFalse(r["glow"])
+        pt = pg.evaluate("""(()=>{const nodes=[...document.querySelectorAll('.ncv-big .ncv-node:not(.out)')]; const n=nodes[nodes.length-1]; const od=n.querySelector('.ncv-out').getBoundingClientRect(); const sink=document.querySelector('.ncv-big .ncv-in[data-sink=emissive]').getBoundingClientRect(); return [od.left+6,od.top+6,sink.left+6,sink.top+6]})()""")
+        pg.mouse.move(pt[0], pt[1]); pg.mouse.down(); pg.mouse.move((pt[0] + pt[2]) / 2, (pt[1] + pt[3]) / 2, steps=4); pg.mouse.move(pt[2], pt[3], steps=4); pg.mouse.up(); pg.wait_for_timeout(500)
+        r = pg.evaluate("""(()=>{const g=__studio.project.objects.find(o=>o.name=='C1').material.graph; return {free:g.free.length, glow:g.out.emissive&&g.out.emissive.type}})()""")
+        self.assertEqual(r, {"free": 0, "glow": "noise"})
+        self.assertEqual(self.errors, []); pg.close()
+
+    def test_animation_editor(self):
+        pg = self.open("movie", "blank"); pg.set_viewport_size({"width": 1500, "height": 950})
+        pg.evaluate("__studioApi.addObject('cube',{name:'Box',position:[0,0.5,0]})")
+        pg.evaluate("""(()=>{const o=__studio.project.objects.find(o=>o.name=='Box'); __studio.project.anim.tracks[o.id]={position:[{t:0,v:[0,0.5,0],e:'smooth'},{t:2,v:[4,2,1],e:'smooth'},{t:4,v:[-3,0.5,0],e:'smooth'}]}; __studio.stage.sync();})()""")
+        pg.evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='Animation editor').click()"); pg.wait_for_timeout(500)
+        dur = pg.evaluate("Math.max(4, __studio.project.settings.duration)")
+        r = pg.evaluate("(()=>{const c=document.querySelector('.ae-cv').getBoundingClientRect(); return [c.left,c.top,c.width]})()")
+        X = lambda t: r[0] + (t + 0.2) / (dur + 0.4) * r[2]; Y = r[1] + 24 + 13
+        pg.mouse.move(X(2), Y); pg.mouse.down(); pg.mouse.move(X(2.5), Y, steps=5); pg.mouse.move(X(3), Y, steps=5); pg.mouse.up(); pg.wait_for_timeout(300)
+        ts = pg.evaluate("__studio.project.anim.tracks[__studio.project.objects.find(o=>o.name=='Box').id].position.map(k=>k.t)")
+        self.assertEqual(ts, [0, 3, 4])                                   # the middle key was dragged from 2 s to 3 s
+        pg.mouse.click(X(3), Y); pg.keyboard.press("x"); pg.wait_for_timeout(300)
+        self.assertEqual(pg.evaluate("__studio.project.anim.tracks[__studio.project.objects.find(o=>o.name=='Box').id].position.length"), 2)
+        pg.evaluate("document.querySelector('.ae [data-m=graph]').click()"); pg.wait_for_timeout(300)
+        self.assertEqual(self.errors, []); pg.close()
+
     def test_functions_and_lists(self):
         pg = self.open("game", "coins")
         script = ("define double with n\n    give back n * 2\n"

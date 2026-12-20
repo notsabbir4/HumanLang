@@ -402,8 +402,18 @@ export class Logic {
   }
   noise(range) { const p = this.st.pos; this.npcs.forEach(n => { if (!n.dead && n.role === "guard" && n.g.position.distanceTo(p) < (range || 30)) { this.raise(); } }); }
   spawnCopy(srcName, atName, atVec) {
-    const src = this.objs(srcName).find(m => !this.spawned.includes(m.o.id)) || this.objs(srcName)[0], at = atVec || this.posOf(atName); if (!src || !at) return;
-    const S = this.S, o2 = JSON.parse(JSON.stringify(src.o)); o2.id = uid(); o2.visible = true; o2.position = [at.x, at.y, at.z];
+    const at = atVec || this.posOf(atName), live = this.objs(srcName), src = live.find(m => !this.spawned.includes(m.o.id)) || live[0];
+    if (!at) return;
+    if (!src) { // not in the scene: maybe one of your saved assets (it may be several objects)
+      const a = (this.P.prefabs || []).find(x => lc(x.name) === lc(srcName)); if (!a) return;
+      const map = new Map(), made = []; a.objs.forEach(o => { const n = JSON.parse(JSON.stringify(o)); n.id = uid(); map.set(o.id, n.id); made.push(n); });
+      made.forEach(n => { if (n.parent && map.has(n.parent)) n.parent = map.get(n.parent); else { n.parent = null; n.position = [at.x + (n.position[0] - a.origin[0]), n.position[1], at.z + (n.position[2] - a.origin[1])]; } });
+      made.forEach(n => this.addSpawned(n)); return;
+    }
+    const o2 = JSON.parse(JSON.stringify(src.o)); o2.id = uid(); o2.position = [at.x, at.y, at.z]; this.addSpawned(o2);
+  }
+  addSpawned(o2) {
+    const S = this.S; o2.visible = true;
     const g = S.makeNode(o2); S.updateNode(g, o2); S.nodes.set(o2.id, g); S.scene.add(g); this.P.objects.push(o2); this.spawned.push(o2.id);
     const k = lc(o2.name); if (!this.byName.has(k)) this.byName.set(k, []); const ent = { o: o2, g }; this.byName.get(k).push(ent);
     const b = o2.behaviour || {}; if (b.kind === "npc") { this.addNpc(o2, g, b); } else if (b.kind === "item") this.items.push({ o: o2, g, name: lc(b.item || o2.name), taken: false }); else if (b.health > 0) this.hp.set(o2.id, { hp: b.health, max: b.health });

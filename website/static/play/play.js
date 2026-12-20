@@ -11,6 +11,8 @@ import { openUIDesigner } from "./uidesign.js";
 import { mountFlow } from "./flow.js";
 import * as ME from "./meshedit.js";
 import { installBlenderNav } from "./blendernav.js";
+import { installContentBrowser } from "./contentbrowser.js";
+import { openAnimEditor } from "./animeditor.js";
 import { Landscape } from "./landscape.js";
 import { Modeler, toMesh, booleanOp, applyScale, originToCenter, exportOBJ, nextRev } from "./modeler.js";
 const HS = () => self.HLScript;
@@ -47,7 +49,7 @@ function landscape() { if (!S.landscape) S.landscape = new Landscape({ S, h, toa
 const busyEdit = () => (S.modeler && S.modeler.active) || (S.landscape && S.landscape.active);
 function editShape(mode) { const o = obj(); if (!o) { toast("Click a shape first, then press Tab."); return; } if (S.playing) return; if (o.type === "terrain") { landscape().enter(o); return; } modeler().enter(o, mode); }
 function addMeshObject(name, mesh, from) { const o = C.makeObject("mesh", { name, mesh: Object.assign(ME.newMeshData(mesh), { smooth: from && from.mesh ? from.mesh.smooth : 35 }) }); S.project.objects.push(o); if (from) { o.position = from.position.slice(); o.rotation = from.rotation.slice(); o.scale = from.scale.slice(); if (from.material) o.material = JSON.parse(JSON.stringify(from.material)); } o.mesh.rev = nextRev(); S.stage.sync(); commit("separate"); return o; }
-function addMesh(kind, name) { const o = addObject("mesh", { name: name || kind[0].toUpperCase() + kind.slice(1), mesh: ME.newMeshData(ME.PRIMITIVES[kind]()) }); o.mesh.smooth = (kind === "cube" || kind === "plane" || kind === "grid" || kind === "circle") ? 35 : 60; o.mesh.rev = nextRev(); S.stage.sync(); S.tab = "mesh"; refreshInspector(); return o; }
+function addMesh(kind, name, at) { const o = addObject("mesh", Object.assign(at ? { position: [at.x, 0.5, at.z] } : {}, { name: name || kind[0].toUpperCase() + kind.slice(1), mesh: ME.newMeshData(ME.PRIMITIVES[kind]()) })); o.mesh.smooth = (kind === "cube" || kind === "plane" || kind === "grid" || kind === "circle") ? 35 : 60; o.mesh.rev = nextRev(); S.stage.sync(); S.tab = "mesh"; refreshInspector(); return o; }
 function toast(msg, ms) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), ms || 2600); }
 function modal(title, body, buttons) {
   const m = $("#modal"); m.innerHTML = ""; m.hidden = false;
@@ -177,6 +179,7 @@ function openProject(p, fresh) {
   tc.addEventListener("dragging-changed", e => { S.orbit.enabled = !e.value; if (!e.value) endDrag(); else S.dragStart = snapshotSel(); });
   tc.addEventListener("objectChange", () => { writeBack(); stage.render(); });
   stage.scene.add(tc); tc.setMode(S.tool);
+  installContentBrowser(S, { addObject, addMesh, placeAsset, makeAsset, obj, select, commit, changed, toast, MESHES: ME.PRIMITIVES, soundList: () => { const o = []; Object.keys(C.SOUNDS).forEach(k => o.push(["builtin:" + k, C.SOUNDS[k]])); return o; } });
   installBlenderNav(S, { makeAsset, selObjs, parentSelected, clearParentSel, toast, busyEdit, obj, snapshotSel, writeBack, endDrag, focusSel, duplicateSel, deleteSel, editShape, fitView, select, changed, refreshValues, setTransformNow: (o, prop, v) => { setTransform(o, prop, v); changed("reset"); } });
   setSnap(S.snap); tc.setSpace(S.space);
   S.lgTab = "logic"; buildChrome(); document.body.classList.toggle("nobottom", p.kind === "game" && p.template !== "heist"); if (p.kind === "game" && p.template === "heist") { S.layout = S.layout || loadLayout(); if (S.layout.bottom < 320) S.layout.bottom = 340; } applyLayout(); resize(); fitView(); applyQuality();
@@ -194,7 +197,7 @@ function commit(tag) {
   const now = JSON.stringify(strip(S.project)); if (now === S.cur) return;
   const t = Date.now();
   if (!(tag && tag === S.lastTag && t - S.lastT < 800)) { S.undo.push(S.cur); if (S.undo.length > 120) S.undo.shift(); }
-  S.cur = now; S.lastTag = tag || ""; S.lastT = t; S.redo = []; S.saved = false; autosave(); updUndoBtns();
+  S.cur = now; if (S.refreshContent) S.refreshContent(); S.lastTag = tag || ""; S.lastT = t; S.redo = []; S.saved = false; autosave(); updUndoBtns();
 }
 function restore(json) {
   const keepAssets = S.project.assets, p = JSON.parse(json); p.assets = keepAssets; S.project = p; S.stage.project = p; S.cur = json;
@@ -392,7 +395,7 @@ function buildOverlay() {
   const litItems = [{ head: "How the picture is drawn" }, { label: "Standard (fast, good for editing)", check: () => !(CINE && S.project.settings.quality === "ultra"), run: () => { S.project.settings.quality = "standard"; applyQuality(); commit("cine"); litBtn(); } },
     CINE ? { label: "Ultra (ambient occlusion, bounce light, film look)", check: () => S.project.settings.quality === "ultra", run: () => { S.project.settings.quality = "ultra"; applyQuality(); commit("cine"); litBtn(); } }
       : { label: "Ultra (desktop app only)", disabled: true, run: null }];
-  const persp = menu("", [{ head: "Camera view" }, { label: "Perspective (free look)", run: () => { S.viewName = "Perspective"; vname(); } }, { label: "Front", run: () => viewFrom([0, 0.2, 1]) }, { label: "Right", run: () => viewFrom([1, 0.2, 0]) }, { label: "Top", run: () => viewFrom([0.001, 1, 0.001]) }, "-", { label: "Frame everything", key: "Home", run: fitView }, { label: "Blender controls (middle mouse orbits)", check: () => S.navMode === "blender", run: () => S.setNavMode("blender") }, { label: "Easy controls (drag to look around)", check: () => S.navMode !== "blender", run: () => S.setNavMode("easy") }, { label: "Orthographic / perspective", key: "Numpad 5", run: () => S.orbit && document.querySelector(".bn-b[data-b=ortho]").dispatchEvent(new PointerEvent("pointerdown")) }, { label: "Wireframe / solid", key: "Z", run: () => S.setShading(S.shading === "wire" ? "solid" : "wire") },
+  const persp = menu("", [{ head: "Camera view" }, { label: "Perspective (free look)", run: () => { S.viewName = "Perspective"; vname(); } }, { label: "Front", run: () => viewFrom([0, 0.2, 1]) }, { label: "Right", run: () => viewFrom([1, 0.2, 0]) }, { label: "Top", run: () => viewFrom([0.001, 1, 0.001]) }, "-", { label: "Frame everything", key: "Home", run: fitView }, { label: "Animation editor (dope sheet, graph)", run: animEditor }, { label: "Blender controls (middle mouse orbits)", check: () => S.navMode === "blender", run: () => S.setNavMode("blender") }, { label: "Easy controls (drag to look around)", check: () => S.navMode !== "blender", run: () => S.setNavMode("easy") }, { label: "Orthographic / perspective", key: "Numpad 5", run: () => S.orbit && document.querySelector(".bn-b[data-b=ortho]").dispatchEvent(new PointerEvent("pointerdown")) }, { label: "Wireframe / solid", key: "Z", run: () => S.setShading(S.shading === "wire" ? "solid" : "wire") },
     ...(movie ? [{ label: "Look through the movie camera", run: toggleCamView }] : [])], { cls: "pillmenu", html: '<span id="vname">Perspective</span> <i class="caret">▼</i>' });
   const lit = menu("", litItems, { cls: "pillmenu", html: '<span id="litname">' + q() + '</span> <i class="caret">▼</i>' });
   const show = menu("", [{ head: "Show in the 3D view" }, { label: "Grid", check: () => S.showGrid !== false, run: () => setShow("grid", S.showGrid === false) }, { label: "Hint bar", check: () => S.showHint !== false, run: () => setShow("hint", S.showHint === false) }, { label: "Gizmos and helpers", check: () => S.stage.helpers !== false, run: () => S.stage.setHelpers(S.stage.helpers === false) }], { cls: "pillmenu", html: 'Show <i class="caret">▼</i>' });
@@ -575,6 +578,28 @@ function refreshAll() { refreshLists(); refreshInspector(); refreshTimeline(); u
 const CLOSED = new Set();
 function sect(title, ...kids) { return h("section", { class: "sect" + (CLOSED.has(title) ? " closed" : "") }, h("h3", { role: "button", tabindex: 0, title: "Click to fold or unfold", onclick: e => { const sc = e.currentTarget.parentNode; sc.classList.toggle("closed"); if (sc.classList.contains("closed")) CLOSED.add(title); else CLOSED.delete(title); }, onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } } }, title), ...kids); }
 function txtField(label, get, set, ph) { const inp = h("input", { type: "text", placeholder: ph || "", maxlength: 60 }); const sync = () => { if (document.activeElement !== inp) inp.value = get(); }; sync(); S.updaters.push(sync); inp.onchange = () => set(inp.value.trim()); return h("label", { class: "f" }, h("span", {}, label), inp); }
+/** the modifier stack: each one changes the shape without touching the points; order matters, top runs first */
+function modStack(m, bump) {
+  if (!m.mods) { m.mods = ME.modsOf(m).map(x => JSON.parse(JSON.stringify(x))); m.mirror = [false, false, false]; m.subsurf = 0; m.solidify = 0; m.array = null; }
+  const NF = { mirror: [["axis", "Axis (0 X, 1 Y, 2 Z)", 0, 2, 1]], array: [["count", "Copies", 1, 64, 1]], solidify: [["thickness", "Thickness", 0, 5, 0.02], ["offset", "Direction (-1 in, 1 out)", -1, 1, 0.1]], subsurf: [["levels", "Levels", 0, 4, 1]],
+    bevel: [["width", "Width", 0.001, 1, 0.01], ["segments", "Segments", 1, 8, 1], ["angle", "Only edges sharper than (degrees)", 1, 180, 1]], smooth: [["amount", "Amount", 0, 1, 0.1], ["passes", "Passes", 1, 20, 1]],
+    displace: [["strength", "Strength", -2, 2, 0.02], ["scale", "Noise size", 0.1, 20, 0.1], ["seed", "Seed", 0, 999, 1]], decimate: [["ratio", "Keep (0.1 = 10% of the points)", 0.02, 1, 0.02]], triangulate: [],
+    wave: [["strength", "Height", -2, 2, 0.02], ["length", "Wave length", 0.1, 20, 0.1], ["axis", "Axis (0 X, 1 Y, 2 Z)", 0, 2, 1]], twist: [["degrees", "Twist (degrees)", -720, 720, 5], ["axis", "Along axis (0 X, 1 Y, 2 Z)", 0, 2, 1]], taper: [["amount", "Amount", -1, 1, 0.05], ["axis", "Along axis (0 X, 1 Y, 2 Z)", 0, 2, 1]] };
+  let sec; const redraw = () => { sec.replaceWith(modStack(m, bump)); };
+  const rows = m.mods.map((md, i) => {
+    const info = ME.MODS[md.t] || { title: md.t };
+    const fields = (NF[md.t] || []).map(([k, lab, lo, hi, st]) => numField(lab, () => md[k], v => { md[k] = Math.max(lo, Math.min(hi, v)); bump("mod"); }, { step: st, min: lo, max: hi }));
+    if (md.t === "array") fields.push(h("div", { class: "vec" }, h("span", { class: "vl" }, "Gap"), ...[0, 1, 2].map(j => { const inp = h("input", { type: "number", step: 0.1, value: md.offset[j] }); inp.onchange = () => { md.offset[j] = parseFloat(inp.value) || 0; bump("mod"); }; return inp; })));
+    return h("div", { class: "modrow" }, h("div", { class: "row", style: "align-items:center;gap:6px" },
+      h("input", { type: "checkbox", checked: md.on !== false, title: "Turn on or off", onchange: e => { md.on = e.target.checked; bump("mod"); } }), h("b", { style: "flex:1" }, info.title),
+      h("button", { class: "btn sm", title: "Move up (runs earlier)", disabled: i === 0, onclick: () => { m.mods.splice(i - 1, 0, m.mods.splice(i, 1)[0]); bump("mod"); redraw(); } }, "\u2191"),
+      h("button", { class: "btn sm", title: "Move down", disabled: i === m.mods.length - 1, onclick: () => { m.mods.splice(i + 1, 0, m.mods.splice(i, 1)[0]); bump("mod"); redraw(); } }, "\u2193"),
+      h("button", { class: "btn sm", title: "Remove", onclick: () => { m.mods.splice(i, 1); bump("mod"); redraw(); } }, "\u00D7")), ...fields);
+  });
+  const add = h("select", { "aria-label": "Add a modifier", onchange: e => { const t = e.target.value; if (!t) return; m.mods.push(Object.assign({ t, on: true }, JSON.parse(JSON.stringify(ME.MODS[t].d)))); bump("mod"); redraw(); } }, h("option", { value: "" }, "+ Add a modifier…"), ...Object.keys(ME.MODS).map(k => h("option", { value: k }, ME.MODS[k].title)));
+  sec = sect("Modifiers", h("p", { class: "muted" }, "A stack that changes how the shape looks without changing its points. They run from the top. Use Bake modifiers in Edit mode to make them permanent."), ...rows, add);
+  return sec;
+}
 function numField(label, get, set, o) {
   o = o || {}; const inp = h("input", { type: "number", step: o.step || 0.1, min: o.min, max: o.max, "aria-label": label });
   const sync = () => { if (document.activeElement !== inp) inp.value = r3(get()); }; sync(); S.updaters.push(sync);
@@ -686,6 +711,77 @@ function panelBehaviour(ins) {
 // ---- node graph editor (node materials and post-process) --------------------------------------------------------------------------------
 const MG_COLOR = { Value: "#8fa3c8", Where: "#5ec27a", Pattern: "#f2b84b", Maths: "#b58cff", Colour: "#ff7a9c", Screen: "#46d0d0" };
 /** boxes inside boxes: each output slot can be connected to a node, and each node's inputs to other nodes */
+/** a node canvas like Blender's Shader Editor or Unreal's Material Editor: boxes you drag, wires you pull from a node's dot to another node's input dot */
+function nodeCanvas(g, outs, ctx, redo, ch) {
+  g.free = g.free || [];
+  const BW = 210, COLW = 260, ROWH = 18, PAD = 14, kinds = k => { const K = MG.KINDS[k]; return K.post ? ctx === "post" : !(ctx === "post" && K.only === "surface"); };
+  const wrap = h("div", { class: "ncv", tabindex: 0 }), svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("class", "ncv-wires");
+  const layer = h("div", { class: "ncv-nodes" }); wrap.append(svg, layer);
+  const nodes = []; // { n, holder, key, el, depth, x, y }
+  // find every node: those wired to an output, then the free ones
+  const place = (n, holder, key, depth, free) => { const rec = { n, holder, key, depth, free }; nodes.push(rec); Object.entries(n.in || {}).forEach(([k, c]) => place(c, n.in, k, depth + 1, free)); return rec; };
+  outs.forEach(([k]) => { if (g.out[k]) place(g.out[k], g.out, k, 1, false); });
+  g.free.forEach((n, i) => place(n, g.free, i, 1, true));
+  const named = []; nodes.forEach(r => { if (r.n.name) named.push([r.n.name, r.n.name]); });
+  // auto layout for anything that was never dragged
+  const colY = {}; nodes.slice().sort((a, b) => a.depth - b.depth).forEach(r => { if (r.n.pos) return; const c = r.depth; const y = colY[c] || 0; r.auto = [PAD + (6 - Math.min(5, c)) * COLW * 0.0 + (Math.max(...nodes.map(q => q.depth)) - c + 0) * COLW, PAD + y]; colY[c] = y + 40 + ((MG.KINDS[r.n.type].p || []).length + (MG.KINDS[r.n.type].i || []).length) * 30 + 30; });
+  const maxD = Math.max(1, ...nodes.map(r => r.depth)), outX = PAD + maxD * COLW;
+  const sockets = new Map(); // "id:input" -> element
+  const outBox = h("div", { class: "ncv-node out", style: "left:" + outX + "px;top:" + PAD + "px;width:" + BW + "px" }, h("div", { class: "ncv-h" }, "Output"),
+    ...outs.map(([k, label]) => { const dot = h("span", { class: "ncv-in", "data-sink": k, title: "Drop a wire here" }); sockets.set("out:" + k, dot); return h("div", { class: "ncv-row" }, dot, h("span", {}, label)); }));
+  layer.append(outBox);
+  let uid = 0;
+  nodes.forEach(r => {
+    const n = r.n, K = MG.KINDS[n.type] || MG.KINDS.number, col = MG_COLOR[K.g] || "#888"; r.id = ++uid;
+    const pos = n.pos || r.auto || [PAD, PAD];
+    const el = h("div", { class: "ncv-node", style: "left:" + pos[0] + "px;top:" + pos[1] + "px;width:" + BW + "px;border-top:3px solid " + col }); r.el = el;
+    const head = h("div", { class: "ncv-h" }, h("span", {}, K.label), h("button", { class: "ncv-x", title: "Delete this node", onclick: () => { if (r.free) g.free.splice(g.free.indexOf(n), 1); else delete r.holder[r.key]; redo(); } }, "×"));
+    head.addEventListener("pointerdown", e => {
+      if (e.target.closest("button")) return; e.preventDefault(); const sx = e.clientX, sy = e.clientY, ox = parseFloat(el.style.left), oy = parseFloat(el.style.top);
+      const mv = ev => { const x = Math.max(0, ox + ev.clientX - sx), y = Math.max(0, oy + ev.clientY - sy); el.style.left = x + "px"; el.style.top = y + "px"; n.pos = [Math.round(x), Math.round(y)]; wires(); };
+      const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); ch(); }; window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+    });
+    el.append(head);
+    // output dot: pull a wire from here
+    const od = h("span", { class: "ncv-out", title: "Pull a wire from here to an input" }); sockets.set("o:" + r.id, od); head.append(od);
+    od.addEventListener("pointerdown", e => {
+      e.preventDefault(); e.stopPropagation(); const rc = wrap.getBoundingClientRect(), a = od.getBoundingClientRect(); const line = document.createElementNS("http://www.w3.org/2000/svg", "path"); line.setAttribute("class", "ncv-w live"); svg.append(line);
+      const draw = ev => { const x1 = a.left - rc.left + wrap.scrollLeft + 5, y1 = a.top - rc.top + wrap.scrollTop + 5, x2 = ev.clientX - rc.left + wrap.scrollLeft, y2 = ev.clientY - rc.top + wrap.scrollTop; line.setAttribute("d", "M" + x1 + "," + y1 + " C" + (x1 + 60) + "," + y1 + " " + (x2 - 60) + "," + y2 + " " + x2 + "," + y2); };
+      const mv = ev => draw(ev);
+      const up = ev => {
+        window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); line.remove();
+        const t = document.elementFromPoint(ev.clientX, ev.clientY), dot = t && t.closest && t.closest(".ncv-in"); if (!dot) return;
+        // take the node (with everything feeding it) out of where it is now
+        const unplug = () => { if (r.free) g.free.splice(g.free.indexOf(n), 1); else delete r.holder[r.key]; };
+        if (dot.dataset.sink) { unplug(); g.out[dot.dataset.sink] = n; redo(); return; }
+        const tid = +dot.dataset.node, tr = nodes.find(q => q.id === tid); if (!tr || tr.n === n) return;
+        let bad = false; MG.walk(n, x => { if (x === tr.n) bad = true; }); if (bad) { toast("That would make a loop."); return; }
+        unplug(); tr.n.in = tr.n.in || {}; const old = tr.n.in[dot.dataset.in]; if (old) g.free.push(old); tr.n.in[dot.dataset.in] = n; redo();
+      };
+      window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); draw(e);
+    });
+    const body = h("div", { class: "ncv-b" });
+    (K.p || []).forEach(([k, label, kind, def]) => body.append(kind === "ref" ? selField(label, [["", "Choose…"]].concat(named.filter(x => x[0] !== n.name)), () => n[k] || "", v => { n[k] = v; ch(); }) : kind === "num" ? numField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }, { step: 0.1 }) : kind === "color" ? colorField(label, () => n[k] || def, v => { n[k] = v; ch(); }) : String(kind).startsWith("opt:") ? selField(label, kind.slice(4).split(";").map(x => x.split(":")), () => n[k] || def, v => { n[k] = v; ch(); }) : null));
+    (K.i || []).forEach(([name, label, def]) => {
+      const dot = h("span", { class: "ncv-in", "data-node": String(r.id), "data-in": name, title: n.in && n.in[name] ? "Connected. Click to unplug." : "Drop a wire here" }); sockets.set(r.id + ":" + name, dot);
+      if (n.in && n.in[name]) dot.addEventListener("click", () => { g.free.push(n.in[name]); delete n.in[name]; redo(); });
+      const val = n.in && n.in[name] ? h("span", { class: "muted" }, "\u2190 connected") : typeof def === "string" && def[0] === "#" ? colorField("", () => (n.d && n.d[name]) || def, v => { (n.d = n.d || {})[name] = v; ch(); }) : typeof def === "number" ? numField("", () => n.d && n.d[name] != null ? n.d[name] : def, v => { (n.d = n.d || {})[name] = v; ch(); }, { step: 0.1 }) : h("span", { class: "muted" }, "automatic");
+      body.append(h("div", { class: "ncv-row" }, dot, h("span", { class: "ncv-l" }, label), val));
+    });
+    body.append(txtField("Name (reuse)", () => n.name || "", v => { if (v) n.name = v; else delete n.name; redo(); }, "optional"));
+    el.append(body); layer.append(el);
+  });
+  function wires() {
+    svg.innerHTML = ""; const rc = wrap.getBoundingClientRect(), sl = wrap.scrollLeft, st = wrap.scrollTop; let W = 600, H2 = 300;
+    const pt = el => { const b = el.getBoundingClientRect(); return [b.left - rc.left + sl + 5, b.top - rc.top + st + 5]; };
+    const link = (a, b, col) => { if (!a || !b) return; const [x1, y1] = pt(a), [x2, y2] = pt(b), p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", "M" + x1 + "," + y1 + " C" + (x1 + 70) + "," + y1 + " " + (x2 - 70) + "," + y2 + " " + x2 + "," + y2); p.setAttribute("class", "ncv-w"); p.setAttribute("stroke", col); svg.append(p); };
+    nodes.forEach(r => { Object.keys(r.n.in || {}).forEach(k => { const c = nodes.find(q => q.n === r.n.in[k]); if (c) link(sockets.get("o:" + c.id), sockets.get(r.id + ":" + k), MG_COLOR[(MG.KINDS[c.n.type] || {}).g] || "#888"); }); if (!r.free && r.holder === g.out) link(sockets.get("o:" + r.id), sockets.get("out:" + r.key), MG_COLOR[(MG.KINDS[r.n.type] || {}).g] || "#888"); });
+    layer.querySelectorAll(".ncv-node").forEach(e => { W = Math.max(W, e.offsetLeft + e.offsetWidth + 40); H2 = Math.max(H2, e.offsetTop + e.offsetHeight + 40); }); svg.setAttribute("width", W); svg.setAttribute("height", H2); layer.style.width = W + "px"; layer.style.height = H2 + "px";
+  }
+  setTimeout(() => { wrap.scrollLeft = 99999; wires(); }, 0); setTimeout(wires, 120);
+  const add = h("select", { "aria-label": "Add a node", onchange: e => { const t = e.target.value; if (!t) return; const nn = MG.node(t); nn.pos = [PAD + wrap.scrollLeft + 20, PAD + wrap.scrollTop + 20]; g.free.push(nn); redo(); } }, h("option", { value: "" }, "+ Add a node…"), MG.GROUPS.map(gr => { const ks = Object.keys(MG.KINDS).filter(k => MG.KINDS[k].g === gr && kinds(k)); return ks.length ? h("optgroup", { label: gr }, ks.map(k => h("option", { value: k }, MG.KINDS[k].label))) : null; }));
+  return h("div", {}, h("div", { class: "row", style: "gap:6px;align-items:center" }, add, h("span", { class: "muted" }, "Drag a box by its title. Pull a wire from a box's right dot to an input dot. Click an input dot to unplug.")), wrap);
+}
 function graphEditor(g, outs, ctx, redo, ch) {
   const kinds = k => { const K = MG.KINDS[k]; return K.post ? ctx === "post" : !(ctx === "post" && K.only === "surface"); };
   const pick = (placeholder, onpick) => { const s = h("select", {}, h("option", { value: "" }, placeholder), MG.GROUPS.map(gr => { const ks = Object.keys(MG.KINDS).filter(k => MG.KINDS[k].g === gr && kinds(k)); return ks.length ? h("optgroup", { label: gr }, ks.map(k => h("option", { value: k }, MG.KINDS[k].label))) : null; }).filter(Boolean)); s.value = ""; s.onchange = () => { if (s.value) onpick(s.value); }; return s; };
@@ -710,12 +806,17 @@ function graphEditor(g, outs, ctx, redo, ch) {
     return h("div", { class: "gout", style: "margin:6px 0;padding:4px 0;border-top:1px solid rgba(255,255,255,.08)" }, h("div", { style: "font-weight:600" }, label), n ? card(n, g.out, key, 0) : h("div", { class: "row", style: "gap:4px" }, h("span", { class: "muted" }, ctx === "post" ? "Not set: the picture is left alone" : "Using the normal setting"), pick("Connect a node…", t => { g.out[key] = MG.node(t); redo(); })));
   }));
 }
+function bigGraph(title, make) {
+  document.querySelectorAll(".ncv-big").forEach(n => n.remove());
+  const holder = h("div", { style: "flex:1;display:flex;flex-direction:column;min-height:0" }), box = h("div", { class: "ncv-big" }, h("div", { class: "row", style: "align-items:center;gap:8px" }, h("b", { style: "flex:1;font-size:15px" }, title), h("button", { class: "btn", onclick: () => { box.remove(); refreshInspector(); } }, "Close")), holder);
+  const draw = () => holder.replaceChildren(make(draw)); draw(); document.body.append(box);
+}
 function matGraphSection(o) {
   const m = o.material, redo = () => { S.stage.sync(); commit("matgraph"); refreshInspector(); }, ch = () => { S.stage.sync(); commit("matgraph"); };
   if (!m.graph) return sect("Node material", h("p", { class: "muted" }, "Build the surface from nodes, like in Unreal's Material Editor: noise, stripes, cells, colour ramps, edge glow. Nodes can drive colour, shine, metal, glow, see-through and bumps. Start from a ready one."),
     h("div", { class: "chips" }, ...Object.keys(MG.MATERIALS).map(k => h("button", { class: "btn" + (k === "marble" ? " pri" : ""), onclick: () => { m.graph = MG.MATERIALS[k].make(); redo(); } }, MG.MATERIALS[k].name)), h("button", { class: "btn", onclick: () => { m.graph = { out: {} }; redo(); } }, "Start empty")));
   return sect("Node material", h("p", { class: "muted" }, "Each line below is something the surface can get from a node. Boxes inside boxes feed the one above. “Where” nodes use the object's own position, so patterns stick to it."),
-    graphEditor(m.graph, MG.OUTPUTS, "surface", redo, ch), h("div", { class: "row" }, h("button", { class: "btn", onclick: () => { delete m.graph; redo(); } }, "Remove the node material")));
+    (S.listGraph ? graphEditor : nodeCanvas)(m.graph, MG.OUTPUTS, "surface", redo, ch), h("div", { class: "row" }, h("button", { class: "btn pri", onclick: () => bigGraph("Node material: " + o.name, draw => nodeCanvas(m.graph, MG.OUTPUTS, "surface", () => { S.stage.sync(); commit("matgraph"); draw(); }, ch)) }, "Open big editor"), h("button", { class: "btn", onclick: () => { S.listGraph = !S.listGraph; refreshInspector(); } }, S.listGraph ? "Show as canvas" : "Show as list"), h("button", { class: "btn", onclick: () => { delete m.graph; redo(); } }, "Remove the node material")));
 }
 function postSection() {
   const s = S.project.settings, p = s.post = s.post || { on: false }, ch = () => { S.stage.applyPost(s); commit("post"); }, redo = () => { ch(); refreshInspector(); };
@@ -726,7 +827,7 @@ function postSection() {
     p.on ? h("div", {}, row("Vignette (dark corners)", "vignette", 0, 1, 0.01, 0.32), row("Film grain", "grain", 0, 0.2, 0.002, 0.018), row("Contrast", "contrast", 0.5, 1.8, 0.01, 1.06), row("Colour strength", "saturation", 0, 2, 0.01, 1.06),
       row("Warm (+) or cool (−)", "warmth", -1, 1, 0.01, 0), row("Colour fringes (lens)", "chroma", 0, 0.03, 0.001, 0), row("Pixel size (0 = off)", "pixel", 0, 24, 1, 0), row("Scan lines", "scan", 0, 1, 0.01, 0), row("Depth of field (blurry far and near)", "dof", 0, 3, 0.05, 0), row("Focus distance (m, 0 = the middle of the picture)", "focus", 0, 100, 0.5, 0), row("Motion blur (camera moving)", "motion", 0, 3, 0.05, 0), row("Reflections on floors and water", "reflections", 0, 1, 0.05, 0),
       h("div", { class: "chips" }, ...Object.keys(MG.POSTS).map(k => h("button", { class: "btn", onclick: () => { p.graph = MG.POSTS[k].make(); redo(); } }, MG.POSTS[k].name)), h("button", { class: "btn", onclick: () => { p.graph = { out: {} }; redo(); } }, "Custom effect")),
-      p.graph ? h("div", {}, h("p", { class: "muted" }, "Your own effect. Use “The picture so far” as the start."), graphEditor(p.graph, [["color", "Final picture", "#000000"]], "post", redo, ch), h("button", { class: "btn", onclick: () => { p.graph = null; redo(); } }, "Remove the custom effect")) : null) : null);
+      p.graph ? h("div", {}, h("p", { class: "muted" }, "Your own effect. Use “The picture so far” as the start."), (S.listGraph ? graphEditor : nodeCanvas)(p.graph, [["color", "Final picture", "#000000"]], "post", redo, ch), h("button", { class: "btn", onclick: () => { p.graph = null; redo(); } }, "Remove the custom effect")) : null) : null);
 }
 
 const BT_COLOR = { Flow: "#6a8cff", Wrap: "#b58cff", Ask: "#f2b84b", Do: "#5ec27a" };
@@ -908,12 +1009,7 @@ function panelMesh(ins) {
   const m = o.mesh;
   ins.append(sect("Look", rangeField("Smooth shading angle", () => m.smooth != null ? m.smooth : 35, v => { m.smooth = Math.round(v); bump("shade"); }, 0, 180, 1),
     h("p", { class: "muted" }, "0 = faceted, 180 = fully smooth. Edges sharper than this angle stay sharp.")));
-  ins.append(sect("Modifiers", h("p", { class: "muted" }, "These change how the shape looks without changing the points. Use Bake modifiers in Edit mode to make them permanent."),
-    h("div", { class: "row2" }, ...["X", "Y", "Z"].map((a, i) => checkField("Mirror " + a, () => (m.mirror || [])[i], v => { m.mirror = m.mirror || [false, false, false]; m.mirror[i] = v; bump("mod"); }))),
-    numField("Smooth subdivision (0 to 4)", () => m.subsurf || 0, v => { m.subsurf = Math.max(0, Math.min(4, Math.round(v))); bump("mod"); }, { step: 1, min: 0, max: 4 }),
-    numField("Thickness (solid shell)", () => m.solidify || 0, v => { m.solidify = v; bump("mod"); }, { step: 0.02, min: 0, max: 5 }),
-    numField("Copies in a row", () => (m.array && m.array.count) || 1, v => { const c = Math.max(1, Math.min(64, Math.round(v))); m.array = c > 1 ? { count: c, offset: (m.array && m.array.offset) || [1, 0, 0] } : null; bump("mod"); }, { step: 1, min: 1, max: 64 }),
-    m.array ? h("div", { class: "vec" }, h("span", { class: "vl" }, "Gap"), ...[0, 1, 2].map(i => { const inp = h("input", { type: "number", step: 0.1, value: m.array.offset[i] }); inp.onchange = () => { m.array.offset[i] = parseFloat(inp.value) || 0; bump("mod"); }; return inp; })) : null));
+  ins.append(modStack(m, bump));
   const others = S.project.objects.filter(x => x.id !== o.id && (x.type === "mesh" || C.SHAPES.indexOf(x.type) >= 0));
   if (others.length) {
     const sel = h("select", { "aria-label": "Other shape" }, others.map(x => h("option", { value: x.id }, x.name)));
@@ -1182,6 +1278,7 @@ function togglePlay() {
 }
 
 // ---------------------------------------------------------------- movie: time, keys, timeline
+function animEditor() { if (S.project.kind !== "movie") return toast("The animation editor is for movies. Make a Movie project."); openAnimEditor(S, { select, applyTime, commit, setTime }, C); }
 function applyTime(keepCam) {
   const st = S.stage; st.applyPose(S.time);
   if (S.camView) { const id = S.camId || C.cameraAt(S.project, S.time); const ok = st.useMovieCamera(S.camForce ? S.camId : C.cameraAt(S.project, S.time), S.project.settings.width / S.project.settings.height); if (!ok) { S.camView = false; st.useEditCamera(); toast("There is no camera in the scene. Add one from the Add menu."); } }
@@ -1213,6 +1310,7 @@ function buildBottom() {
       h("button", { class: "ib", title: "Back to the start", "aria-label": "Back to start", onclick: () => setTime(0) }, "⏮"),
       h("span", { id: "tl-time", class: "mono" }, "0:00.00"),
       h("button", { class: "btn sm", onclick: () => insertKey() }, "◆ Insert key (I)"),
+      h("button", { class: "btn pri", title: "Dope sheet and graph editor: retime keys, drag curves", onclick: () => animEditor() }, "Animation editor"),
       h("label", { class: "f c" }, h("input", { type: "checkbox", id: "tl-auto", checked: S.autokey, onchange: e => { S.autokey = e.target.checked; } }), h("span", {}, "Auto-key")),
       h("label", { class: "f c" }, h("input", { type: "checkbox", checked: S.loop, onchange: e => { S.loop = e.target.checked; } }), h("span", {}, "Loop")),
       h("button", { class: "btn sm", onclick: addSoundDialog }, "♪ Sound"),
@@ -1262,10 +1360,10 @@ function roadmapDialog() {
   const t = h("table", { class: "road" }, h("tr", {}, h("th", {}, "Feature"), h("th", {}, "Where"), h("th", {}, "State")), ...rows.map(r => h("tr", {}, h("td", {}, r[0]), h("td", {}, r[1]), h("td", { class: "st-" + r[2].replace(/\s/g, "") }, r[2]))));
   modal("What is in Play, and what is coming", h("div", {}, h("p", { class: "muted" }, "The desktop app is the full version. The web page is a demo with the features that work well in a browser."), t), [["Close", closeModal]]);
 }
-function logicNames() { return S.project.objects.map(o => o.name).filter((n, i, a) => n && a.indexOf(n) === i); }
+function logicNames() { return S.project.objects.map(o => o.name).concat((S.project.prefabs || []).map(a => a.name)).filter((n, i, a) => n && a.indexOf(n) === i); }
 function ensureGraph(p) {
   const L = p.logic; if (!L || !HS()) return; L.graph = L.graph || { nodes: [], wires: [], vars: [] };
-  if (L.mode === "flow" && !L.graph.nodes.length && L.script && L.script.trim()) { const r = HS().compileScript(L.script, p.objects.map(o => o.name)); L.graph = HS().irToGraph(r.ir); }
+  if (L.mode === "flow" && !L.graph.nodes.length && L.script && L.script.trim()) { const r = HS().compileScript(L.script, p.objects.map(o => o.name).concat((p.prefabs || []).map(a => a.name))); L.graph = HS().irToGraph(r.ir); }
 }
 /** make the program the game engine runs (called before Play and before exporting) */
 function prepareLogic() {

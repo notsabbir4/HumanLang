@@ -486,7 +486,7 @@
   /** Turn a project's logic (Script text or Flow graph) into the program the engine runs. */
   function compileLogic(project) {
     var L = project.logic; if (!L) return { ir: { vars: [], handlers: [] }, errors: [] };
-    var names = (project.objects || []).map(function (o) { return o.name; });
+    var names = (project.objects || []).map(function (o) { return o.name; }); (project.prefabs || []).forEach(function (a) { if (names.indexOf(a.name) < 0) names.push(a.name); });
     return L.mode === "flow" ? graphToIr(L.graph || { nodes: [], wires: [] }) : compileScript(L.script || "", names);
   }
   function emptyLogic(mode) { return { mode: mode === "flow" ? "flow" : "script", script: "", graph: { nodes: [], wires: [], vars: [] }, ir: null }; }

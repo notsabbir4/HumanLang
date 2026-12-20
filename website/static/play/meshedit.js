@@ -351,7 +351,52 @@ export function decimate(m, ratio) {
 
 // ------------------------------------------------------------------ the final shape: modifiers, then triangles for drawing
 /** the mesh as it is drawn: array, mirror, solidify and smooth subdivision applied (the stored mesh is not changed) */
+export const MODS = {
+  mirror: { title: "Mirror", d: { axis: 0 } }, array: { title: "Array (copies)", d: { count: 3, offset: [1, 0, 0] } },
+  solidify: { title: "Solidify (thickness)", d: { thickness: 0.1, offset: -1 } }, subsurf: { title: "Subdivision (smooth)", d: { levels: 1 } },
+  bevel: { title: "Bevel (sharp edges)", d: { width: 0.05, segments: 2, angle: 35 } }, smooth: { title: "Smooth points", d: { amount: 0.5, passes: 2 } },
+  displace: { title: "Displace (noise)", d: { strength: 0.1, scale: 3, seed: 1 } }, decimate: { title: "Decimate (fewer faces)", d: { ratio: 0.5 } },
+  triangulate: { title: "Triangulate", d: {} }, wave: { title: "Wave", d: { strength: 0.1, length: 1, axis: 1 } }, twist: { title: "Twist", d: { degrees: 90, axis: 1 } }, taper: { title: "Taper", d: { amount: 0.5, axis: 1 } },
+};
+/** the old fixed modifier fields as a stack (so older projects open the same) */
+export function modsOf(src) {
+  if (src.mods) return src.mods; const o = [];
+  if (src.array && src.array.count > 1) o.push({ t: "array", on: true, count: src.array.count, offset: src.array.offset || [1, 0, 0] });
+  if (src.mirror) src.mirror.forEach((on, ax) => { if (on) o.push({ t: "mirror", on: true, axis: ax }); });
+  if (src.solidify) o.push({ t: "solidify", on: true, thickness: src.solidify, offset: src.solidifyOffset != null ? src.solidifyOffset : -1 });
+  if (src.subsurf > 0) o.push({ t: "subsurf", on: true, levels: src.subsurf });
+  return o;
+}
+const hash3 = (x, y, z, s) => { let h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7 + s * 19.3) * 43758.5453; return h - Math.floor(h); };
+function vnoise3(x, y, z, s) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), xf = x - xi, yf = y - yi, zf = z - zi, f = t => t * t * (3 - 2 * t), u = f(xf), v = f(yf), w = f(zf), L = (a, b, t) => a + (b - a) * t;
+  const c = (i, j, k) => hash3(xi + i, yi + j, zi + k, s);
+  return L(L(L(c(0, 0, 0), c(1, 0, 0), u), L(c(0, 1, 0), c(1, 1, 0), u), v), L(L(c(0, 0, 1), c(1, 0, 1), u), L(c(0, 1, 1), c(1, 1, 1), u), v), w) * 2 - 1;
+}
+function applyMod(m, md) {
+  const ax = k => Math.max(0, Math.min(2, Math.round(md.axis != null ? md.axis : 1)));
+  switch (md.t) {
+    case "mirror": case "array": case "solidify": case "subsurf": {
+      const tmp = clone(m); tmp.mirror = md.t === "mirror" ? [0, 1, 2].map(i => i === ax()) : null;
+      tmp.array = md.t === "array" ? { count: md.count, offset: md.offset } : null; tmp.solidify = md.t === "solidify" ? md.thickness : 0; tmp.solidifyOffset = md.offset; tmp.subsurf = md.t === "subsurf" ? md.levels : 0;
+      return evaluateLegacy(tmp); }
+    case "bevel": { const c = clone(m); delete c.uv; delete c.col; delete c.w; const e = edgeMap(c), lim = Math.cos((md.angle || 35) * Math.PI / 180), keys = []; e.forEach((r, k) => { if (r.f.length !== 2) return; const a = faceNormal(c, c.f[r.f[0]]), b = faceNormal(c, c.f[r.f[1]]); if (dot(a, b) < lim) keys.push(k); }); if (keys.length) bevelEdges(c, keys, md.width, md.segments); return c; }
+    case "smooth": { const c = clone(m); smoothVerts(c, null, md.amount, Math.min(20, md.passes)); return c; }
+    case "displace": { const c = clone(m), vn = vertexNormals(c), n = vcount(c), k = md.scale || 1; for (let i = 0; i < n; i++) { const d = vnoise3(c.v[i * 3] * k, c.v[i * 3 + 1] * k, c.v[i * 3 + 2] * k, md.seed || 1) * md.strength; for (let a = 0; a < 3; a++) c.v[i * 3 + a] += vn[i * 3 + a] * d; } return c; }
+    case "decimate": { const c = clone(m); delete c.uv; delete c.col; delete c.w; decimate(c, Math.max(0.02, Math.min(1, md.ratio))); return c; }
+    case "triangulate": { const c = clone(m); cutIntoTriangles(c); return c; }
+    case "wave": { const c = clone(m), a = ax(), o1 = (a + 1) % 3; for (let i = 0; i < vcount(c); i++) c.v[i * 3 + a] += Math.sin(c.v[i * 3 + o1] * 6.2832 / (md.length || 1)) * md.strength; return c; }
+    case "twist": { const c = clone(m), a = ax(), p = (a + 1) % 3, q = (a + 2) % 3, d = (md.degrees || 0) * Math.PI / 180; for (let i = 0; i < vcount(c); i++) { const t = c.v[i * 3 + a] * d, x = c.v[i * 3 + p], y = c.v[i * 3 + q]; c.v[i * 3 + p] = x * Math.cos(t) - y * Math.sin(t); c.v[i * 3 + q] = x * Math.sin(t) + y * Math.cos(t); } return c; }
+    case "taper": { const c = clone(m), a = ax(), p = (a + 1) % 3, q = (a + 2) % 3, { lo, hi } = bounds(c), span = hi[a] - lo[a] || 1; for (let i = 0; i < vcount(c); i++) { const t = (c.v[i * 3 + a] - lo[a]) / span, k = 1 - md.amount * t; c.v[i * 3 + p] *= k; c.v[i * 3 + q] *= k; } return c; }
+  }
+  return m;
+}
 export function evaluate(src) {
+  if (!src.mods) return evaluateLegacy(src);
+  let m = src, any = false; for (const md of src.mods) { if (md.on === false) continue; const r = applyMod(m, md); if (r !== m) { m = r; any = true; } if (vcount(m) > 600000) break; }
+  return any ? m : src;
+}
+function evaluateLegacy(src) {
   const needs = (src.array && src.array.count > 1) || (src.mirror && src.mirror.some(Boolean)) || src.solidify || src.subsurf;
   if (!needs) return src; const m = clone(src), hasA = !!(m.uv || m.col || m.w);
   if (src.array && src.array.count > 1) { const n0 = vcount(m), f0 = m.f.length, cnt = Math.min(64, src.array.count); array(m, cnt, src.array.offset || [1, 0, 0]); if (hasA) { for (let c = 1; c < cnt; c++) { for (let i = 0; i < n0; i++) { if (m.col) for (let k = 0; k < 3; k++) m.col[(n0 * c + i) * 3 + k] = m.col[i * 3 + k]; if (m.w) m.w[n0 * c + i] = m.w[i]; } if (m.uv) for (let i = 0; i < f0; i++) m.uv.push(m.uv[i].slice()); } } }
