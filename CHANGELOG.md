@@ -1,6 +1,6 @@
 # Changelog
 
-## Play 1.0 - (name to be chosen; unreleased; Play and HL now have separate version numbers)
+## Play 1.0 - "Forge" (unreleased; Play and HL now have separate version numbers)
 - **Play (desktop app): project folders, like real code.** File > "Save project as a folder..." / "Open project folder...". The project becomes plain files: `logic/main.hum` (your script), one small JSON file per object in `scene/`, `prefabs/`, `materials/`, `anim.json`, and your real image/sound files in `assets/files/`. Play saves only the files that changed, so Git shows exactly what you did. Edit any file in VS Code and Play reloads it (the camera stays where it was); a broken file pauses saving instead of being overwritten. Your own files and `.git` are never touched.
 - **Play: Content Browser, spawnable assets, modifier stack, node canvas, animation editor, curves and geometry nodes, Epic bounce light.**
   - **Content Browser** (Ctrl+Space or the Content button): your assets, shapes, editable shapes, lights, characters and vehicles, your material library and sounds in one drawer; drag a tile into the 3D view (materials and sounds drop onto an object) or double-click. Scripts can now `spawn <asset name> at <object>`: assets you saved are created while the game runs, with their parts attached to each other.
