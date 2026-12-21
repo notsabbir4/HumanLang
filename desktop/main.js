@@ -1,12 +1,29 @@
 // HumanLang Play, desktop app. It shows the same page as the website, from files stored inside the app,
 // so it works without internet. The files are served from a private address (hlplay://app/) because
 // 3D code modules do not load from plain file:// addresses.
-const { app, BrowserWindow, protocol, net, shell, Menu } = require("electron");
+const { app, BrowserWindow, protocol, net, shell, Menu, dialog, ipcMain } = require("electron");
+const folderio = require("./folderio.js");
 const path = require("path");
 const { pathToFileURL } = require("url");
 
 const ROOT = path.join(__dirname, "app");
 protocol.registerSchemesAsPrivileged([{ scheme: "hlplay", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
+
+// ---- project folders: only folders the person picked in this session can be read or written
+const allowed = new Set(), watchers = new Map();
+const ok = d => { if (typeof d !== "string" || !allowed.has(path.resolve(d))) throw new Error("That folder was not chosen in Play."); return path.resolve(d); };
+ipcMain.handle("hl:folder:choose", async (e, opts) => {
+  const win = BrowserWindow.fromWebContents(e.sender), r = await dialog.showOpenDialog(win, { title: opts && opts.title || "Choose a project folder", properties: ["openDirectory", "createDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return null; const d = path.resolve(r.filePaths[0]); allowed.add(d); return d;
+});
+ipcMain.handle("hl:folder:read", (e, d) => folderio.readDir(ok(d)));
+ipcMain.handle("hl:folder:write", (e, d, files, allPaths) => folderio.writeFiles(ok(d), files, allPaths));
+ipcMain.handle("hl:folder:reveal", (e, d) => { shell.openPath(ok(d)); });
+ipcMain.handle("hl:folder:watch", (e, d) => {
+  d = ok(d); if (watchers.has(d)) watchers.get(d).close(); const wc = e.sender;
+  watchers.set(d, folderio.watch(d, list => { if (!wc.isDestroyed()) wc.send("hl:folder:changed", d, list); })); return true;
+});
+ipcMain.handle("hl:folder:unwatch", (e, d) => { d = path.resolve(d); if (watchers.has(d)) { watchers.get(d).close(); watchers.delete(d); } return true; });
 
 function createWindow() {
   const win = new BrowserWindow({

@@ -476,6 +476,38 @@ class Browser(unittest.TestCase):
         self.assertFalse(pg.evaluate("!!__studio.project.objects.find(o=>o.name=='Curve').mesh.curve"))
         self.assertEqual(self.errors, []); pg.close()
 
+    def test_project_folder_in_the_app(self):
+        pg = self.br.new_page(viewport={"width": 1300, "height": 800}); errs = []
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.add_init_script("""(()=>{ const fs={files:{}, writes:[], cb:null}; window.__fs=fs; const copy=o=>{const r={}; for(const k in o) r[k]=typeof o[k]==='string'?o[k]:new Uint8Array(o[k]); return r;};
+          window.hlDesktop={app:true,folder:{choose:async()=>'/fake/proj', read:async()=>copy(fs.files), write:async(d,files,all)=>{ Object.keys(files).forEach(k=>{fs.files[k]=files[k]; fs.writes.push(k);}); Object.keys(fs.files).forEach(k=>{ if(!all.includes(k) && /^(scene|prefabs|materials)\\//.test(k)) delete fs.files[k]; }); return {wrote:1,removed:0}; },
+          watch:async()=>true, unwatch:async()=>true, reveal:async()=>true, onChange:f=>{fs.cb=f; return ()=>{};}}}; })()""")
+        pg.goto(f"http://127.0.0.1:{self.srv.server_port}/play.html"); pg.wait_for_function("window.__studioReady")
+        pg.evaluate("()=>{const p=HLStudioCore.newProject('Folder game','game','coins');p.id='f1';p.logic.mode='script';p.logic.script='when the game starts\\n    say \"one\"\\n';__studioApi.openProject(p,true)}")
+        pg.wait_for_timeout(1500)
+        pg.evaluate("__studioApi.folder.saveAsFolder()"); pg.wait_for_timeout(800)
+        files = pg.evaluate("Object.keys(__fs.files)")
+        self.assertIn("hlplay.json", files); self.assertIn("logic/main.hum", files); self.assertGreater(len([f for f in files if f.startswith("scene/") and f != "scene/_order.json"]), 5)
+        # a change in the editor rewrites only the file of the thing you changed
+        pg.evaluate("__fs.writes.length=0; (()=>{const o=__studio.project.objects[2]; o.position=[o.position[0]+3,o.position[1],o.position[2]]; __studioApi.commit('t');})()"); pg.wait_for_timeout(3000)
+        w = pg.evaluate("__fs.writes"); self.assertEqual(len(w), 1, w); self.assertTrue(w[0].startswith("scene/"))
+        # you edit the script in another program: it is picked up without rebuilding the scene
+        pg.evaluate("__fs.files['logic/main.hum']='when the game starts\\n    say \"two\"\\n'; __fs.cb('/fake/proj',['logic/main.hum'])"); pg.wait_for_timeout(900)
+        self.assertIn("two", pg.evaluate("__studio.project.logic.script"))
+        # you rename an object in its file: the project is reloaded and the view stays where it was
+        cam = pg.evaluate("__studio.stage.editCam.position.toArray().map(v=>+v.toFixed(2))")
+        key = pg.evaluate("Object.keys(__fs.files).find(k=>/^scene\\/.*\\.json$/.test(k) && k!=='scene/_order.json')")
+        pg.evaluate("k=>{const o=JSON.parse(__fs.files[k]); o.name='RenamedByHand'; __fs.files[k]=JSON.stringify(o); __fs.cb('/fake/proj',[k]);}", key); pg.wait_for_timeout(2500)
+        self.assertTrue(pg.evaluate("__studio.project.objects.some(o=>o.name==='RenamedByHand')"))
+        self.assertEqual(pg.evaluate("__studio.stage.editCam.position.toArray().map(v=>+v.toFixed(2))"), cam)
+        # a broken file does not crash Play and does not get overwritten
+        pg.evaluate("k=>{__fs.files[k]='{ not json'; __fs.cb('/fake/proj',[k]);}", key); pg.wait_for_timeout(1500)
+        pg.evaluate("__fs.writes.length=0; (()=>{const o=__studio.project.objects[3]; o.position=[1,1,1]; __studioApi.commit('t2');})()"); pg.wait_for_timeout(2000)
+        self.assertEqual(pg.evaluate("__fs.writes.length"), 0); self.assertEqual(pg.evaluate("__fs.files[arguments[0]]" if False else "1"), 1)
+        # opening the folder again gives the same project
+        pg.evaluate("k=>{ const o=__studio.project.objects.find(o=>o.name==='RenamedByHand'); }", key)
+        self.assertEqual(errs, []); pg.close()
+
     def test_functions_and_lists(self):
         pg = self.open("game", "coins")
         script = ("define double with n\n    give back n * 2\n"

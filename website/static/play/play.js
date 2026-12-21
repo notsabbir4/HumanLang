@@ -15,6 +15,7 @@ import { installContentBrowser } from "./contentbrowser.js";
 import { openAnimEditor } from "./animeditor.js";
 import * as GN from "./geonodes.js";
 import * as CV from "./curves.js";
+import { installFolderProjects } from "./folderproj.js";
 import { Landscape } from "./landscape.js";
 import { Modeler, toMesh, booleanOp, applyScale, originToCenter, exportOBJ, nextRev } from "./modeler.js";
 const HS = () => self.HLScript;
@@ -69,7 +70,7 @@ const DB = { db: null,
   del(id) { return new Promise(res => { if (!DB.db) return res(); try { const tx = DB.db.transaction("projects", "readwrite"); tx.objectStore("projects").delete(id); tx.oncomplete = () => res(); } catch (e) { res(); } }); }
 };
 let saveT;
-function autosave() { clearTimeout(saveT); saveT = setTimeout(async () => { const ok = await DB.put(S.project); $("#savestate").textContent = ok ? "Saved in this browser" : "Not saved here: use File > Save to computer"; S.saved = true; }, 700); $("#savestate").textContent = "Saving…"; }
+function autosave() { clearTimeout(saveT); saveT = setTimeout(async () => { const ok = await DB.put(S.project); $("#savestate").textContent = ok ? "Saved in this browser" : "Not saved here: use File > Save to computer"; S.saved = true; if (S.folderSave) S.folderSave(); }, 700); $("#savestate").textContent = "Saving…"; }
 
 // ---------------------------------------------------------------- the gate: make or open a project
 function showGate() {
@@ -166,6 +167,7 @@ function openFileDialog() {
 function stopEverything() { if (S.stage) { S.tlPlaying = false; S.stage.stopPlay(); } }
 function openProject(p, fresh) {
   if (!p.id) p.id = C.uid();
+  if (S.folder && !S._keepFolder && S.folderUnbind) S.folderUnbind();
   stopEverything(); if (S.modeler && S.modeler.active) S.modeler.exit(true); S.modeler = null; if (S.landscape && S.landscape.active) S.landscape.exit(true); S.landscape = null;
   if (S.stage) { S.stage.dispose(); S.stage = null; $("#stage").innerHTML = ""; }
   closeModal();
@@ -471,7 +473,7 @@ function buildChrome() {
   const helpItems = [{ label: "Quick tour of Play", run: () => startTour(true) }, { label: "What is in the app and what is coming", run: roadmapDialog }, { label: "Keyboard shortcuts", run: shortcutsDialog }, "-", { label: "Play guide on the website", run: () => window.open("https://github.com/notsabbir4/HumanLang/blob/main/docs/play.md", "_blank", "noopener") }];
   mb.append(
     h("a", { class: "brand", href: desktop ? "#" : "index.html", title: desktop ? "HumanLang Play" : "Back to the HumanLang website", onclick: desktop ? e => e.preventDefault() : null }, h("img", { class: "logo", src: new URL("./play-icon.png", import.meta.url).href, alt: "", width: 26, height: 26 }), h("span", { class: "bt" }, "Play")),
-    menu("File", [{ label: "New project…", run: () => { if (confirmLeave()) showGate(); } }, { label: "Open project file…", run: openFileDialog }, { label: "Save to computer", key: "Ctrl+S", run: saveFile }, "-",
+    menu("File", [{ label: "New project…", run: () => { if (confirmLeave()) showGate(); } }, { label: "Open project file…", run: openFileDialog }, ...(FP ? [{ label: "Open project folder…", run: () => FP.openFolder() }, { label: "Save project as a folder…", run: () => FP.saveAsFolder() }, { label: "Show the project folder", run: () => FP.isBound() ? FP.reveal() : toast("This project is not saved in a folder yet.") }, { label: "Stop saving to the folder", run: () => FP.isBound() ? (FP.unbind(), toast("Not saving to the folder any more.")) : null }] : []), { label: "Save to computer", key: "Ctrl+S", run: saveFile }, "-",
       { head: "Export" }, { label: "HumanLang script (.hum)", run: exportHL }, ...(movie ? [{ label: "Render video (.webm)…", run: () => renderDialog("video") }, { label: "Render picture frames (.zip)…", run: () => renderDialog("frames") }, { label: "Save current picture (.png)", run: savePicture }, ...(CINE ? [{ label: "Cinematic still, path traced (.png)…", run: () => stillDialog() }] : [])]
         : [{ label: "Game as a web page (.html)", run: exportGame }, { label: "Save current picture (.png)", run: savePicture }, ...(CINE ? [{ label: "Cinematic still, path traced (.png)…", run: () => stillDialog() }] : [])]), "-", { label: "Back to project list", run: () => { if (confirmLeave()) showGate(); } }]),
     menu("Edit", [{ label: "Undo", key: "Ctrl+Z", run: undo }, { label: "Redo", key: "Ctrl+Y", run: redo }, "-", { label: "Attach selected to the last one picked", key: "Ctrl+P", run: parentSelected }, { label: "Free from parent", key: "Alt+P", run: clearParentSel }, { label: "Save the selection as my asset…", run: () => makeAsset() }, "-", { label: "Duplicate", key: "Shift+D", run: duplicateSel }, { label: "Delete", key: "X", run: deleteSel }, { label: "Frame selected", key: "F", run: focusSel }]),
@@ -1787,7 +1789,16 @@ function loop() {
   if (st && !st.playing && document.body.dataset.screen === "editor") { if (S.orbit) S.orbit.update(); const now = performance.now(); st.tickAnim(Math.min(0.1, (now - (S._lt || now)) / 1000)); S._lt = now; if (st.dirty) st.render(); } else S._lt = 0;
   requestAnimationFrame(loop);
 }
+let FP = null;
+function folderHooks() {
+  return { toast, strip, confirmLeave, validate: C.validate, uid: C.uid, setState: t => { const e = $("#savestate"); if (e) e.textContent = t; },
+    open: (p, keep) => { S._keepFolder = !!keep; try { openProject(p, !keep); if (keep) { const st = S.stage; if (keep.cam) { st.editCam.position.fromArray(keep.cam); S.orbit.target.fromArray(keep.target); S.orbit.update(); } if (keep.sel && S.project.objects.some(o => o.id === keep.sel)) select(keep.sel); if (keep.tab) { S.tab = keep.tab; refreshInspector(); } st.invalidate(); } } finally { S._keepFolder = false; } },
+    viewState: () => S.stage && S.orbit ? { cam: S.stage.editCam.position.toArray(), target: S.orbit.target.toArray(), sel: S.sel, tab: S.tab } : null,
+    scriptChanged: () => { try { if (S.project.kind === "game") buildBottom(); S.stage.sync(); const r = prepareLogic(); if (r && r.errors && r.errors.length) toast("Script problem on line " + r.errors[0].line + ": " + r.errors[0].message, 6000); } catch (e) { } } };
+}
 function boot() {
+  FP = installFolderProjects(S, folderHooks());
+  if (FP) { const b = $("#b-open"); if (b && !$("#b-openfolder")) { const c = b.cloneNode(true); c.id = "b-openfolder"; c.lastChild.textContent = " Open project folder"; c.onclick = () => FP.openFolder(); b.after(c); } }
   $("#b-new").onclick = () => gatePane("new"); $("#b-new2").onclick = () => gatePane("new"); $("#b-open").onclick = openFileDialog;
   $$(".g-nav[data-pane]").forEach(b => b.onclick = () => gatePane(b.dataset.pane));
   $$(".np-cats .kind").forEach(b => b.onclick = () => { NP.kind = b.classList.contains("movie") ? "movie" : "game"; $("#np-name").value = ""; buildNewPane(); });
@@ -1805,3 +1816,4 @@ function boot() {
 }
 boot();
 window.__studioApi = { addProcedural,  makeAsset, placeAsset,  landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
+window.__studioApi.folder = FP;

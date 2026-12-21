@@ -248,3 +248,15 @@ Play is built step by step. The "Not yet" column is the plan, in roughly this or
 - Geometry nodes have no loops or custom functions, and a node's output feeds only one input (use "Name (reuse)" in materials; geometry nodes have no reuse yet).
 - The graph editor has no hand-drawn Bezier handles in the window (use the Bezier editor in the Inspector for that).
 - Curves have no per-point thickness or tilt yet.
+
+
+## Project folders (desktop app)
+
+File > **Save project as a folder...** turns a project into plain files you can use with Git and VS Code. File > **Open project folder...** opens one again.
+
+- `logic/main.hum`: your game rules (the Script).
+- `scene/`: one small file per object. `prefabs/`, `materials/`, `anim.json`, `ui.json`: the rest.
+- `assets/files/`: your real pictures and sounds.
+- `hlplay.json`: project settings. `README.md`: a short note about the layout.
+
+While a folder is open, Play saves into it by itself, rewriting only the files that changed. If you edit a file outside Play, Play reloads it. If a file is broken (bad JSON), Play shows the problem and stops saving until you fix it, so it never overwrites your edit. Files Play does not know about, and `.git`, are left alone. File > "Stop saving to the folder" goes back to normal saving. This is desktop-app only.

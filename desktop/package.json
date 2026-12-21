@@ -11,7 +11,7 @@
   "build": {
     "appId": "app.humanlang.play",
     "productName": "HumanLang Play",
-    "files": ["main.js", "preload.js", "app/**"],
+    "files": ["main.js", "preload.js", "folderio.js", "app/**"],
     "directories": { "output": "dist", "buildResources": "build" },
     "win": { "target": "nsis", "icon": "build/icon.ico", "artifactName": "HumanLang-Play-windows.${ext}" },
     "nsis": { "installerIcon": "build/icon.ico", "uninstallerIcon": "build/icon.ico", "oneClick": false, "allowToChangeInstallationDirectory": true },
