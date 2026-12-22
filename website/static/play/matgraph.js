@@ -9,6 +9,8 @@ export function constGlsl(v) {
   return "vec3(" + f(v) + ")";
 }
 
+const CODE_DEFAULT = "// a, b and c are the three inputs. Return a vec3 (a colour, or a number repeated three times).\n// You can also use: hlP (position), hlUV (surface coordinates), hlNrm (normal), hlTime (seconds), hlNz(p) and hlFbm(p, 4.0) noise.\n// In a post-process use vUv (screen coordinates) and feed the picture in through a, b or c.\nreturn a * (0.5 + 0.5 * sin(hlTime * 2.0));";
+let EXTRA = [];
 /** every kind of node: group, words, inputs [name, label, default], settings [key, label, type, default] and the shader code */
 export const KINDS = {
   color: { g: "Value", label: "Colour", p: [["value", "Colour", "color", "#c8d0e0"]], glsl: (a, p) => constGlsl(p.value || "#ffffff") },
@@ -35,12 +37,13 @@ export const KINDS = {
   abs: { g: "Maths", label: "Absolute", i: [["a", "Value", 0.5]], glsl: a => "abs(" + a.a + ")" },
   ramp: { g: "Colour", label: "Colour ramp", i: [["t", "Value (0 to 1)", 0.5]], p: [["c1", "Low", "color", "#1a1d24"], ["c2", "Middle", "color", "#8a5a3a"], ["c3", "High", "color", "#f0e6d6"]], glsl: (a, p) => "mix(mix(" + constGlsl(p.c1 || "#000000") + "," + constGlsl(p.c2 || "#808080") + ",smoothstep(0.0,0.5,clamp(" + a.t + ".x,0.0,1.0)))," + constGlsl(p.c3 || "#ffffff") + ",smoothstep(0.5,1.0,clamp(" + a.t + ".x,0.0,1.0)))" },
   hsv: { g: "Colour", label: "Hue, saturation, brightness", i: [["a", "Colour", "#808080"]], p: [["h", "Hue shift", "num", 0], ["s", "Saturation", "num", 1], ["v", "Brightness", "num", 1]], glsl: (a, p) => "hlHSV(" + a.a + "," + f(p.h || 0) + "," + f(p.s == null ? 1 : p.s) + "," + f(p.v == null ? 1 : p.v) + ")" },
+  code: { g: "Code", label: "Shader code (GLSL)", i: [["a", "a", 0], ["b", "b", 0], ["c", "c", 0]], p: [["code", "Code (GLSL): the body of  vec3 f(vec3 a, vec3 b, vec3 c)", "glsl", CODE_DEFAULT]], glsl: (a, p) => { const name = "hlUser" + EXTRA.length; EXTRA.push("vec3 " + name + "(vec3 a, vec3 b, vec3 c){\n" + String(p.code == null ? CODE_DEFAULT : p.code) + "\n}"); return name + "(" + a.a + "," + a.b + "," + a.c + ")"; } },
   ref: { g: "Value", label: "Reuse a named node", p: [["to", "Reuse", "ref", ""]], glsl: () => "vec3(0.0)" },
   screen: { g: "Screen", label: "The picture so far", post: true, glsl: () => "hlScene" },
   screenAt: { g: "Screen", label: "The picture, moved", post: true, i: [["p", "Offset (x, y)", 0]], p: [["amount", "Amount", "num", 0.01]], glsl: (a, p) => "texture2D(tDiffuse, vUv + " + a.p + ".xy*" + f(p.amount == null ? 0.01 : p.amount) + ").rgb" },
   screenUv: { g: "Screen", label: "Screen coordinates", post: true, glsl: () => "vec3(vUv,0.0)" }
 };
-export const GROUPS = ["Value", "Where", "Pattern", "Maths", "Colour", "Screen"];
+export const GROUPS = ["Value", "Where", "Pattern", "Maths", "Colour", "Code", "Screen"];
 export const OUTPUTS = [["color", "Colour", "#cfd3dc"], ["roughness", "Roughness (0 shiny, 1 dull)", 0.6], ["metalness", "Metal (0 to 1)", 0], ["emissive", "Glow", "#000000"], ["opacity", "See-through (0 to 1)", 1], ["bump", "Bumps (height)", 0]];
 
 export function node(type, over) {
@@ -84,11 +87,12 @@ vec3 hlHSV(vec3 c, float h, float s, float v){ float l = dot(c, vec3(0.2126, 0.7
 /** Make the shader pieces for a surface material. Returns {vertexPars, vertex, fragPars, frag...} ready for onBeforeCompile. */
 export function collect(g) { REFS = {}; Object.values((g && g.out) || {}).forEach(n => walk(n, x => { if (x.name) REFS[x.name] = x; })); return REFS; }
 export function surface(g) {
-  collect(g);
+  collect(g); EXTRA = [];
   const out = (g && g.out) || {}, e = {}; OUTPUTS.forEach(([k]) => { if (out[k]) e[k] = exprOf(out[k]); });
   const feat = features(g);
   const pars = COMMON + "uniform float hlTime;\nvarying vec3 hlP; varying vec3 hlW; varying vec3 hlNrm; varying vec2 hlUV;\n" +
     "float hlFresnel(float pw){ return pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), pw); }\n" +
+    EXTRA.join("\n") + "\n" +
     "struct HLOut { vec3 color; float rough; float metal; vec3 glow; float alpha; float height; };\n" +
     "HLOut hlEval(){ HLOut o; o.color = vec3(-1.0); o.rough = -1.0; o.metal = -1.0; o.glow = vec3(-1.0); o.alpha = -1.0; o.height = 0.0;\n" +
     (e.color ? "  o.color = " + e.color + ";\n" : "") + (e.roughness ? "  o.rough = (" + e.roughness + ").x;\n" : "") + (e.metalness ? "  o.metal = (" + e.metalness + ").x;\n" : "") +
@@ -99,7 +103,7 @@ export function surface(g) {
 export function screen(g) {
   collect(g);
   const n = g && g.out && g.out.color; if (!n) return null;
-  CTX = "screen"; try { return { pars: COMMON + "uniform float hlTime;\n", expr: exprOf(n) }; } finally { CTX = "surface"; }
+  CTX = "screen"; EXTRA = []; try { const expr = exprOf(n); return { pars: COMMON + "uniform float hlTime;\n" + EXTRA.join("\n") + "\n", expr }; } finally { CTX = "surface"; }
 }
 
 /** ready-made graphs */

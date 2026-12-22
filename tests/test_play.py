@@ -558,6 +558,39 @@ when the game starts
         pg.evaluate("__studioApi.togglePlay()")
         self.assertEqual(self.errors, []); pg.close()
 
+    def test_import_other_model_formats(self):
+        pg = self.open("game", "empty")
+        r = pg.evaluate("""async()=>{
+const out=[], api=__studioApi, P=()=>__studio.project;
+const stl=`solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n`;
+const ply=`ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0 255 0 0\n1 0 0 0 255 0\n0 1 0 0 0 255\n3 0 1 2\n`;
+const gltf=JSON.stringify({asset:{version:"2.0"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],meshes:[{primitives:[{attributes:{POSITION:0}}]}],accessors:[{bufferView:0,componentType:5126,count:3,type:"VEC3",min:[0,0,0],max:[1,1,0]}],bufferViews:[{buffer:0,byteLength:36}],buffers:[{uri:"tri.bin",byteLength:36}]});
+const bin=new Uint8Array(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer);
+const dae=`<?xml version="1.0"?><COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1"><asset><up_axis>Y_UP</up_axis></asset><library_geometries><geometry id="g"><mesh><source id="p"><float_array id="pa" count="9">0 0 0 1 0 0 0 1 0</float_array><technique_common><accessor source="#pa" count="3" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source><vertices id="v"><input semantic="POSITION" source="#p"/></vertices><triangles count="1"><input semantic="VERTEX" source="#v" offset="0"/><p>0 1 2</p></triangles></mesh></geometry></library_geometries><library_visual_scenes><visual_scene id="s"><node id="n"><instance_geometry url="#g"/></node></visual_scene></library_visual_scenes><scene><instance_visual_scene url="#s"/></scene></COLLADA>`;
+const cases=[[new File([stl],"tetra.stl")],[new File([ply],"colour.ply")],[new File([gltf],"tri.gltf"),new File([bin],"tri.bin")],[new File([dae],"tri.dae")],[new File([new Uint8Array(3)],"nothing.txt")]];
+for(const fs of cases){ const n=P().objects.length; const o=await api.importModelFiles(fs); const a=o&&P().assets[o.asset]; const m=o?await __studio.stage.measureModel(o.asset):null; out.push([fs[0].name,!!o,P().objects.length-n,a&&a.kind,m&&m.size.map(v=>Math.round(v*100)/100)]); }
+return out;}""")
+        for name, ok, added, kind, size in r[:4]:
+            self.assertTrue(ok, name); self.assertEqual((added, kind), (1, "glb"), name); self.assertGreater(max(size), 0.5, name)
+        self.assertFalse(r[4][1])                               # a file that is not a model is refused politely
+        self.assertEqual(self.errors, []); pg.close()
+
+    def test_custom_shader_code(self):
+        pg = self.open("game", "blank")
+        pg.evaluate("__studioApi.addObject('sphere',{name:'Ball',position:[0,1,0]})")
+        r = pg.evaluate("""(async()=>{const M=await import('/play/matgraph.js'),st=__studio.stage,o=__studio.project.objects.find(x=>x.name==='Ball'),out={};
+          const wait=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+          o.material.graph={out:{color:M.node('code',{code:'return a * vec3(0.0, 1.0, 0.0) + vec3(hlUV, 0.0) * 0.0;',in:{a:M.node('color',{value:'#ffffff'})}})}};
+          st.shaderError=null; st.sync(); st.renderer.compile(st.scene,st.camera); await wait(); out.good=st.shaderError;
+          o.material.graph={out:{color:M.node('code',{code:'return notAThing(a);'})}};
+          st.sync(); st.renderer.compile(st.scene,st.camera); await wait(); out.bad=st.shaderError;
+          o.material.graph=null; st.sync();
+          const s=__studio.project.settings; s.post={on:true,graph:{out:{color:M.node('code',{code:'return a.bgr;',in:{a:M.node('screen')}})}}}; st.shaderError=null; st.applyPost(s); st.dirty=true; await new Promise(r=>setTimeout(r,300)); out.post=st.shaderError; out.postOn=st.grade._graph===true;
+          return out;})()""")
+        self.assertIsNone(r["good"]); self.assertIsNone(r["post"]); self.assertTrue(r["postOn"])
+        self.assertIn("line", r["bad"] or "")                       # a mistake in your code is reported with a line, not a silent black object
+        self.assertEqual(self.errors, []); pg.close()
+
     def test_project_folder_in_the_app(self):
         pg = self.br.new_page(viewport={"width": 1300, "height": 800}); errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))

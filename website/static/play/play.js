@@ -17,6 +17,7 @@ import * as GN from "./geonodes.js";
 import * as CV from "./curves.js";
 import { installFolderProjects } from "./folderproj.js";
 import { installDebugger } from "./debugger.js";
+import { readModelFiles, MODEL_ACCEPT } from "./importers.js";
 import { Landscape } from "./landscape.js";
 import { Modeler, toMesh, booleanOp, applyScale, originToCenter, exportOBJ, nextRev } from "./modeler.js";
 const HS = () => self.HLScript;
@@ -176,7 +177,7 @@ function openProject(p, fresh) {
   document.body.dataset.screen = "editor"; document.body.dataset.kind = p.kind;
   $("#gate").hidden = true; $("#app").hidden = false;
   $("#app").dataset.kind = p.kind;
-  const stage = S.stage = new Stage($("#stage"), p); stage.canLive = CINE;
+  const stage = S.stage = new Stage($("#stage"), p); stage.canLive = CINE; stage.onShaderError = msg => { toast("Your shader code has a problem:\n" + msg, 9000); const L = stage.logic; if (L) L.note("error", "Shader problem: " + msg.replace(/\n/g, " "), { line: 0 }, true); };
   S.orbit = new OrbitControls(stage.editCam, stage.renderer.domElement);
   S.orbit.enableDamping = true; S.orbit.dampingFactor = 0.12; S.orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
   S.orbit.target.set(0, 0.8, 0); S.orbit.maxPolarAngle = Math.PI * 0.499; S.orbit.addEventListener("change", () => { if (S.curveRedraw) S.curveRedraw(); stage.invalidate(); if (stage.ptActive) stage.ptCameraMoved(); });
@@ -467,7 +468,7 @@ function buildChrome() {
     { label: "Forest, rocks, grass (scatter)", run: () => { const o = addObject("scatter", { position: [0, 0, 0] }); S.tab = "scatter"; refreshInspector(); } },
     { label: "Vehicle (drivable car)", run: () => { const o = addObject("model", { name: "Car", asset: "builtin:car", position: [S.orbit.target.x, 0, S.orbit.target.z] }); o.behaviour = Object.assign({}, o.behaviour, { kind: "vehicle", top: 26, accel: 11, turn: 1.9, grip: 6, color: "#c0392b" }); S.stage.sync(); changed("beh"); } },
     { label: "Character (rigged, with animations)", run: () => { const o = addObject("model", { name: "Character", asset: "builtin:mannequin", position: [S.orbit.target.x, 0, S.orbit.target.z] }); o.anim.clip = "Idle"; S.stage.sync(); changed("anim"); } },
-    "-", { label: "Import 3D model (.glb, .obj)…", run: importModel }, { label: "Import sound (.wav, .mp3, .ogg)…", run: () => importSound() }];
+    "-", { label: "Import 3D model (.glb .gltf .fbx .obj .dae .stl .ply .zip)…", run: importModel }, { label: "Import sound (.wav, .mp3, .ogg)…", run: () => importSound() }];
   const mb = h("div", { class: "menubar" }), tbr = h("div", { class: "toolbar" });
   const viewItems = [{ label: "Reset panel sizes", run: resetLayout }, "-", { label: "Frame everything", key: "Home", run: fitView }, { label: "Front view", run: () => viewFrom([0, 0.2, 1]) }, { label: "Right view", run: () => viewFrom([1, 0.2, 0]) }, { label: "Top view", run: () => viewFrom([0.001, 1, 0.001]) }, "-",
     { label: "Show the grid", check: () => S.showGrid !== false, run: () => setShow("grid", S.showGrid === false) }, { label: "Show the hint bar", check: () => S.showHint !== false, run: () => setShow("hint", S.showHint === false) }, { label: "Show the bottom panel", check: () => !document.body.classList.contains("nobottom"), run: toggleBottom }];
@@ -476,7 +477,7 @@ function buildChrome() {
     h("a", { class: "brand", href: desktop ? "#" : "index.html", title: desktop ? "HumanLang Play" : "Back to the HumanLang website", onclick: desktop ? e => e.preventDefault() : null }, h("img", { class: "logo", src: new URL("./play-icon.png", import.meta.url).href, alt: "", width: 26, height: 26 }), h("span", { class: "bt" }, "Play")),
     menu("File", [{ label: "New project…", run: () => { if (confirmLeave()) showGate(); } }, { label: "Open project file…", run: openFileDialog }, ...(FP ? [{ label: "Open project folder…", run: () => FP.openFolder() }, { label: "Save project as a folder…", run: () => FP.saveAsFolder() }, { label: "Show the project folder", run: () => FP.isBound() ? FP.reveal() : toast("This project is not saved in a folder yet.") }, { label: "Stop saving to the folder", run: () => FP.isBound() ? (FP.unbind(), toast("Not saving to the folder any more.")) : null }] : []), { label: "Save to computer", key: "Ctrl+S", run: saveFile }, "-",
       { head: "Export" }, { label: "HumanLang script (.hum)", run: exportHL }, ...(movie ? [{ label: "Render video (.webm)…", run: () => renderDialog("video") }, { label: "Render picture frames (.zip)…", run: () => renderDialog("frames") }, { label: "Save current picture (.png)", run: savePicture }, ...(CINE ? [{ label: "Cinematic still, path traced (.png)…", run: () => stillDialog() }] : [])]
-        : [{ label: "Game as a web page (.html)", run: exportGame }, { label: "Save current picture (.png)", run: savePicture }, ...(CINE ? [{ label: "Cinematic still, path traced (.png)…", run: () => stillDialog() }] : [])]), "-", { label: "Back to project list", run: () => { if (confirmLeave()) showGate(); } }]),
+        : [{ label: "Game as a web page (.html)", run: exportGame }, ...(window.hlDesktop && window.hlDesktop.exportGame ? [{ label: "Game as a program (a folder that runs on its own)…", run: exportProgram }] : []), { label: "Save current picture (.png)", run: savePicture }, ...(CINE ? [{ label: "Cinematic still, path traced (.png)…", run: () => stillDialog() }] : [])]), "-", { label: "Back to project list", run: () => { if (confirmLeave()) showGate(); } }]),
     menu("Edit", [{ label: "Undo", key: "Ctrl+Z", run: undo }, { label: "Redo", key: "Ctrl+Y", run: redo }, "-", { label: "Attach selected to the last one picked", key: "Ctrl+P", run: parentSelected }, { label: "Free from parent", key: "Alt+P", run: clearParentSel }, { label: "Save the selection as my asset…", run: () => makeAsset() }, "-", { label: "Duplicate", key: "Shift+D", run: duplicateSel }, { label: "Delete", key: "X", run: deleteSel }, { label: "Frame selected", key: "F", run: focusSel }]),
     menu("Add", addItems), menu("View", viewItems), menu("Help", helpItems),
     h("span", { class: "grow" }), nameIn, h("span", { id: "savestate", class: "muted" }, ""));
@@ -583,6 +584,12 @@ function refreshAll() { refreshLists(); refreshInspector(); refreshTimeline(); u
 // small form controls; every control registers an updater so values follow the scene
 const CLOSED = new Set();
 function sect(title, ...kids) { return h("section", { class: "sect" + (CLOSED.has(title) ? " closed" : "") }, h("h3", { role: "button", tabindex: 0, title: "Click to fold or unfold", onclick: e => { const sc = e.currentTarget.parentNode; sc.classList.toggle("closed"); if (sc.classList.contains("closed")) CLOSED.add(title); else CLOSED.delete(title); }, onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } } }, title), ...kids); }
+function codeField(label, get, set) {
+  const ta = h("textarea", { spellcheck: false, rows: 8, "aria-label": label, style: "width:100%;box-sizing:border-box;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;background:var(--field);color:inherit;border:1px solid var(--line);border-radius:6px;padding:6px;resize:vertical" }), err = h("div", { class: "pr", style: "white-space:pre-wrap;color:#ff7a7a;font-size:12px" });
+  ta.value = get(); let t = null; ta.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => set(ta.value), 800); }); ta.addEventListener("keydown", e => { if (e.key === "Tab") { e.preventDefault(); const a = ta.selectionStart; ta.value = ta.value.slice(0, a) + "  " + ta.value.slice(ta.selectionEnd); ta.selectionStart = ta.selectionEnd = a + 2; ta.dispatchEvent(new Event("input")); } e.stopPropagation(); });
+  const sync = () => { err.textContent = S.stage && S.stage.shaderError ? "Shader problem: " + S.stage.shaderError : ""; }; sync(); S.updaters.push(sync); const iv = setInterval(() => { if (!ta.isConnected) clearInterval(iv); else sync(); }, 700);
+  return h("label", { class: "fld", style: "display:block" }, h("span", {}, label), ta, err);
+}
 function txtField(label, get, set, ph) { const inp = h("input", { type: "text", placeholder: ph || "", maxlength: 60 }); const sync = () => { if (document.activeElement !== inp) inp.value = get(); }; sync(); S.updaters.push(sync); inp.onchange = () => set(inp.value.trim()); return h("label", { class: "f" }, h("span", {}, label), inp); }
 /** the modifier stack: each one changes the shape without touching the points; order matters, top runs first */
 function modStack(m, bump) {
@@ -769,7 +776,7 @@ function nodeCanvas(g, outs, ctx, redo, ch, lib) {
       window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); draw(e);
     });
     const body = h("div", { class: "ncv-b" });
-    (K.p || []).forEach(([k, label, kind, def]) => body.append(kind === "text" ? txtField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }, "") : kind === "ref" ? selField(label, [["", "Choose…"]].concat(named.filter(x => x[0] !== n.name)), () => n[k] || "", v => { n[k] = v; ch(); }) : kind === "num" ? numField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }, { step: 0.1 }) : kind === "color" ? colorField(label, () => n[k] || def, v => { n[k] = v; ch(); }) : String(kind).startsWith("opt:") ? selField(label, kind.slice(4).split(";").map(x => x.split(":")), () => n[k] || def, v => { n[k] = v; ch(); }) : null));
+    (K.p || []).forEach(([k, label, kind, def]) => body.append(kind === "text" ? txtField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }, "") : kind === "glsl" ? codeField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }) : kind === "ref" ? selField(label, [["", "Choose…"]].concat(named.filter(x => x[0] !== n.name)), () => n[k] || "", v => { n[k] = v; ch(); }) : kind === "num" ? numField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }, { step: 0.1 }) : kind === "color" ? colorField(label, () => n[k] || def, v => { n[k] = v; ch(); }) : String(kind).startsWith("opt:") ? selField(label, kind.slice(4).split(";").map(x => x.split(":")), () => n[k] || def, v => { n[k] = v; ch(); }) : null));
     (K.i || []).forEach(([name, label, def]) => {
       const dot = h("span", { class: "ncv-in", "data-node": String(r.id), "data-in": name, title: n.in && n.in[name] ? "Connected. Click to unplug." : "Drop a wire here" }); sockets.set(r.id + ":" + name, dot);
       if (n.in && n.in[name]) dot.addEventListener("click", () => { g.free.push(n.in[name]); delete n.in[name]; redo(); });
@@ -797,7 +804,7 @@ function graphEditor(g, outs, ctx, redo, ch) {
   const card = (n, holder, key, depth) => {
     const K = MG.KINDS[n.type] || MG.KINDS.number, col = MG_COLOR[K.g] || "#888";
     const named = []; Object.values(g.out).forEach(r0 => MG.walk(r0, x => { if (x.name && x !== n) named.push([x.name, x.name]); }));
-    const params = (K.p || []).map(([k, label, kind, def]) => kind === "ref" ? selField(label, [["", "Choose…"]].concat(named), () => n[k] || "", v => { n[k] = v; ch(); }) : kind === "num" ? numField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }, { step: 0.1 }) : kind === "color" ? colorField(label, () => n[k] || def, v => { n[k] = v; ch(); }) : String(kind).startsWith("opt:") ? selField(label, kind.slice(4).split(";").map(x => x.split(":")), () => n[k] || def, v => { n[k] = v; ch(); }) : null);
+    const params = (K.p || []).map(([k, label, kind, def]) => kind === "glsl" ? codeField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }) : kind === "ref" ? selField(label, [["", "Choose…"]].concat(named), () => n[k] || "", v => { n[k] = v; ch(); }) : kind === "num" ? numField(label, () => n[k] == null ? def : n[k], v => { n[k] = v; ch(); }, { step: 0.1 }) : kind === "color" ? colorField(label, () => n[k] || def, v => { n[k] = v; ch(); }) : String(kind).startsWith("opt:") ? selField(label, kind.slice(4).split(";").map(x => x.split(":")), () => n[k] || def, v => { n[k] = v; ch(); }) : null);
     const ins = (K.i || []).map(([name, label, def]) => {
       const sub = n.in && n.in[name];
       return h("div", { class: "gin", style: "margin-left:8px" }, h("div", { class: "muted", style: "font-size:11px" }, label),
@@ -1258,19 +1265,23 @@ function panelProjectBase(ins) {
 // ---------------------------------------------------------------- files: pick, read, import
 function pickFile(accept, cb) { const f = h("input", { type: "file", accept, hidden: true }); f.onchange = () => { if (f.files[0]) cb(f.files[0]); f.remove(); }; document.body.append(f); f.click(); }
 function readDataURL(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); }); }
-function importModel() {
-  pickFile(".glb,.gltf,.obj", async f => {
-    try {
-      const kind = /\.obj$/i.test(f.name) ? "obj" : "glb";
-      if (f.size > 40 * 1024 * 1024) { toast("That model is over 40 MB. Try a smaller one.", 5000); return; }
-      const key = "mdl" + C.uid(); S.project.assets[key] = { name: f.name, kind, data: await readDataURL(f) };
-      const m = await S.stage.measureModel(key); const big = Math.max(...m.size) || 1, k = r3(3 / big);
-      const o = addObject("model", { name: f.name.replace(/\.[^.]+$/, ""), asset: key, scale: [k, k, k], position: [r3(S.orbit.target.x), r3(-m.min[1] * k), r3(S.orbit.target.z)] });
-      S.stage.sync(); changed("add");
-      toast("Model added. If it looks dark, check the Light from the sky in World.");
-    } catch (e) { toast("This model could not be read. .glb files (one file with everything inside) work best.", 6000); }
-  });
+function pickFiles(accept, cb) { const f = h("input", { type: "file", accept, multiple: true, hidden: true }); f.onchange = () => { if (f.files.length) cb([...f.files]); f.remove(); }; document.body.append(f); f.click(); }
+/** bring in model files (see importers.js): picks one or many, converts, adds the model to the scene */
+async function importModelFiles(files) {
+  try {
+    if (files.reduce((a, f) => a + f.size, 0) > 120 * 1024 * 1024) { toast("Those files are over 120 MB together. Try smaller ones.", 5000); return null; }
+    toast("Reading the model…", 4000);
+    const r = await readModelFiles(files);
+    if (r.buf.byteLength > 60 * 1024 * 1024) { toast("The model is over 60 MB after reading. Try a smaller one.", 5000); return null; }
+    const key = "mdl" + C.uid(), blob = new Blob([r.buf], { type: r.kind === "obj" ? "text/plain" : "model/gltf-binary" });
+    S.project.assets[key] = { name: r.name + (r.kind === "obj" ? ".obj" : ".glb"), kind: r.kind, data: await readDataURL(blob) };
+    const m = await S.stage.measureModel(key); const big = Math.max(...m.size) || 1, k = r3(3 / big);
+    const o = addObject("model", { name: r.name, asset: key, scale: [k, k, k], position: [r3(S.orbit.target.x), r3(-m.min[1] * k), r3(S.orbit.target.z)] });
+    S.stage.sync(); changed("add");
+    toast("Model added. " + r.note + "If it looks dark, check the Light from the sky in World.", r.note ? 8000 : 4000); return o;
+  } catch (e) { toast("This model could not be read: " + (e && e.message || e), 7000); return null; }
 }
+function importModel() { pickFiles(MODEL_ACCEPT, importModelFiles); }
 function download(name, data, type) {
   const blob = data instanceof Blob ? data : new Blob([data], { type: type || "application/octet-stream" });
   const a = h("a", { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
@@ -1754,6 +1765,15 @@ st.startPlay({});document.getElementById('go').remove()}).catch(function(e){docu
 ${Object.keys(mods).map(k => `<script type="text/plain" data-mod="${k}">${esc(mods[k])}</script>`).join("\n")}
 <script>${boot}</script></body></html>`;
 }
+async function exportProgram() {
+  if (!(window.hlDesktop && window.hlDesktop.exportGame)) { toast("Exporting a program works in the Play desktop app.", 4000); return; }
+  toast("Building your game…", 8000);
+  try {
+    const html = await buildGameHTML(); toast("Copying the game program. This can take a minute…", 30000);
+    const r = await window.hlDesktop.exportGame(safeName(), html);
+    if (r) toast("Done: " + r.exe + ". Send the whole folder to your players (it works on the same kind of computer as this one).", 12000); else toast("Cancelled.", 1500);
+  } catch (e) { toast("Could not export: " + (e && e.message || e), 9000); }
+}
 async function exportGame() {
   toast("Building your game page…", 8000);
   try { const html = await buildGameHTML(); download(safeName() + "-game.html", html, "text/html"); toast("Done. Open the file in any modern browser. You can put it on any website.", 7000); }
@@ -1883,4 +1903,4 @@ function boot() {
 }
 boot();
 window.__studioApi = { addProcedural,  makeAsset, placeAsset,  landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
-window.__studioApi.folder = FP; window.__studioApi.debug = { open: (on, tab) => DBG.open(on, tab), runTests, jump: jumpToScript, logic: () => S.stage && S.stage.logic, last: () => S.lastDbg };
+window.__studioApi.folder = FP; window.__studioApi.importModelFiles = importModelFiles; window.__studioApi.buildGameHTML = () => buildGameHTML(); window.__studioApi.debug = { open: (on, tab) => DBG.open(on, tab), runTests, jump: jumpToScript, logic: () => S.stage && S.stage.logic, last: () => S.lastDbg };

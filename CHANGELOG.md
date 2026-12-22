@@ -1,6 +1,10 @@
 # Changelog
 
 ## Play 1.0 - "Forge" (unreleased; Play and HL now have separate version numbers)
+- **Play: a higher ceiling (problem 3).**
+  - **Import**: .fbx, .dae, .stl, .ply and .gltf (with its files) join .glb and .obj; .zip files work too. Models become one .glb in the project, animations included.
+  - **Shader code**: a Shader code (GLSL) box for node materials and post-process, with errors shown instead of a black object.
+  - **Game as a program** (desktop app): File > Export > Game as a program makes a folder with a program that runs on its own.
 - **Play: a real scripting toolbox (problem 2: "the scripting is small").**
   - **Console and debugger**: press the backtick key while playing. Runtime errors and warnings now show with the Script line (no more silent failures), `log` / `warn` / `error` / `assert` steps, a command line to run steps and read values live, a Variables tab, a Profiler tab (time per block, per frame, draw calls), breakpoints (click a line number, or write `breakpoint`) with Continue / Step / Pause.
   - **Tests**: `test "name"` blocks with `assert`, run from Console > Tests inside the running game.

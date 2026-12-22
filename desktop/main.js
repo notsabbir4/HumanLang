@@ -3,6 +3,7 @@
 // 3D code modules do not load from plain file:// addresses.
 const { app, BrowserWindow, protocol, net, shell, Menu, dialog, ipcMain } = require("electron");
 const folderio = require("./folderio.js");
+const standalone = require("./standalone.js");
 const path = require("path");
 const { pathToFileURL } = require("url");
 
@@ -15,6 +16,13 @@ const ok = d => { if (typeof d !== "string" || !allowed.has(path.resolve(d))) th
 ipcMain.handle("hl:folder:choose", async (e, opts) => {
   const win = BrowserWindow.fromWebContents(e.sender), r = await dialog.showOpenDialog(win, { title: opts && opts.title || "Choose a project folder", properties: ["openDirectory", "createDirectory"] });
   if (r.canceled || !r.filePaths[0]) return null; const d = path.resolve(r.filePaths[0]); allowed.add(d); return d;
+});
+// ---- export a finished game as a program of its own (a copy of this runtime with the game inside)
+ipcMain.handle("hl:export:standalone", async (e, name, html) => {
+  if (typeof html !== "string" || html.length < 100) throw new Error("There is no game to export.");
+  const win = BrowserWindow.fromWebContents(e.sender), r = await dialog.showOpenDialog(win, { title: "Choose where to put the game program", properties: ["openDirectory", "createDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const out = await standalone.exportStandalone({ execPath: process.execPath, platform: process.platform, destParent: r.filePaths[0], name, html }); shell.showItemInFolder(out.exe); return { dir: out.dir, exe: out.exe };
 });
 ipcMain.handle("hl:folder:read", (e, d) => folderio.readDir(ok(d)));
 ipcMain.handle("hl:folder:write", (e, d, files, allPaths) => folderio.writeFiles(ok(d), files, allPaths));

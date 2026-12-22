@@ -4,6 +4,7 @@ const listeners = new Set();
 ipcRenderer.on("hl:folder:changed", (e, dir, list) => listeners.forEach(f => { try { f(dir, list); } catch (err) { } }));
 contextBridge.exposeInMainWorld("hlDesktop", {
   app: true,
+  exportGame: (name, html) => ipcRenderer.invoke("hl:export:standalone", name, html),
   folder: {
     choose: opts => ipcRenderer.invoke("hl:folder:choose", opts),
     read: dir => ipcRenderer.invoke("hl:folder:read", dir),

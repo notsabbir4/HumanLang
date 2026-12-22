@@ -288,3 +288,13 @@ Play.onFrame(function (dt, ctx) { ... });
 `ctx` gives `say, log, warn, error, get, set, object, objects, player, send, time, sound, stage` and `THREE`. An action that is a generator can `yield seconds` to wait. The Script editor understands your patterns without running the code. Plugins can do anything JavaScript can do, so Play asks before running a project's plugins. In a project folder they are `plugins/<name>.js`.
 
 Limits: tests run inside the live game (objects are not reset between tests), a breakpoint pauses before the line runs, and plugins are JavaScript only (no downloading packages).
+
+
+## Bigger and more open: more model formats, your own shaders, game programs (problem 3)
+
+- **More model formats.** File > Import 3D model reads .glb, .gltf (pick the .bin and picture files together with it), .obj, .fbx, .dae (Collada), .stl, .ply, and a .zip that holds one of them with its pictures. Everything except .obj is turned into one .glb inside your project, with its animations. Pictures that cannot be found are reported.
+- **Shader code.** In a node material or a post-process, add the **Shader code (GLSL)** box (group Code). Write the body of `vec3 f(vec3 a, vec3 b, vec3 c)`; a, b and c are the boxes plugged into it. In a material you can also use `hlP` (position), `hlUV`, `hlNrm`, `hlTime`, `hlNz(p)` and `hlFbm(p, 4.0)`; in a post-process use `vUv` and plug "The picture so far" into a, b or c. A mistake is shown under the box (and in the Console while playing) instead of a silent black object.
+- **Game as a program (desktop app).** File > Export > "Game as a program". Pick a folder: Play copies its own runtime next to your game, so you get a folder with a program that runs on its own (no editor, F11 for full screen). It runs on the same kind of computer as the one that made it (a Windows copy of Play makes a Windows game). The folder is large (about the size of the Play app) because it holds the whole runtime.
+- Already there before: detail levels (automatic simpler copies of heavy models, terrain and forests), bounce light, path tracing.
+
+What Play still is not: it is one program thread with WebGL (three.js), it does not have Nanite or Lumen, it has no network play, and it is not an entity-component engine. The honest ceiling is a few hundred thousand triangles on screen at a steady frame rate on a normal graphics card.

@@ -123,6 +123,11 @@ export class Stage {
     this.nodes = new Map(); this.geoms = {}; this.textures = new Map(); this.models = new Map();
     this.dirty = true; this.playing = false; this.helpers = true; this.selectedId = null; this.worldKey = "";
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+    r.debug.onShaderError = (gl, program, vs, fs) => {   // your own shader code has a mistake: say where, instead of a silent black object
+      const log = String(gl.getShaderInfoLog(fs) || "") + "\n" + String(gl.getShaderInfoLog(vs) || "");
+      this.shaderError = log.split("\n").filter(l => /ERROR|WARNING/.test(l)).slice(0, 4).map(l => l.replace(/^ERROR: 0:(\d+):/, "line $1 of the generated shader:")).join("\n") || "The shader could not be built.";
+      if (this.onShaderError) this.onShaderError(this.shaderError);
+    };
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
     r.domElement.style.cssText = "display:block;width:100%;height:100%";
@@ -393,7 +398,7 @@ export class Stage {
     const gr = d.graph && MG.count(d.graph) > 0 ? d.graph : null, key = gr ? MG.sig(gr) : "";
     if (!this.hlTime) this.hlTime = { value: 0 };
     if (gr) { const f = MG.features(gr); if (f.time) this._animMats = true; }
-    if (mt.userData.hlKey === key) return; mt.userData.hlKey = key;
+    if (mt.userData.hlKey === key) return; mt.userData.hlKey = key; this.shaderError = null;
     if (!gr) { mt.onBeforeCompile = () => { }; mt.customProgramCacheKey = () => ""; mt.needsUpdate = true; return; }
     const S = MG.surface(gr), T = this.hlTime;
     mt.onBeforeCompile = sh => {
