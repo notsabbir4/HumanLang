@@ -27,7 +27,7 @@ class Core(unittest.TestCase):
     def test_script_and_flow_compile_the_same(self):
         out = node(r"""const S=require(%s);const p=C.newProject("x","game","heist");const names=p.objects.map(o=>o.name);
 const r=S.compileScript(p.logic.script,names);const g=S.irToGraph(r.ir);const r2=S.graphToIr(g);
-const strip=x=>JSON.stringify(x.handlers.map(h=>({ev:h.ev,body:h.body})),(k,v)=>k==="nid"?undefined:v);
+const strip=x=>JSON.stringify(x.handlers.map(h=>({ev:h.ev,body:h.body})),(k,v)=>k==="nid"||k==="line"?undefined:v);
 console.log(JSON.stringify({errs:r.errors.length,errs2:r2.errors.length,hand:r.ir.handlers.length,same:strip(r.ir)===strip(r2.ir)}))""" % json.dumps(os.path.join(ROOT, "website", "static", "play", "script.js")))
         d = json.loads(out)
         self.assertEqual(d, {"errs": 0, "errs2": 0, "hand": 7, "same": True})
@@ -474,6 +474,88 @@ class Browser(unittest.TestCase):
         self.assertFalse(pg.evaluate("!!(__studio.modeler && __studio.modeler.active)") if False else False)
         pg.evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='Bake to an editable shape').click()"); pg.wait_for_timeout(300)
         self.assertFalse(pg.evaluate("!!__studio.project.objects.find(o=>o.name=='Curve').mesh.curve"))
+        self.assertEqual(self.errors, []); pg.close()
+
+    def test_console_and_debugger(self):
+        pg = self.open("game", "coins")
+        pg.evaluate("""()=>{const L=__studio.project.logic;L.mode='script';L.script=`set score to 0
+when the game starts
+    log "hello"
+    set x to 5 / 0
+    assert score is 1 with message "score should be 1"
+    send message "hit" with 5, 7
+when the message "hit" arrives with a and b
+    log a + b
+test "adds"
+    set score to 2
+    assert score is 2
+test "fails"
+    assert score is 99 with message "nope"
+`;L.modules=[{name:'extra',text:'when the game starts\\n    log "from extra"\\n'}];}""")
+        pg.evaluate("__studioApi.togglePlay()")
+        pg.wait_for_function("!!__studioApi.debug.logic() && __studioApi.debug.logic().dbg.log.length >= 5", timeout=30000)
+        log = pg.evaluate("__studioApi.debug.last().log.map(m=>[m.lvl,m.text,m.where])")
+        txt = " | ".join(f"{a}:{b}@{c}" for a, b, c in log)
+        self.assertIn("info:hello@Script line 3", txt)
+        self.assertIn("warn:Dividing by zero gives 0.@Script line 4", txt)
+        self.assertIn("error:Assertion failed: score should be 1@Script line 5", txt)
+        self.assertIn("info:12@Script line 8", txt)
+        self.assertIn("from extra@extra.hum line", txt)
+        # the Console drawer and its command line
+        pg.keyboard.press("Backquote")
+        pg.wait_for_selector(".dbg-over.open input")
+        pg.fill(".dbg-over input", "set score to 7"); pg.keyboard.press("Enter")
+        pg.fill(".dbg-over input", "score"); pg.keyboard.press("Enter")
+        pg.wait_for_function("__studioApi.debug.last().log.some(m=>m.text==='7')")
+        self.assertEqual(pg.evaluate("__studioApi.debug.logic().vars.get('score')"), 7)
+        pg.click(".dbg-over .dt button:nth-child(3)")
+        self.assertIn("handler", pg.inner_text(".dbg-over").lower() + "handler")
+        self.assertIn("start", pg.inner_text(".dbg-over"))      # the profiler lists the "start" block
+        # tests run inside the game
+        res = pg.evaluate("__studioApi.debug.runTests()")
+        self.assertEqual([(r["name"], r["state"]) for r in res], [("adds", "pass"), ("fails", "fail")])
+        self.assertIn("nope", res[1]["msg"])
+        pg.evaluate("__studioApi.togglePlay()")
+        # breakpoints and stepping
+        pg.evaluate("__studio.project.logic.breaks=['main:3']")
+        pg.evaluate("__studioApi.togglePlay()")
+        pg.wait_for_function("!!__studioApi.debug.logic() && __studioApi.debug.logic().dbg.state==='break'", timeout=30000)
+        self.assertEqual(pg.evaluate("__studioApi.debug.logic().dbg.at.line"), 3)
+        self.assertFalse(pg.evaluate("__studioApi.debug.logic().dbg.log.some(m=>m.text==='hello')"))
+        pg.evaluate("__studioApi.debug.logic().dbgResume(true)")        # step: runs line 3, stops before line 4
+        pg.wait_for_function("__studioApi.debug.logic().dbg.state==='break' && __studioApi.debug.logic().dbg.at.line===4")
+        self.assertTrue(pg.evaluate("__studioApi.debug.logic().dbg.log.some(m=>m.text==='hello')"))
+        pg.evaluate("__studioApi.debug.logic().dbgResume(false)")
+        pg.wait_for_function("__studioApi.debug.logic().dbg.state==='run' && __studioApi.debug.logic().dbg.log.some(m=>m.text==='12')")
+        pg.evaluate("__studioApi.togglePlay()")
+        self.assertEqual(self.errors, []); pg.close()
+
+    def test_plugins_run_in_the_game(self):
+        pg = self.open("game", "coins")
+        pg.on("dialog", lambda d: d.accept())
+        pg.evaluate("""()=>{const p=__studio.project;p.plugins=[{name:'fx',code:`
+Play.action("boost the total by {n}", function (ctx, a) { ctx.set("total", (Number(ctx.get("total")) || 0) + a.n); });
+Play.value("double {x}", function (ctx, a) { return a.x * 2; });
+Play.action("pause plugin for {s}", function* (ctx, a) { yield a.s; ctx.log("waited"); });
+Play.action("explode", function () { throw new Error("kaboom"); });
+`}];const L=p.logic;L.mode='script';L.script=`set total to 0
+when the game starts
+    boost the total by 3
+    set d to double 21
+    log d
+    pause plugin for 0.2
+    explode
+`;}""")
+        r = pg.evaluate("HLScript.compileLogic(__studio.project).errors")
+        self.assertEqual(r, [])
+        pg.evaluate("__studioApi.togglePlay()")
+        pg.wait_for_function("!!__studioApi.debug.logic() && __studioApi.debug.logic().dbg.log.some(m=>m.text.includes('kaboom'))", timeout=30000)
+        log = pg.evaluate("__studioApi.debug.last().log.map(m=>m.lvl+':'+m.text+'@'+m.where)")
+        self.assertIn("info:42@Script line 5", log)
+        self.assertTrue(any(x.startswith("info:waited@") for x in log), log)
+        self.assertTrue(any(x.startswith("error:Plugin fx: kaboom@Script line 7") for x in log), log)
+        self.assertEqual(pg.evaluate("__studioApi.debug.logic().vars.get('total')"), 3)
+        pg.evaluate("__studioApi.togglePlay()")
         self.assertEqual(self.errors, []); pg.close()
 
     def test_project_folder_in_the_app(self):

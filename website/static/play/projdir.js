@@ -12,7 +12,7 @@
 //
 // Pure functions, no browser or Node needed, so it is tested in node.
 export const FORMAT = "hlplay-folder/1";
-const HANDLED = new Set(["objects", "assets", "anim", "logic", "prefabs", "matlib", "ui"]);
+const HANDLED = new Set(["objects", "assets", "anim", "logic", "prefabs", "matlib", "ui", "plugins"]);
 
 /** JSON that diffs well: one key per line, short number lists on one line */
 export function pretty(v, ind = "") {
@@ -43,8 +43,10 @@ export function toFiles(p) {
   out["scene/_order.json"] = pretty(order) + "\n";
   const L = p.logic; if (L) {
     out["logic/main.hum"] = (L.script || "") + ((L.script || "").endsWith("\n") || !L.script ? "" : "\n");
-    out["logic/logic.json"] = pretty({ mode: L.mode, graph: L.graph || { nodes: [], wires: [], vars: [] } }) + "\n";
+    out["logic/logic.json"] = pretty(Object.assign({ mode: L.mode, graph: L.graph || { nodes: [], wires: [], vars: [] } }, L.breaks && L.breaks.length ? { breaks: L.breaks } : {})) + "\n";
+    const used = new Set(["main"]); (L.modules || []).forEach(m => { let n = String(m.name || "file").replace(/[^\w-]+/g, "-") || "file"; while (used.has(n.toLowerCase())) n += "x"; used.add(n.toLowerCase()); out["logic/" + n + ".hum"] = (m.text || "") + ((m.text || "").endsWith("\n") || !m.text ? "" : "\n"); });
   }
+  const pn = new Set(); (p.plugins || []).forEach(x => { let n = String(x.name || "plugin").replace(/[^\w-]+/g, "-") || "plugin"; while (pn.has(n.toLowerCase())) n += "x"; pn.add(n.toLowerCase()); out["plugins/" + n + ".js"] = String(x.code || "") + (String(x.code || "").endsWith("\n") || !x.code ? "" : "\n"); });
   if (p.anim) out["anim.json"] = pretty(p.anim) + "\n";
   const names = new Set(); (p.prefabs || []).forEach(a => { let n = slug(a.name, "asset"); while (names.has(n)) n += "x"; names.add(n); out["prefabs/" + n + ".json"] = pretty(a) + "\n"; });
   const mn = new Set(); (p.matlib || []).forEach(m => { let n = slug(m.name, "material"); while (mn.has(n)) n += "x"; mn.add(n); out["materials/" + n + ".json"] = pretty(m) + "\n"; });
@@ -60,6 +62,11 @@ export function toFiles(p) {
   return out;
 }
 
+/** the extra script files (logic/<name>.hum, not main) as [{name, text}] */
+export function scriptModules(files) {
+  const F = files instanceof Map ? Object.fromEntries(files) : files, dec = v => v == null ? "" : typeof v === "string" ? v : new TextDecoder().decode(v);
+  return Object.keys(F).filter(k => /^logic\/[^/]+\.hum$/.test(k) && k !== "logic/main.hum").sort().map(k => ({ name: k.slice(6, -4), text: dec(F[k]) }));
+}
 /** { path: text | Uint8Array } (or a Map) -> project */
 export function fromFiles(files) {
   const F = files instanceof Map ? Object.fromEntries(files) : files, text = k => { const v = F[k]; return v == null ? null : typeof v === "string" ? v : new TextDecoder().decode(v); };
@@ -74,7 +81,10 @@ export function fromFiles(files) {
   let order = []; try { order = text("scene/_order.json") ? JSON.parse(text("scene/_order.json")) : []; } catch (e) { }
   const seen = new Set(); p.objects = []; order.forEach(n => { if (byName[n] && !seen.has(n)) { seen.add(n); p.objects.push(byName[n]); } }); Object.keys(byName).sort().forEach(n => { if (!seen.has(n)) p.objects.push(byName[n]); }); // files added by hand go to the end
   const lj = text("logic/logic.json") != null ? parse("logic/logic.json") : { mode: "script", graph: { nodes: [], wires: [], vars: [] } };
+  const modules = scriptModules(F);
   if (text("logic/main.hum") != null || text("logic/logic.json") != null) p.logic = { mode: lj.mode || "script", script: text("logic/main.hum") || "", graph: lj.graph || { nodes: [], wires: [], vars: [] }, ir: null };
+  if (p.logic) { if (modules.length) p.logic.modules = modules; if (Array.isArray(lj.breaks) && lj.breaks.length) p.logic.breaks = lj.breaks; }
+  const plugins = Object.keys(F).filter(k => /^plugins\/[^/]+\.js$/.test(k)).sort().map(k => ({ name: k.slice(8, -3), code: text(k) || "" })); if (plugins.length) p.plugins = plugins;
   if (text("anim.json") != null) p.anim = parse("anim.json");
   p.prefabs = Object.keys(F).filter(k => /^prefabs\/[^/]+\.json$/.test(k)).sort().map(k => parse(k));
   p.matlib = Object.keys(F).filter(k => /^materials\/[^/]+\.json$/.test(k)).sort().map(k => parse(k));

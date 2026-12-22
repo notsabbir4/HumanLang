@@ -1001,6 +1001,7 @@ export class Stage {
   stepPlay(dt) {
     const st = this.play, S = this.project.settings; if (!st) return;
     if (this.ui) { this.ui.update(); if (this.ui.paused) dt = 0; }
+    { const L = this.logic, d = L && L.dbg; if (d && d.state !== "run") { if (d.state === "frozen" && d.stepFrames > 0) { d.stepFrames--; dt = 1 / 60; } else dt = 0; } }
     this.tickFx(dt); st.t += dt; if (this.snd) this.snd.listen(this.camera);
     const D = Math.PI / 180;
     st.movers.forEach(m => {

@@ -24,3 +24,13 @@ const f3 = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(D.toFiles
 const files = D.toFiles(p); files["scene/extra-zzz.json"] = JSON.stringify({ id: "zzz", name: "Extra", type: "cube", position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }); const r = D.fromFiles(files); assert.strictEqual(r.objects[r.objects.length - 1].name, "Extra");
 files["scene/bad.json"] = "{ nope"; assert.throws(() => D.fromFiles(files), /scene\/bad.json is not valid JSON/); assert.throws(() => D.fromFiles({}), /not a Play project folder/);
 console.log("project folder ok,", total, "files round-tripped");
+
+// extra script files, plugins and breakpoints live in the folder too
+{
+  const p = C.newProject("M", "game", "coins"); p.id = "abc123"; p.logic = Object.assign(p.logic || { mode: "script", script: "", graph: { nodes: [], wires: [], vars: [] }, ir: null }, { script: "when the game starts\n    log 1\n", modules: [{ name: "enemies", text: "when the game starts\n    log 2\n" }], breaks: ["main:2"] });
+  p.plugins = [{ name: "fx", code: 'Play.action("zap {x}", function(){});\n' }];
+  const f = D.toFiles(p); assert(f["logic/enemies.hum"] === "when the game starts\n    log 2\n", "module file");
+  assert(f["plugins/fx.js"].includes("zap"), "plugin file");
+  const q = D.fromFiles(f); assert.deepStrictEqual(q.logic.modules, p.logic.modules); assert.deepStrictEqual(q.logic.breaks, ["main:2"]); assert.deepStrictEqual(q.plugins, p.plugins);
+  assert(JSON.stringify(D.toFiles(q)) === JSON.stringify(f), "idempotent with modules and plugins");
+}

@@ -33,7 +33,7 @@
     arrived: { title: "When a vehicle reaches where it was sent", f: [["name", "Vehicle (blank = any)", "lit", ""]] },
     level: { title: "When a level starts", f: [["name", "Level", "lit", "Main"]] },
     click: { title: "When a button is clicked", f: [["name", "Button", "lit", "Play"]] },
-    message: { title: "When a message arrives", f: [["text", "Message", "lit", "go"]] }
+    message: { title: "When a message arrives", f: [["text", "Message", "lit", "go"], ["params", "Values it brings (comma separated)", "lit", ""]] }
   };
   var STMTS = {
     set: { title: "Set variable", cat: "Variables", f: [["name", "Variable", "name", "score"], ["value", "Value", "any", 0]] },
@@ -105,10 +105,15 @@
     loadGame: { title: "Load the saved game", cat: "Levels and saving", f: [["slot", "Slot", "name", "main"]] },
     remember: { title: "Remember a variable between plays", cat: "Levels and saving", f: [["name", "Variable", "name", "volume"]] },
     respawn: { title: "Respawn the player", cat: "Player", f: [] },
-    send: { title: "Send a message", cat: "Flow", f: [["text", "Message", "name", "go"]] },
+    send: { title: "Send a message", cat: "Flow", f: [["text", "Message", "name", "go"]].concat((function(){var r=[];for(var i=1;i<=16;i++)r.push(["arg"+i,"Value "+i,"any",""]);return r;})()) },
+    log: { title: "Write to the Console", cat: "Debug", f: [["level", "Kind (log, warn or error)", "name", "log"], ["value", "Value", "any", ""]] },
+    assert: { title: "Check that something is true (Console error if not)", cat: "Debug", f: [["cond", "Condition", "bool", true], ["text", "Message", "str", ""]] },
+    breakpoint: { title: "Breakpoint (pause the game here)", cat: "Debug", f: [] },
+    plugin: { title: "A plugin action", cat: "Plugins", f: [["name", "Action", "name", ""]].concat((function(){var r=[];for(var i=1;i<=16;i++)r.push(["arg"+i,"Value "+i,"any",""]);return r;})()) },
     timer: { title: "Start a timer", cat: "Flow", f: [["name", "Timer", "name", "alarm"], ["secs", "Seconds", "num", 10]] }
   };
   var FNS = {   // values
+    plugin: { title: "A plugin value", f: [["name", "Value", "name", ""]].concat((function(){var r=[];for(var i=1;i<=16;i++)r.push(["arg"+i,"Value "+i,"any",""]);return r;})()), type: "any" },
     has: { title: "Player has item", f: [["item", "Item", "str", "keycard"]], type: "bool" },
     wearing: { title: "Player wears outfit", f: [["item", "Outfit", "str", "guard"]], type: "bool" },
     inzone: { title: "Player is in area", f: [["obj", "Area", "obj", ""]], type: "bool" },
@@ -143,8 +148,9 @@
   var N = function (v) { return { t: "num", v: v }; }, T = function (v) { return { t: "str", v: v }; };
 
   // ---------------------------------------------------------------- Script text -> program
-  function compileScript(text, names) {
-    var errors = [], vars = [], handlers = [], objNames = (names || []).slice().sort(function (a, b) { return b.length - a.length; });
+  function compileScript(text, names, opts) {
+    var plugA = (opts && opts.actions) || [], plugV = (opts && opts.values) || [];
+    var errors = [], vars = [], handlers = [], tests = [], objNames = (names || []).slice().sort(function (a, b) { return b.length - a.length; });
     var lines = String(text || "").split(/\r?\n/).map(function (raw, i) {
       var s = raw.replace(/\t/g, "    "), ind = s.match(/^ */)[0].length; s = s.trim();
       if (!s || /^(note:|#|\/\/)/i.test(s)) return null;
@@ -172,6 +178,7 @@
       var atoms = [];
       var s = " " + src + " ", O = objRe();
       function take(re, mk) { s = s.replace(re, function () { var a = [].slice.call(arguments); atoms.push(mk(a)); return " §" + (atoms.length - 1) + "§ "; }); }
+      plugV.forEach(function (pat) { take(new RegExp(esc(pat).replace(/\\\{\w+\\\}/g, "(¶\\d+¶|[\\w.]+)"), "gi"), function (a) { var pf = { name: pat }; var ng = (pat.match(/\{\w+\}/g) || []).length; for (var i = 1; i <= ng && i <= 16; i++) pf["arg" + i] = plugArg(a[i], m, n); return { t: "fn", k: "plugin", f: pf }; }); });
       if (/^\s*list of /i.test(s)) { var lo = s.replace(/^\s*list of /i, ""), lf = {}; lo.split(",").forEach(function (a, i) { if (i < 16) lf["arg" + (i + 1)] = parseValue(a.trim(), m, n); }); return { t: "fn", k: "listof", f: lf }; }
       if (funcNames.length) take(new RegExp("\\b(" + funcNames.join("|") + ")\\(([^()]*)\\)", "gi"), function (a) { var cf = { name: a[1] }; (a[2] || "").split(",").forEach(function (x, i) { if (x.trim() && i < 16) cf["arg" + (i + 1)] = parseValue(x.trim(), m, n); }); return { t: "fn", k: "callf", f: cf }; });
       take(/\brandom item of (?:the )?(?:list )?(\w+)/gi, function (a) { return { t: "fn", k: "randitem", f: { list: a[1] } }; });
@@ -290,7 +297,14 @@
       if ((r = s.match(/^(?:fail|lose) the (?:mission|game)(?: with (.+))?$/i))) return { k: "fail", f: { text: r[1] ? V(r[1]) : T("Mission failed") } };
       if (/^alert the guards$/i.test(s)) return { k: "alert", f: {} };
       if (/^calm the guards(?: down)?$/i.test(s)) return { k: "calmDown", f: {} };
-      if ((r = s.match(/^send message (¶\d+¶|\w+)$/i))) return { k: "send", f: { text: plain(r[1], m) } };
+      if ((r = s.match(/^send message (¶\d+¶|\w+)(?: with (.+))?$/i))) { var sf = { text: plain(r[1], m) }; if (r[2]) r[2].split(",").forEach(function (a, i) { if (i < 16 && a.trim()) sf["arg" + (i + 1)] = V(a.trim()); }); return { k: "send", f: sf }; }
+      if ((r = s.match(/^(log|print|warn|error)\s+(.+)$/i))) { var lv = r[1].toLowerCase(); return { k: "log", f: { level: lv === "print" ? "log" : lv, value: V(r[2]) } }; }
+      if ((r = s.match(/^assert (.+?)(?: (?:with message|otherwise say|message) (.+))?$/i))) return { k: "assert", f: { cond: V(r[1]), text: r[2] ? V(r[2]) : T("") } };
+      if (/^(?:breakpoint|pause here|stop here)$/i.test(s)) return { k: "breakpoint", f: {} };
+      for (var pi = 0; pi < plugA.length; pi++) {
+        var pm = s.match(new RegExp("^" + esc(plugA[pi]).replace(/\\\{\w+\\\}/g, "(.+?)") + "$", "i"));
+        if (pm) { var pf = { name: plugA[pi] }; for (var pj = 1; pj < pm.length && pj <= 16; pj++) pf["arg" + pj] = plugArg(pm[pj], m, n); return { k: "plugin", f: pf }; }
+      }
       if ((r = s.match(/^start (?:a )?timer (¶\d+¶|\w+) for (.+?) seconds?$/i))) return { k: "timer", f: { name: plain(r[1], m), secs: V(r[2]) } };
       if ((r = s.match(/^(?:change the player's outfit to|dress the player as|dress the player in) (¶\d+¶|\w+)$/i))) return { k: "outfit", f: { name: plain(r[1], m) } };
       if ((r = s.match(new RegExp("^send (" + O + ") to (" + O + ")$", "i")))) return { k: "goto", f: { obj: OB(r[1]), target: OB(r[2]) } };
@@ -306,6 +320,7 @@
       err(n, "I did not understand: \"" + line.s + "\"");
       return null;
     }
+    function plugArg(x, m, n) { x = String(x).trim(); var c = canon(x.replace(/^the\s+/i, "")); if (objNames.indexOf(c) >= 0) return T(c); if (/^player$/i.test(x)) return T("player"); return parseValue(x, m, n); }
     function plain(tok, m) { var q = tok.match(/^¶(\d+)¶$/); return q ? m.strs[+q[1]] : tok; }
     function condOf(rest, n) { var m = mask(rest); return parseValue(m.s, m, n); }
 
@@ -320,16 +335,16 @@
         if ((r = s.match(/^(?:otherwise|else) if (.+)$/i)) || /^(?:otherwise|else)$/i.test(s)) { err(ln.n, "\"otherwise\" must come right after an \"if\"."); pos++; if (pos < lines.length && lines[pos].ind > ind) block(lines[pos].ind); continue; }
         pos++;
         if ((r = s.match(/^if (.+)$/i))) { out.push(ifChain(ln, r[1], ind)); continue; }
-        if ((r = s.match(/^for each (\w+) in (?:the )?(?:list )?(\w+)$/i))) { out.push({ k: "forEach", f: { name: r[1], list: r[2] }, body: sub(ind) }); continue; }
-        if ((r = s.match(/^repeat (.+?) times?$/i))) { var mm = mask(r[1]); var st = { k: "repeat", f: { n: parseValue(mm.s, mm, ln.n) }, body: sub(ind) }; out.push(st); continue; }
+        if ((r = s.match(/^for each (\w+) in (?:the )?(?:list )?(\w+)$/i))) { out.push({ k: "forEach", f: { name: r[1], list: r[2] }, body: sub(ind), line: ln.n }); continue; }
+        if ((r = s.match(/^repeat (.+?) times?$/i))) { var mm = mask(r[1]); var st = { k: "repeat", f: { n: parseValue(mm.s, mm, ln.n) }, body: sub(ind), line: ln.n }; out.push(st); continue; }
         var stmt = parseStmt(ln); if (pos < lines.length && lines[pos].ind > ind) { err(lines[pos].n, "This line is indented but nothing above it needs a block."); block(lines[pos].ind); }
-        if (stmt) out.push(stmt);
+        if (stmt) { stmt.line = ln.n; out.push(stmt); }
       }
       return out;
     }
     function sub(ind) { if (pos < lines.length && lines[pos].ind > ind) return block(lines[pos].ind); return []; }
     function ifChain(ln, cond, ind) {
-      var st = { k: "if", f: { cond: condOf(cond, ln.n) }, then: sub(ind), else: [] };
+      var st = { k: "if", f: { cond: condOf(cond, ln.n) }, then: sub(ind), else: [], line: ln.n };
       if (pos < lines.length && lines[pos].ind === ind) {
         var nx = lines[pos], r;
         if ((r = nx.s.match(/^(?:otherwise|else) if (.+)$/i))) { pos++; st.else = [ifChain(nx, r[1], ind)]; }
@@ -366,7 +381,7 @@
       if ((r = s.match(/^(?:the )?level (¶\d+¶|\w+) starts$/i))) return { k: "level", f: { name: plain(r[1], m) } };
       if ((r = s.match(/^(?:the )?(?:slider|switch|choice|setting|menu item) (¶\d+¶|\w+) (?:changes|is changed)$/i))) return { k: "change", f: { name: plain(r[1], m) } };
       if ((r = s.match(/^(?:the )?button (¶\d+¶|\w+) is (?:clicked|pressed)$/i))) return { k: "click", f: { name: plain(r[1], m) } };
-      if ((r = s.match(/^(?:the )?message (¶\d+¶|\w+) (?:arrives|is sent)$/i))) return { k: "message", f: { text: plain(r[1], m) } };
+      if ((r = s.match(/^(?:the )?message (¶\d+¶|\w+) (?:arrives|is sent)(?: with (.+))?$/i))) return { k: "message", f: { text: plain(r[1], m), params: r[2] ? r[2].replace(/\band\b/gi, ",").replace(/\s+/g, "").replace(/,+/g, ", ") : "" } };
       return undefined;
     }
     while (pos < lines.length) {
@@ -374,11 +389,13 @@
       if (ln.ind !== 0) { err(ln.n, "This line should not be indented."); pos++; continue; }
       var mset = ln.s.match(/^set (\w+) to (.+)$/i);
       if (mset) { vars.push({ name: mset[1], e: condOf(mset[2], ln.n) }); pos++; continue; }
+      var tm = ln.s.match(/^test (?:"([^"]*)"|\u201c([^\u201d]*)\u201d|(\w[\w ]*))$/i);
+      if (tm) { pos++; tests.push({ name: (tm[1] != null ? tm[1] : tm[2] != null ? tm[2] : tm[3]).trim(), line: ln.n, body: sub(0) }); continue; }
       var ev = parseEvent(ln); pos++;
-      if (ev) handlers.push({ ev: ev, body: sub(0) });
+      if (ev) handlers.push({ ev: ev, body: sub(0), line: ln.n });
       else { err(ln.n, ev === null ? "Start a block with \"when …\" or \"every … seconds\". (Lines inside a block must be indented.)" : "I did not understand this \"when\" line: \"" + ln.s + "\""); if (pos < lines.length && lines[pos].ind > 0) block(lines[pos].ind); }
     }
-    return { ir: { vars: vars, handlers: handlers }, errors: errors };
+    return { ir: { vars: vars, handlers: handlers, tests: tests }, errors: errors };
   }
 
   // ---------------------------------------------------------------- Flow (nodes and wires) <-> program
@@ -483,14 +500,41 @@
     return { nodes: nodes, wires: wires, vars: (ir.vars || []).map(function (v) { return { name: v.name, value: v.e && v.e.v !== undefined ? v.e.v : 0 }; }) };
   }
 
+  // ---- extra script files ("modules"): every file in logic/ runs together with the main Script
+  function joinSources(L) {
+    var parts = [{ file: "", text: L.script || "" }].concat((L.modules || []).map(function (m) { return { file: m.name, text: m.text || "" }; }));
+    var text = [], map = [];
+    parts.forEach(function (pt) { String(pt.text).split(/\r?\n/).forEach(function (ln, i) { text.push(ln); map.push({ file: pt.file, line: i + 1 }); }); });
+    return { text: text.join("\n"), map: map };
+  }
+  function eachStmt(list, fn) { (list || []).forEach(function (s) { fn(s); eachStmt(s.body, fn); eachStmt(s.then, fn); eachStmt(s.else, fn); }); }
+  function remapIr(ir, map) {
+    function at(n) { return map[n - 1] || { file: "", line: n }; }
+    function one(x) { if (x.line) { var a = at(x.line); x.line = a.line; if (a.file) x.file = a.file; } }
+    (ir.handlers || []).forEach(function (h) { one(h); eachStmt(h.body, one); });
+    (ir.tests || []).forEach(function (t) { one(t); eachStmt(t.body, one); });
+  }
+  // ---- plugins: JavaScript files that add your own actions and values. Only the quoted patterns are read here; the code itself runs in the game.
+  function pluginPatterns(project) {
+    var out = { actions: [], values: [] };
+    (project.plugins || []).forEach(function (pl) {
+      String(pl.code || "").replace(/Play\.(action|value)\(\s*(["'`])((?:\\.|(?!\2).)+?)\2/g, function (m, kind, q, pat) { (kind === "action" ? out.actions : out.values).push(pat); return m; });
+    });
+    return out;
+  }
   /** Turn a project's logic (Script text or Flow graph) into the program the engine runs. */
   function compileLogic(project) {
-    var L = project.logic; if (!L) return { ir: { vars: [], handlers: [] }, errors: [] };
+    var L = project.logic; if (!L) return { ir: { vars: [], handlers: [], tests: [] }, errors: [] };
     var names = (project.objects || []).map(function (o) { return o.name; }); (project.prefabs || []).forEach(function (a) { if (names.indexOf(a.name) < 0) names.push(a.name); });
-    return L.mode === "flow" ? graphToIr(L.graph || { nodes: [], wires: [] }) : compileScript(L.script || "", names);
+    if (L.mode === "flow") return graphToIr(L.graph || { nodes: [], wires: [] });
+    var po = pluginPatterns(project);
+    if (!(L.modules && L.modules.length)) return compileScript(L.script || "", names, po);
+    var j = joinSources(L), r = compileScript(j.text, names, po); remapIr(r.ir, j.map);
+    r.errors.forEach(function (e) { var a = j.map[e.line - 1]; if (a) { e.line = a.line; if (a.file) e.file = a.file; } });
+    return r;
   }
   function emptyLogic(mode) { return { mode: mode === "flow" ? "flow" : "script", script: "", graph: { nodes: [], wires: [], vars: [] }, ir: null }; }
 
-  var api = { EVENTS: EVENTS, STMTS: STMTS, FNS: FNS, SOUNDS: SOUNDS, COLORS: COLORS, compileScript: compileScript, graphToIr: graphToIr, irToGraph: irToGraph, compileLogic: compileLogic, emptyLogic: emptyLogic, fieldsOf: fieldsOf, defOf: defOf, inlineExpr: inlineExpr };
+  var api = { EVENTS: EVENTS, STMTS: STMTS, FNS: FNS, SOUNDS: SOUNDS, COLORS: COLORS, compileScript: compileScript, graphToIr: graphToIr, irToGraph: irToGraph, compileLogic: compileLogic, pluginPatterns: pluginPatterns, emptyLogic: emptyLogic, fieldsOf: fieldsOf, defOf: defOf, inlineExpr: inlineExpr };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.HLScript = api;
 })(typeof self !== "undefined" ? self : this);

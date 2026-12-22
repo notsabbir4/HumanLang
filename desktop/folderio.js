@@ -2,8 +2,8 @@
 const fs = require("fs");
 const path = require("path");
 
-const TEXT = /\.(json|hum|md|txt|obj|gltf)$/i;
-const MANAGED_DIRS = ["scene", "prefabs", "materials", "assets/files"], MANAGED_FILES = ["ui.json", "anim.json", "assets/index.json", "logic/main.hum", "logic/logic.json"];
+const TEXT = /\.(json|hum|js|md|txt|obj|gltf)$/i;
+const MANAGED_DIRS = ["scene", "prefabs", "materials", "assets/files", "plugins"], MANAGED_FILES = ["ui.json", "anim.json", "assets/index.json", "logic/main.hum", "logic/logic.json"];
 const MAX_FILE = 200 * 1024 * 1024;
 
 function safe(root, rel) {
@@ -33,6 +33,7 @@ function writeFiles(root, files, allPaths) {
   const keep = new Set(allPaths || Object.keys(files));
   const sweep = rel => { const full = safe(root, rel); if (!fs.existsSync(full)) return; for (const e of fs.readdirSync(full, { withFileTypes: true })) { const r = rel + "/" + e.name; if (e.isDirectory()) sweep(r); else if (e.isFile() && !keep.has(r) && /\.(json|png|jpe?g|webp|gif|wav|mp3|ogg|glb|gltf|obj|fbx|bin)$/i.test(e.name)) { fs.unlinkSync(path.join(full, e.name)); removed++; } } };
   MANAGED_DIRS.forEach(sweep);
+  try { const ld = safe(root, "logic"); if (fs.existsSync(ld)) for (const e of fs.readdirSync(ld, { withFileTypes: true })) { const r = "logic/" + e.name; if (e.isFile() && /\.hum$/i.test(e.name) && !keep.has(r)) { fs.unlinkSync(path.join(ld, e.name)); removed++; } } } catch (e) { }
   MANAGED_FILES.forEach(rel => { if (!keep.has(rel)) { const full = safe(root, rel); if (fs.existsSync(full)) { fs.unlinkSync(full); removed++; } } });
   return { wrote, removed };
 }

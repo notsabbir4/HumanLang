@@ -16,6 +16,7 @@ import { openAnimEditor } from "./animeditor.js";
 import * as GN from "./geonodes.js";
 import * as CV from "./curves.js";
 import { installFolderProjects } from "./folderproj.js";
+import { installDebugger } from "./debugger.js";
 import { Landscape } from "./landscape.js";
 import { Modeler, toMesh, booleanOp, applyScale, originToCenter, exportOBJ, nextRev } from "./modeler.js";
 const HS = () => self.HLScript;
@@ -171,7 +172,7 @@ function openProject(p, fresh) {
   stopEverything(); if (S.modeler && S.modeler.active) S.modeler.exit(true); S.modeler = null; if (S.landscape && S.landscape.active) S.landscape.exit(true); S.landscape = null;
   if (S.stage) { S.stage.dispose(); S.stage = null; $("#stage").innerHTML = ""; }
   closeModal();
-  S.project = p; S.sel = null; S.multi = new Set(); S.time = 0; S.camView = false; S.selKey = null; S.undo = []; S.redo = []; S.cur = JSON.stringify(strip(p)); S.tab = "object"; S.playing = false;
+  S.pluginsOk = false; S.project = p; S.sel = null; S.multi = new Set(); S.time = 0; S.camView = false; S.selKey = null; S.undo = []; S.redo = []; S.cur = JSON.stringify(strip(p)); S.tab = "object"; S.playing = false;
   document.body.dataset.screen = "editor"; document.body.dataset.kind = p.kind;
   $("#gate").hidden = true; $("#app").hidden = false;
   $("#app").dataset.kind = p.kind;
@@ -487,6 +488,7 @@ function buildChrome() {
     menu("", addItems, { cls: "tmenu", title: "Add shapes, lights, characters, terrain and more", html: icon(ICO.plus, 19) + "<span>Add <i class=\"caret\">▼</i></span>" }),
     movie ? null : h("button", { class: "tbtn", id: "b-ui", title: "Menus, buttons and the on-screen display", html: icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h10"/>', 19) + "<span>Menus</span>", onclick: () => openUIDesigner({ S, h, commit, pickFile, readDataURL, uid: C.uid }) }),
     movie ? null : h("button", { class: "tbtn", id: "b-logic", title: "Write the rules of your game", html: icon('<path d="M8 6l-6 6 6 6M16 6l6 6-6 6"/>', 19) + "<span>" + (p.logic && p.logic.mode === "flow" ? "Flow" : "Script") + "</span>", onclick: () => { S.lgTab = "logic"; if (document.body.classList.contains("nobottom")) toggleBottom(); else buildBottom(); } }),
+    movie ? null : h("button", { class: "tbtn", id: "b-console", title: "Console and debugger: messages, errors, variables, profiler, tests (press the backtick key while playing)", html: icon('<path d="M4 5h16v14H4zM7 10l3 2-3 2M12 15h5"/>', 19) + "<span>Console</span>", onclick: () => { if (S.playing) DBG.open(); else { S.lgTab = "console"; if (document.body.classList.contains("nobottom")) toggleBottom(); else buildBottom(); } } }),
     h("span", { class: "kindbadge " + p.kind }, movie ? "Movie" : "Game"),
     h("span", { class: "grow" }),
     movie ? h("button", { class: "playbtn render", id: "b-render", title: "Render your movie to a video file", onclick: () => renderDialog("video"), html: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg>Render movie' })
@@ -1329,6 +1331,8 @@ function togglePlay() {
   if (S.project.kind !== "game") return;
   const st = S.stage;
   if (S.playing) { S.playing = false; st.stopPlay(); document.body.classList.remove("playing"); S.orbit.enabled = true; select(S.sel); resize(); return; }
+  if ((S.project.plugins || []).length && !S.pluginsOk) { if (!confirm("This game has plugins: JavaScript code (" + S.project.plugins.map(x => x.name + ".js").join(", ") + ") that can do anything JavaScript can. Only run it if you wrote it or trust where this project came from.\n\nRun the plugins?")) return; S.pluginsOk = true; }
+  st.pluginsAllowed = !!S.pluginsOk;
   const lr = prepareLogic(); if (lr.errors && lr.errors.length) toast("Your " + (S.project.logic.mode === "flow" ? "Flow" : "Script") + " has " + lr.errors.length + " problem(s). The game still runs; fix them in the " + (S.project.logic.mode === "flow" ? "Flow" : "Script") + " panel.", 6000);
   S.playing = true; document.body.classList.add("playing"); S.tc.detach(); S.orbit.enabled = false; st.useEditCamera();
   if (!S.project.objects.some(o => o.behaviour && o.behaviour.kind === "player")) toast("No Player yet. Select an object, open Behaviour and choose Player.", 5000);
@@ -1384,6 +1388,7 @@ function buildBottom() {
 }
 // ---------------------------------------------------------------- game rules: Script and Flow
 const SNIPS = [
+  ["Debug", [["Write to the Console", 'log "hello"'], ["Check something (assert)", 'assert score is at least 0 with message "score went negative"'], ["Breakpoint", 'breakpoint'], ["A test", 'test "my test"\n    set score to 5\n    assert score is 5']]],
   ["When…", [["The game starts", 'when the game starts\n    show message "Go!" for 3 seconds'], ["The player touches…", 'when the player touches {obj}\n    show message "Touched!" for 2 seconds'], ["The player uses… (F)", 'when the player uses {obj}\n    show message "You used it." for 2 seconds'], ["A character is eliminated", 'when {obj} is eliminated\n    show message "Down!" for 2 seconds'], ["A guard sees the player", 'when a guard sees the player\n    show message "Spotted!" for 2 seconds'], ["The player enters an area", 'when the player enters {obj}\n    show message "You are in the area." for 2 seconds'], ["Every few seconds", 'every 5 seconds\n    show message "Tick" for 1 seconds'], ["A key is pressed", 'when the key G is pressed\n    show message "You pressed G." for 1 seconds'], ["A timer ends", 'when timer "alarm" ends\n    show message "Time is up!" for 2 seconds'], ["The player reaches the exit", 'when the player reaches the exit\n    win the mission'], ["Something is destroyed", 'when {obj} is destroyed\n    add 1 to score'], ["The player is hurt", 'when the player is hurt\n    play sound hurt'], ["The player dies", 'when the player dies\n    fail the mission with "You died"']]],
   ["Do…", [["Show a message", 'show message "Hello!" for 3 seconds'], ["Add an objective", 'add objective "Do something"'], ["Complete an objective", 'complete objective "Do something"'], ["Give an item", 'give the player "keycard"'], ["Open a door", 'open {obj}'], ["Move something", 'move {obj} by 0, 2, 0 over 1 seconds'], ["Hide / remove something", 'remove {obj}'], ["Teleport the player", 'teleport the player to {obj}'], ["Change the outfit", 'change the player\'s outfit to guard'], ["Alert the guards", 'alert the guards'], ["Send a guard", 'send {obj} to {obj}'], ["Start a timer", 'start timer "alarm" for 10 seconds'], ["Set a variable", 'set score to 0'], ["Add to a variable", 'add 1 to score'], ["If … otherwise", 'if the player has "keycard"\n    show message "You have it."\notherwise\n    show message "You need the keycard."'], ["Repeat", 'repeat 3 times\n    wait 1 seconds'], ["Wait", 'wait 2 seconds'], ["Damage something", 'damage {obj} by 25'], ["Heal the player", 'heal the player by 30'], ["Spawn a copy", 'spawn {obj} at {obj}'], ["Show a variable", 'show score on the screen'], ["Win the mission", 'win the mission with "Well done!"'], ["Fail the mission", 'fail the mission with "Mission failed"']]]
 ];
@@ -1410,6 +1415,11 @@ DO:    damage X by 25 / heal the player by 30 / set health of X to 100 / spawn X
 VALUES: numbers, "text", true / false, variables, + - * /, is / is not / is more than / is less than / is at least / is at most, and, or, not
        the player has "item"    the player is wearing "outfit"    the player is in X    distance from the player to X    X is eliminated
        objective "text" is done    all objectives are done    health of X    health of the player    the number of "Zombie" (how many objects have a name starting like that)    the guards are alerted    suspicion    time    random from 1 to 6    the player x
+
+DEBUG:  log "text" (or warn / error)     assert score is more than 0 with message "why"     breakpoint (pauses the game; open the Console with the backtick key)
+        Click a line number in the editor to put a breakpoint there. test "name" followed by steps and assert lines makes a test; run them from Console > Tests.
+        send message "hit" with 5, 7      when the message "hit" arrives with damage and who (messages can carry values)
+        Extra files: "+ New file" above the editor. Every file runs together with the main Script, and errors name the file and line.
 
 Names of objects must match the Outliner. Put "note: ..." at the start of a line for a comment.
 
@@ -1441,11 +1451,15 @@ function buildLogicPanel(b) {
   const p = S.project, L = p.logic = p.logic || { mode: "script", script: "", graph: { nodes: [], wires: [], vars: [] }, ir: null }; const flow = L.mode === "flow"; S.lgTab = S.lgTab || "logic";
   const tabs = h("div", { class: "lg-tabs" },
     h("button", { class: "lgt" + (S.lgTab === "logic" ? " on" : ""), type: "button", onclick: () => { S.lgTab = "logic"; buildBottom(); } }, flow ? "◇ Flow" : "✎ Script", h("i", {}, flow ? "blocks and wires" : "write HumanLang")),
-    h("button", { class: "lgt" + (S.lgTab === "code" ? " on" : ""), type: "button", onclick: () => { S.lgTab = "code"; buildBottom(); } }, "Code view", h("i", {}, "see it as a .hum file")), h("span", { class: "grow" }),
+    h("button", { class: "lgt" + (S.lgTab === "code" ? " on" : ""), type: "button", onclick: () => { S.lgTab = "code"; buildBottom(); } }, "Code view", h("i", {}, "see it as a .hum file")),
+    h("button", { class: "lgt" + (S.lgTab === "console" ? " on" : ""), type: "button", onclick: () => { S.lgTab = "console"; buildBottom(); } }, "Console", h("i", {}, "errors, tests, profiler")),
+    h("button", { class: "lgt" + (S.lgTab === "plugins" ? " on" : ""), type: "button", onclick: () => { S.lgTab = "plugins"; buildBottom(); } }, "Plugins", h("i", {}, "your own JavaScript")), h("span", { class: "grow" }),
     flow ? h("button", { class: "btn sm", type: "button", title: "Go back to writing Script", onclick: useScript }, "Use Script instead") : h("button", { class: "btn sm", type: "button", title: "Turn your Script into blocks and wires", onclick: convertToFlow }, "Convert to Flow"),
     h("button", { class: "btn sm", type: "button", onclick: () => modal("Play Script guide", h("pre", { class: "help-pre" }, SCRIPT_HELP), [["Close", closeModal]]) }, "Guide"));
   b.append(tabs); const body = h("div", { class: "lg-body" }); b.append(body);
   if (S.lgTab === "code") { codePanel(body); return; }
+  if (S.lgTab === "plugins") { pluginPanel(body); return; }
+  if (S.lgTab === "console") { body.style.padding = "0"; DBG.view(body, { tab: S.dbgTab || "log" }); return; }
   if (flow) { ensureGraph(p); const host = h("div", { class: "flow-host" }); body.append(host); S.flow = mountFlow(host, { graph: () => p.logic.graph, names: logicNames, onChange: () => { commit("flow"); } }); }
   else scriptPanel(body);
 }
@@ -1455,10 +1469,62 @@ function codePanel(body) {
     h("div", { class: "row" }, h("button", { class: "btn sm", onclick: exportHL }, "Download .hum"), h("button", { class: "btn sm", onclick: () => { navigator.clipboard && navigator.clipboard.writeText(code.value).then(() => toast("Copied.", 1500)); } }, "Copy"), h("button", { class: "btn sm", onclick: exportGame }, "Export game page (.html)"))), code));
   S.codeBox = code; refreshTimeline();
 }
+function jumpToScript(file, line) {
+  if (S.playing) togglePlay(); S.lgTab = "logic"; S.scFile = file || ""; if (S.project.logic && S.project.logic.mode === "flow") { toast("This is a Flow. Switch to Script to see the line.", 3000); return; }
+  if (document.body.classList.contains("nobottom")) toggleBottom(); else buildBottom();
+  const ta = $("#sc-edit"); if (!ta || !line) return; const ls = ta.value.split("\n"); let a = 0; for (let i = 0; i < line - 1; i++) a += (ls[i] || "").length + 1; ta.focus(); ta.setSelectionRange(a, a + (ls[line - 1] || "").length);
+}
+async function runTests() {
+  if (S.project.kind !== "game") return null;
+  if (!S.playing) { togglePlay(); await new Promise(r => setTimeout(r, 500)); }
+  const L = S.stage && S.stage.logic; if (!L) { toast("Tests need a game with a Player. Add one in the Behaviour tab.", 5000); return null; }
+  DBG.open(true, "tests"); const T = L.startTests(); if (!T) return null;
+  while (T.running && S.playing) await new Promise(r => setTimeout(r, 100));
+  return T.results;
+}
+const PLUGIN_STARTER = `// A plugin adds your own actions and values to the Script. It is plain JavaScript.
+// Use it in your Script like:   shake the camera by 0.5
+Play.action("shake the camera by {amount}", function* (ctx, a) {
+  const cam = ctx.stage.camera, home = cam.position.clone();
+  for (let t = 0; t < 0.4; t += 0.03) { cam.position.set(home.x + (Math.random() - 0.5) * a.amount, home.y + (Math.random() - 0.5) * a.amount, home.z); yield 0.03; }
+  cam.position.copy(home);
+});
+// A value:   set far to the height of Crate
+Play.value("the height of {name}", function (ctx, a) {
+  const o = ctx.object(a.name); return o ? o.g.position.y : 0;
+});
+// Run every frame (dt is seconds):  Play.onFrame(function (dt, ctx) { ... });
+// ctx has: say(text, secs)  log(x)  warn(x)  error(x)  get(var)  set(var, value)  object(name)  objects(name)
+//          player.position  player.teleport(x,y,z)  send(message, ...values)  time  sound(name)  stage  THREE
+`;
+function pluginPanel(body) {
+  const p = S.project, list = p.plugins || []; if (S.plugin && !list.some(x => x.name === S.plugin)) S.plugin = "";
+  const cur = list.find(x => x.name === S.plugin) || list[0]; if (cur) S.plugin = cur.name;
+  const fix = n => (n || "").trim().replace(/\.js$/i, "").replace(/[^\w-]+/g, "-");
+  const bar = h("div", { class: "sc-files" }, ...list.map(x => h("button", { type: "button", class: x === cur ? "on" : "", onclick: () => { S.plugin = x.name; buildBottom(); } }, x.name + ".js")),
+    h("button", { type: "button", onclick: () => { const n = fix(prompt("Name of the plugin:", "effects")); if (!n) return; if (list.some(x => x.name.toLowerCase() === n.toLowerCase())) { toast("There is already a plugin with that name.", 3000); return; } (p.plugins = p.plugins || []).push({ name: n, code: PLUGIN_STARTER }); S.plugin = n; commit("plugin"); buildBottom(); } }, "+ New plugin"),
+    cur ? h("button", { type: "button", onclick: () => { const n = fix(prompt("New name:", cur.name)); if (!n || n === cur.name) return; cur.name = n; S.plugin = n; commit("plugin"); buildBottom(); } }, "Rename") : null,
+    cur ? h("button", { type: "button", onclick: () => { if (!confirm("Delete the plugin " + cur.name + ".js?")) return; p.plugins = list.filter(x => x !== cur); if (!p.plugins.length) delete p.plugins; S.plugin = ""; commit("plugin"); buildBottom(); } }, "Delete") : null);
+  if (!cur) { body.append(h("div", { class: "gp" }, h("div", { class: "gp-l" }, h("h3", {}, "Plugins: your own actions, written in JavaScript"), h("p", { class: "muted" }, "When the Script has no word for what you want, write it yourself. A plugin adds new lines you can use in the Script, for example “shake the camera by 0.5”, and new values. Plugins can do anything JavaScript can do, and they are saved in the project folder as plugins/<name>.js."), h("div", { class: "row" }, h("button", { class: "btn pri", onclick: () => { (p.plugins = p.plugins || []).push({ name: "effects", code: PLUGIN_STARTER }); S.plugin = "effects"; commit("plugin"); buildBottom(); } }, "Start a plugin with an example"))))); return; }
+  const ta = h("textarea", { id: "pl-edit", spellcheck: false, "aria-label": "Plugin code", style: "flex:1;min-height:0;width:100%;resize:none;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--field);color:inherit;border:0;padding:8px" }), msg = h("div", { class: "sc-probs", style: "padding:4px 8px" });
+  ta.value = cur.code || "";
+  const check = () => { msg.innerHTML = ""; try { new Function("Play", "THREE", ta.value); const pt = HS().pluginPatterns(p); msg.append(h("div", { class: "ok" }, "✔ No syntax problems. Actions: " + (pt.actions.join(" | ") || "none") + (pt.values.length ? "   Values: " + pt.values.join(" | ") : ""))); } catch (e) { msg.append(h("div", { class: "pr" }, "Problem: " + e.message)); } };
+  let t = null; ta.addEventListener("input", () => { cur.code = ta.value; check(); clearTimeout(t); t = setTimeout(() => commit("plugin"), 500); });
+  ta.addEventListener("keydown", e => { if (e.key === "Tab") { e.preventDefault(); const a = ta.selectionStart; ta.value = ta.value.slice(0, a) + "  " + ta.value.slice(ta.selectionEnd); ta.selectionStart = ta.selectionEnd = a + 2; ta.dispatchEvent(new Event("input")); } e.stopPropagation(); });
+  body.append(h("div", { style: "display:flex;flex-direction:column;min-height:0;height:100%" }, bar, ta, msg)); check();
+}
 function scriptPanel(body) {
-  const L = S.project.logic, ta = h("textarea", { id: "sc-edit", spellcheck: false, "aria-label": "Play Script", placeholder: 'when the game starts\n    show message "Hello!" for 3 seconds' }), gut = h("div", { class: "sc-gut", "aria-hidden": "true" }), probs = h("div", { class: "sc-probs" });
-  ta.value = L.script || "";
+  const L = S.project.logic, curMod = () => S.scFile ? (L.modules || []).find(m => m.name === S.scFile) : null; if (S.scFile && !curMod()) S.scFile = "";
+  const getText = () => curMod() ? curMod().text : (L.script || ""), setText = t => { if (curMod()) curMod().text = t; else L.script = t; };
+  const bkey = n => (S.scFile || "main") + ":" + n, ta = h("textarea", { id: "sc-edit", spellcheck: false, "aria-label": "Play Script", placeholder: 'when the game starts\n    show message "Hello!" for 3 seconds' }), gut = h("div", { class: "sc-gut", "aria-hidden": "true" }), probs = h("div", { class: "sc-probs" });
+  ta.value = getText();
   const names = h("div", { class: "sc-names" });
+  const fileBar = h("div", { class: "sc-files" },
+    h("button", { type: "button", class: S.scFile ? "" : "on", onclick: () => { S.scFile = ""; buildBottom(); } }, "Script"),
+    ...(L.modules || []).map(m => h("button", { type: "button", class: S.scFile === m.name ? "on" : "", title: "Another file of your game rules. It runs together with the main Script.", onclick: () => { S.scFile = m.name; buildBottom(); } }, m.name + ".hum")),
+    h("button", { type: "button", title: "Add another file for your rules (for example enemies, or ui)", onclick: () => { const n = (prompt("Name of the new file (letters and numbers):", "enemies") || "").trim().replace(/\.hum$/i, "").replace(/[^\w-]+/g, "-"); if (!n) return; if (n.toLowerCase() === "main" || (L.modules || []).some(m => m.name.toLowerCase() === n.toLowerCase())) { toast("There is already a file with that name.", 3000); return; } (L.modules = L.modules || []).push({ name: n, text: "" }); S.scFile = n; commit("script"); buildBottom(); } }, "+ New file"),
+    curMod() ? h("button", { type: "button", onclick: () => { const n = (prompt("New name:", S.scFile) || "").trim().replace(/\.hum$/i, "").replace(/[^\w-]+/g, "-"); if (!n || n === S.scFile) return; if (n.toLowerCase() === "main" || L.modules.some(m => m.name.toLowerCase() === n.toLowerCase())) { toast("There is already a file with that name.", 3000); return; } curMod().name = n; S.scFile = n; commit("script"); buildBottom(); } }, "Rename") : null,
+    curMod() ? h("button", { type: "button", onclick: () => { if (!confirm("Delete the file " + S.scFile + ".hum and everything in it?")) return; L.modules = L.modules.filter(m => m !== curMod()); if (!L.modules.length) delete L.modules; S.scFile = ""; commit("script"); buildBottom(); } }, "Delete") : null);
   const insert = text => {
     const v = ta.value, pos = ta.selectionStart, ls = v.lastIndexOf("\n", pos - 1) + 1, le = v.indexOf("\n", pos); const line = v.slice(ls, le < 0 ? v.length : le), top = /^(when|every)\b/i.test(text), ind = line.match(/^ */)[0], opens = /^\s*(when|every|if|otherwise|else|repeat)\b/i.test(line);
     const sel = logicNames()[Math.max(0, S.project.objects.findIndex(o => o.id === S.sel))] || "Object", objn = S.sel && obj() ? obj().name : "Object"; let t = text.replace(/\{obj\}/g, objn);
@@ -1468,19 +1534,19 @@ function scriptPanel(body) {
   };
   const insertName = n => { const a = ta.selectionStart; ta.value = ta.value.slice(0, a) + n + ta.value.slice(ta.selectionEnd); ta.selectionStart = ta.selectionEnd = a + n.length; ta.focus(); onEdit(); };
   function check() {
-    const r = HS().compileScript(ta.value, logicNames()); probs.innerHTML = ""; const bad = new Set(r.errors.map(e => e.line));
-    if (!r.errors.length) probs.append(h("div", { class: "ok" }, ta.value.trim() ? "✔ No problems. " + r.ir.handlers.length + " block" + (r.ir.handlers.length === 1 ? "" : "s") + " ready." : "Write your first block, or click a piece on the left."));
-    r.errors.slice(0, 8).forEach(e => probs.append(h("button", { type: "button", class: "pr", onclick: () => { const ls = ta.value.split("\n"); let a = 0; for (let i = 0; i < e.line - 1; i++) a += ls[i].length + 1; ta.focus(); ta.setSelectionRange(a, a + (ls[e.line - 1] || "").length); } }, "Line " + e.line + ": " + e.msg)));
+    setText(ta.value); const r = HS().compileLogic(S.project); probs.innerHTML = ""; const mine = e => (e.file || "") === (S.scFile || ""), bad = new Set(r.errors.filter(mine).map(e => e.line)), brk = new Set(L.breaks || []);
+    if (!r.errors.length) probs.append(h("div", { class: "ok" }, (L.script || "").trim() || (L.modules || []).length ? "✔ No problems. " + r.ir.handlers.length + " block" + (r.ir.handlers.length === 1 ? "" : "s") + (r.ir.tests && r.ir.tests.length ? " and " + r.ir.tests.length + " test" + (r.ir.tests.length === 1 ? "" : "s") : "") + " ready." : "Write your first block, or click a piece on the left."));
+    r.errors.slice(0, 8).forEach(e => probs.append(h("button", { type: "button", class: "pr", onclick: () => { if ((e.file || "") !== (S.scFile || "")) { S.scFile = e.file || ""; buildBottom(); } jumpToScript(e.file || "", e.line); } }, (e.file ? e.file + ".hum " : "") + "Line " + e.line + ": " + e.msg)));
     if (r.errors.length > 8) probs.append(h("div", { class: "muted" }, "…and " + (r.errors.length - 8) + " more."));
-    gut.innerHTML = ""; ta.value.split("\n").forEach((_, i) => gut.append(h("div", { class: bad.has(i + 1) ? "bad" : "" }, String(i + 1)))); gut.scrollTop = ta.scrollTop;
+    gut.innerHTML = ""; ta.value.split("\n").forEach((_, i) => gut.append(h("div", { class: (bad.has(i + 1) ? "bad " : "") + (brk.has(bkey(i + 1)) ? "bp" : ""), title: "Click to " + (brk.has(bkey(i + 1)) ? "remove" : "add") + " a breakpoint on this line", onclick: () => { const k = bkey(i + 1), a = L.breaks = L.breaks || [], j = a.indexOf(k); if (j >= 0) a.splice(j, 1); else a.push(k); if (!a.length) delete L.breaks; commit("breaks"); check(); } }, String(i + 1)))); gut.scrollTop = ta.scrollTop;
   }
-  let t = null; function onEdit() { L.script = ta.value; check(); clearTimeout(t); t = setTimeout(() => commit("script"), 400); }
+  let t = null; function onEdit() { setText(ta.value); check(); clearTimeout(t); t = setTimeout(() => commit("script"), 400); }
   ta.addEventListener("input", onEdit); ta.addEventListener("scroll", () => { gut.scrollTop = ta.scrollTop; });
   ta.addEventListener("keydown", e => { if (e.key === "Tab") { e.preventDefault(); const a = ta.selectionStart; ta.value = ta.value.slice(0, a) + "    " + ta.value.slice(ta.selectionEnd); ta.selectionStart = ta.selectionEnd = a + 4; onEdit(); } e.stopPropagation(); });
   const pal = h("div", { class: "sc-pal" }); SNIPS.forEach(g => { pal.append(h("div", { class: "sc-h" }, g[0])); g[1].forEach(sn => pal.append(h("button", { type: "button", onclick: () => insert(sn[1]) }, sn[0]))); });
   const chips = h("div", { class: "sc-chips" }); logicNames().slice(0, 60).forEach(n => chips.append(h("button", { type: "button", title: "Insert this name", onclick: () => insertName(n) }, n)));
   names.append(h("div", { class: "sc-h" }, "Objects (click to insert a name)"), chips);
-  body.append(h("div", { class: "sc" }, pal, h("div", { class: "sc-ed" }, gut, ta), h("div", { class: "sc-side" }, h("div", { class: "sc-h" }, "Problems"), probs, names)));
+  body.append(h("div", { class: "sc" }, pal, h("div", { class: "sc-edwrap" }, fileBar, h("div", { class: "sc-ed" }, gut, ta)), h("div", { class: "sc-side" }, h("div", { class: "sc-h" }, "Problems"), probs, names)));
   check();
 }
 function refreshLogicNames() { if (S.lgTab !== "code" && S.project.kind === "game" && S.project.logic && S.project.logic.mode === "script") { const ch = $(".sc-chips"); if (ch) { ch.innerHTML = ""; logicNames().slice(0, 60).forEach(n => ch.append(h("button", { type: "button", onclick: () => { const ta = $("#sc-edit"); if (ta) { const a = ta.selectionStart; ta.value = ta.value.slice(0, a) + n + ta.value.slice(ta.selectionEnd); ta.dispatchEvent(new Event("input")); ta.focus(); } } }, n))); } } }
@@ -1789,7 +1855,7 @@ function loop() {
   if (st && !st.playing && document.body.dataset.screen === "editor") { if (S.orbit) S.orbit.update(); const now = performance.now(); st.tickAnim(Math.min(0.1, (now - (S._lt || now)) / 1000)); S._lt = now; if (st.dirty) st.render(); } else S._lt = 0;
   requestAnimationFrame(loop);
 }
-let FP = null;
+let FP = null, DBG = null;
 function folderHooks() {
   return { toast, strip, confirmLeave, validate: C.validate, uid: C.uid, setState: t => { const e = $("#savestate"); if (e) e.textContent = t; },
     open: (p, keep) => { S._keepFolder = !!keep; try { openProject(p, !keep); if (keep) { const st = S.stage; if (keep.cam) { st.editCam.position.fromArray(keep.cam); S.orbit.target.fromArray(keep.target); S.orbit.update(); } if (keep.sel && S.project.objects.some(o => o.id === keep.sel)) select(keep.sel); if (keep.tab) { S.tab = keep.tab; refreshInspector(); } st.invalidate(); } } finally { S._keepFolder = false; } },
@@ -1798,6 +1864,7 @@ function folderHooks() {
 }
 function boot() {
   FP = installFolderProjects(S, folderHooks());
+  DBG = installDebugger(S, { names: logicNames, jump: jumpToScript, runTests });
   if (FP) { const b = $("#b-open"); if (b && !$("#b-openfolder")) { const c = b.cloneNode(true); c.id = "b-openfolder"; c.lastChild.textContent = " Open project folder"; c.onclick = () => FP.openFolder(); b.after(c); } }
   $("#b-new").onclick = () => gatePane("new"); $("#b-new2").onclick = () => gatePane("new"); $("#b-open").onclick = openFileDialog;
   $$(".g-nav[data-pane]").forEach(b => b.onclick = () => gatePane(b.dataset.pane));
@@ -1816,4 +1883,4 @@ function boot() {
 }
 boot();
 window.__studioApi = { addProcedural,  makeAsset, placeAsset,  landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
-window.__studioApi.folder = FP;
+window.__studioApi.folder = FP; window.__studioApi.debug = { open: (on, tab) => DBG.open(on, tab), runTests, jump: jumpToScript, logic: () => S.stage && S.stage.logic, last: () => S.lastDbg };

@@ -260,3 +260,31 @@ File > **Save project as a folder...** turns a project into plain files you can 
 - `hlplay.json`: project settings. `README.md`: a short note about the layout.
 
 While a folder is open, Play saves into it by itself, rewriting only the files that changed. If you edit a file outside Play, Play reloads it. If a file is broken (bad JSON), Play shows the problem and stops saving until you fix it, so it never overwrites your edit. Files Play does not know about, and `.git`, are left alone. File > "Stop saving to the folder" goes back to normal saving. This is desktop-app only.
+
+
+## Console, debugger, tests, extra files and plugins (desktop app and web)
+
+**Console.** Press the backtick key (the one under Esc) while the game plays, or click Console in the top bar. After you stop, the Console tab in the Logic panel shows the last run.
+- Messages: `log "text"` (also `warn` and `error`) in your Script. Runtime problems appear here with the line that caused them (for example "Dividing by zero gives 0", "There is no function called X", "There is no object called X"). Nothing is hidden in the browser console any more.
+- `assert score is at least 0 with message "score went negative"` writes an error if the check fails and the game keeps going.
+- **Command line** at the bottom: type a step (`set score to 5`, `show message "Hi" for 2 seconds`) or a value (`score`, `length of enemies`) and press Enter. `help` lists the rest.
+- **Variables** tab: every variable right now (and the function's own ones while paused).
+- **Profiler** tab: how long each block of your Script takes (times run, total, average, worst), logic time per frame, draw calls and triangles.
+
+**Breakpoints.** Click a line number in the Script editor to put a red dot there, or write `breakpoint` as a step. When the game reaches it, it pauses and the Console shows the lines around it and the variables. Continue runs on, Step runs one line, and Pause freezes the whole game at any time (Step then moves one frame).
+
+**Tests.** Write `test "name"` followed by steps and `assert` lines. Console > Tests > Run all tests starts the game, runs each test from a fresh set of variables (a bit faster than normal speed) and shows pass or fail with the line. A failed assert or a runtime error fails the test.
+
+**Messages with values.** `send message "hit" with 5, 7` and `when the message "hit" arrives with damage and who` (the names are yours to choose).
+
+**Extra script files.** "+ New file" above the Script editor adds more files (enemies, ui...). All of them run together with the main Script, and errors name the file and line. In a project folder they are `logic/<name>.hum`.
+
+**Plugins (JavaScript).** Logic panel > Plugins. A plugin adds your own lines and values to the Script:
+```
+Play.action("shake the camera by {amount}", function* (ctx, a) { ... yield 0.03; ... });
+Play.value("the height of {name}", function (ctx, a) { return ctx.object(a.name).g.position.y; });
+Play.onFrame(function (dt, ctx) { ... });
+```
+`ctx` gives `say, log, warn, error, get, set, object, objects, player, send, time, sound, stage` and `THREE`. An action that is a generator can `yield seconds` to wait. The Script editor understands your patterns without running the code. Plugins can do anything JavaScript can do, so Play asks before running a project's plugins. In a project folder they are `plugins/<name>.js`.
+
+Limits: tests run inside the live game (objects are not reset between tests), a breakpoint pauses before the line runs, and plugins are JavaScript only (no downloading packages).

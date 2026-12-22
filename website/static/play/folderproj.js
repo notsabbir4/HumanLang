@@ -45,8 +45,8 @@ export function installFolderProjects(S, H) {
     let files; try { files = await FS.read(f.dir); } catch (e) { return; }
     const d = PD.diff(f.files, files); if (!d.changed.length && !d.removed.length) return;
     // only the script changed: the quick path, nothing else is rebuilt
-    if (d.removed.length === 0 && d.changed.every(k => k === "logic/main.hum") && S.project.logic) {
-      f.files = files; S.project.logic.script = String(files["logic/main.hum"] || ""); H.scriptChanged(); toast("Script reloaded from main.hum", 1800); return;
+    if (d.changed.concat(d.removed).every(k => /^logic\/[^/]+\.hum$/.test(k)) && S.project.logic) {
+      f.files = files; const L = S.project.logic; L.script = String(files["logic/main.hum"] || ""); const mods = PD.scriptModules(files); if (mods.length) L.modules = mods; else delete L.modules; H.scriptChanged(); toast("Script files reloaded", 1800); return;
     }
     try {
       const p = PD.fromFiles(files); H.validate(p); p.id = p.id || S.project.id;

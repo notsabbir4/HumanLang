@@ -23,7 +23,9 @@ export class Logic {
     const SS = this.P.settings; this.pmax = SS.playerHealth > 0 ? SS.playerHealth : 0; this.php = this.pmax; this.gunT = 0; this.weapon = !!SS.weapon;
     this.P.objects.forEach(o => { if (o.behaviour && o.behaviour.health > 0 && o.behaviour.kind !== "npc") this.hp.set(o.id, { hp: o.behaviour.health, max: o.behaviour.health }); });
     this.funcs = new Map(); this.ir.handlers.forEach(h => { if (h.ev.k === "define" && h.ev.f && h.ev.f.name) this.funcs.set(lc(h.ev.f.name), { params: String(h.ev.f.params || "").split(",").map(x => x.trim()).filter(Boolean), body: h.body || [] }); });
-    this.curProc = null; this.callDepth = 0;
+    this.curProc = null; this.callDepth = 0; this.loc = null; this.labels = new WeakMap();
+    this.dbg = { log: [], seq: 0, prof: new Map(), state: "run", at: null, stepNext: false, stepFrames: 0, skip: null, speed: 1, tests: null, frameMs: 0, frameMax: 0, brk: new Set((this.P.logic && this.P.logic.breaks) || []), seen: new Set(), t0: performance.now() };
+    this.plug = { actions: new Map(), values: new Map(), frame: [], start: [] }; this.loadPlugins();
     this.setupKit(); this.buildHud();
     this.active = this.ir.handlers.length > 0 || this.weapon || this.pmax > 0 || this.npcs.length > 0 || this.items.length > 0 || this.doors.length > 0;
     this.ir.vars.forEach(v => this.vars.set(v.name, this.ev(v.e)));
@@ -31,6 +33,74 @@ export class Logic {
     if (stage.carryState) { const c = stage.carryState; stage.carryState = null; this.applyState(c); }
   }
 
+  // ---------------------------------------------------------------- plugins: your own JavaScript actions and values (see docs/play.md)
+  makeCtx() {
+    const L = this; return {
+      THREE, stage: L.S, logic: L, say: (t, s) => L.say(t, s), log: t => L.note("info", L.show(t), { line: 0 }), warn: t => L.note("warn", L.show(t), { line: 0 }), error: t => L.note("error", L.show(t), { line: 0 }),
+      get: n => L.getVar(n), set: (n, v) => L.setVar(n, v), object: n => { const l = L.byName.get(lc(n)); return l && l.length ? l[0] : null; }, objects: n => (L.byName.get(lc(n)) || []).slice(),
+      player: { get position() { return L.st.pos; }, teleport: (x, y, z) => L.teleport(new THREE.Vector3(x, y, z)) }, send: (name, ...args) => L.fire("message", h => lc(h.text) === lc(name), args),
+      get time() { return L.time; }, sound: n => L.sound(n), random: () => Math.random()
+    };
+  }
+  loadPlugins() {
+    const list = this.P.plugins || []; if (!list.length) return;
+    if (this.S.pluginsAllowed === false) { this.note("error", "This game has plugins (JavaScript), but they were not allowed to run.", { line: 0 }); return; }
+    this.ctx = this.makeCtx(); const names = p => (String(p).match(/\{(\w+)\}/g) || []).map(x => x.slice(1, -1));
+    list.forEach(pl => {
+      const api = { action: (pat, fn) => this.plug.actions.set(pat, { fn, names: names(pat), plugin: pl.name }), value: (pat, fn) => this.plug.values.set(pat, { fn, names: names(pat), plugin: pl.name }), onFrame: fn => this.plug.frame.push({ fn, plugin: pl.name }), onStart: fn => this.plug.start.push({ fn, plugin: pl.name }), THREE };
+      try { new Function("Play", "THREE", String(pl.code || ""))(api, THREE); } catch (e) { this.note("error", "Plugin " + pl.name + ": " + (e && e.message || e), { line: 0 }); }
+    });
+  }
+  plugArgs(e, f) { const o = {}, pos = []; for (let i = 1; i <= 16; i++) if (f["arg" + i] != null) { const v = this.ev(f["arg" + i]); pos.push(v); if (e.names[i - 1]) o[e.names[i - 1]] = v; } return { o, pos }; }
+  // ---------------------------------------------------------------- the Console: messages, errors, profiler, breakpoints, tests
+  where(x) { return x && x.line ? (x.file ? x.file + ".hum" : "Script") + " line " + x.line : ""; }
+  note(lvl, text, at, once) {
+    const d = this.dbg, w = this.where(at || this.loc), key = lvl + "|" + text + "|" + w;
+    if (once) { if (d.seen.has(key)) return; d.seen.add(key); }
+    const last = d.log[d.log.length - 1];
+    if (last && last.key === key) { last.count++; last.t = this.time; return; }
+    d.log.push({ id: ++d.seq, key, lvl, text: String(text), line: (at || this.loc || {}).line || 0, file: (at || this.loc || {}).file || "", where: w, t: this.time, count: 1 });
+    if (d.log.length > 800) d.log.splice(0, d.log.length - 800);
+    if (lvl === "error") console.warn("Play logic:", text, w);
+  }
+  labelOf(h) {
+    let l = this.labels.get(h); if (l) return l;
+    const f = h.ev.f || {}, bits = Object.keys(f).filter(k => k !== "params" && f[k] !== "" && typeof f[k] !== "object").map(k => f[k]);
+    l = h.ev.k + (bits.length ? " " + bits.join(" ") : "") + (h.line ? " (line " + h.line + ")" : ""); this.labels.set(h, l); return l;
+  }
+  profAdd(label, ms) { const m = this.dbg.prof; let r = m.get(label); if (!r) { r = { label, calls: 0, ms: 0, max: 0 }; m.set(label, r); } r.calls++; r.ms += ms; if (ms > r.max) r.max = ms; }
+  pauseAt(s, why) { const d = this.dbg; d.state = "break"; d.at = { line: s && s.line || 0, file: s && s.file || "", k: s && s.k, why: why || "", proc: this.curProc, frame: this.frame }; this.note("info", "Paused at " + (this.where(s) || "a step") + (why ? " (" + why + ")" : ""), s); }
+  dbgResume(step) { const d = this.dbg; d.stepNext = !!step; d.state = "run"; d.at = null; }
+  dbgPause() { const d = this.dbg; if (d.state === "run") { d.state = "frozen"; d.at = { line: 0, file: "", why: "paused by you" }; } }
+  dbgStepFrame() { const d = this.dbg; if (d.state === "frozen") d.stepFrames = 1; else if (d.state === "break") this.dbgResume(true); }
+  watch() {   // every variable you can see right now
+    const out = [], fr = this.dbg.at && this.dbg.at.frame;
+    this.vars.forEach((v, k) => out.push({ name: k, value: this.show(v), scope: "game" }));
+    for (let f = fr; f; f = f.parent) f.vars.forEach((v, k) => out.push({ name: k, value: this.show(v), scope: "function" }));
+    return out;
+  }
+  show(v) { if (Array.isArray(v)) return "list of " + v.length + ": " + v.slice(0, 8).map(x => this.show(x)).join(", ") + (v.length > 8 ? ", …" : ""); if (typeof v === "number") return String(Math.round(v * 10000) / 10000); return String(v); }
+  /** run some steps right now (the Console's command line) */
+  runBody(list, label, args, onEnd, isTest) { const p = { gen: this.run(list), wait: 0, meta: { label: label || "console", test: !!isTest }, onEnd }; if (args) p.frame = args; this.procs.push(p); this.pump(p, 0); return p; }
+  // ---- tests: "test "name"" blocks in the Script, run inside the running game
+  startTests(only) {
+    const all = (this.ir.tests || []), list = only ? all.filter(t => lc(t.name) === lc(only)) : all, d = this.dbg;
+    if (!list.length) { this.note("warn", "There are no tests. Write one in your Script: test \"my test\" and some steps with assert."); return null; }
+    d.tests = { running: true, i: -1, list, results: list.map(t => ({ name: t.name, line: t.line, file: t.file || "", state: "waiting", msg: "" })), cur: null };
+    d.speed = 5; this.note("info", "Running " + list.length + " test" + (list.length === 1 ? "" : "s") + "…"); this.nextTest(); return d.tests;
+  }
+  nextTest() {
+    const T = this.dbg.tests; if (!T) return; T.i++;
+    if (T.i >= T.list.length) {
+      T.running = false; this.dbg.speed = 1; const bad = T.results.filter(r => r.state !== "pass").length;
+      this.note(bad ? "error" : "info", bad ? bad + " of " + T.results.length + " tests failed." : "All " + T.results.length + " tests passed."); return;
+    }
+    const t = T.list[T.i], r = T.results[T.i]; r.state = "running"; T.t0 = this.time;
+    this.vars = new Map(); this.ir.vars.forEach(v => this.vars.set(v.name, this.ev(v.e))); this.timers.clear(); this.tweens = []; this.objectives = []; this.inv = new Set(); this.msgs = [];
+    this.procs = this.procs.filter(p => p.meta && p.meta.test); const idx = T.i; this.fire("start"); this.started = true;
+    const pr = this.runBody(t.body, "test " + t.name, null, err => { if (r.state === "running") { r.state = err ? "fail" : "pass"; r.msg = err ? (err.message || String(err)) : ""; } if (T.i === idx) { T.cur = null; this.nextTest(); } }, true);
+    if (T.i === idx && !pr.done) T.cur = pr;
+  }
   // ---------------------------------------------------------------- the kit: what the Behaviour tab can make
   setupKit() {
     const S = this.S;
@@ -95,7 +165,7 @@ export class Logic {
   maxSusp() { let m = 0; this.npcs.forEach(n => { if (!n.dead && n.susp > m) m = n.susp; }); return Math.min(1, m); }
 
   // ---------------------------------------------------------------- finding things
-  objs(name) { return this.byName.get(lc(name)) || []; }
+  objs(name) { const l = this.byName.get(lc(name)); if (l) return l; if (this.loc && name && lc(name) !== "player") this.note("warn", "There is no object called \"" + name + "\" in this game.", this.loc, true); return []; }
   posOf(name) { if (lc(name) === "player") return this.st.pos.clone(); const l = this.objs(name); return l.length ? l[0].g.position.clone() : null; }
   distTo(box, p) { return box.distanceToPoint(p); }
   playerBox() { const st = this.st; return new THREE.Box3().setFromCenterAndSize(st.pos.clone().add(st.off), st.half.clone().multiplyScalar(2)); }
@@ -110,7 +180,7 @@ export class Logic {
       case "not": return !this.ev(e.a);
       case "bin": {
         const a = this.ev(e.a), b = this.ev(e.b);
-        switch (e.op) { case "+": return typeof a === "string" || typeof b === "string" ? String(a) + String(b) : a + b; case "-": return a - b; case "*": return a * b; case "/": return b ? a / b : 0;
+        switch (e.op) { case "+": return typeof a === "string" || typeof b === "string" ? String(a) + String(b) : a + b; case "-": return a - b; case "*": return a * b; case "/": if (!b) this.note("warn", "Dividing by zero gives 0.", this.loc, true); return b ? a / b : 0;
           case "==": return lc(a) === lc(b); case "!=": return lc(a) !== lc(b); case ">": return a > b; case "<": return a < b; case ">=": return a >= b; case "<=": return a <= b; case "and": return !!(a && b); case "or": return !!(a || b); }
         return 0;
       }
@@ -123,8 +193,8 @@ export class Logic {
   setVar(n, val) { const fr = this.frame; if (fr && fr.vars.has(n)) fr.vars.set(n, val); else this.vars.set(n, val); }
   listOf(n, make) { let L = this.getVar(n); if (!Array.isArray(L)) { if (!make) return []; L = []; this.setVar(n, L); } return L; }
   *callFn(name, args) {
-    const fn = this.funcs.get(lc(name)); if (!fn || !this.curProc) return 0;
-    if (this.callDepth >= 400) { console.warn("Play logic: function calls go too deep in", name); return 0; }
+    const fn = this.funcs.get(lc(name)); if (!this.curProc) return 0; if (!fn) { this.note("error", "There is no function called \"" + name + "\". Define it with: define " + name, this.loc, true); return 0; }
+    if (this.callDepth >= 400) { this.note("error", "The function \"" + name + "\" calls itself too deep (more than 400 times). Does it ever stop?", this.loc, true); return 0; }
     const p = this.curProc, fr = { vars: new Map(), parent: p.frame || null, ret: 0, returned: false };
     fn.params.forEach((pn, i) => fr.vars.set(pn, args[i] != null ? args[i] : 0));
     p.frame = fr; this.callDepth++;
@@ -141,6 +211,7 @@ export class Logic {
   fn(k, f) {
     const v = x => this.ev(x), st = this.st;
     switch (k) {
+      case "plugin": { const e = this.plug.values.get(f.name); if (!e) { this.note("error", "The plugin value \"" + f.name + "\" is not available (plugin missing or not allowed).", this.loc, true); return 0; } const a = this.plugArgs(e, f); try { const r = e.fn(this.ctx, a.o, ...a.pos); return r == null ? 0 : r; } catch (err) { this.note("error", "Plugin " + e.plugin + ": " + (err && err.message || err), this.loc); return 0; } }
       case "callf": { const a = []; for (let i = 1; i <= 16; i++) if (f["arg" + i] != null) a.push(v(f["arg" + i])); return this.callNow(f.name, a); }
       case "listof": { const a = []; for (let i = 1; i <= 16; i++) if (f["arg" + i] != null) a.push(v(f["arg" + i])); while (a.length && a[a.length - 1] === "") a.pop(); return a; }
       case "item": { const L = this.listOf(f.list, false), i = Math.floor(Number(v(f.n)) || 0) - 1; return i >= 0 && i < L.length ? L[i] : 0; }
@@ -180,6 +251,8 @@ export class Logic {
   *run(list) {
     for (const s of list || []) {
       { const fr0 = this.frame; if (fr0 && fr0.returned) return; }
+      if (s.line) this.loc = s;
+      { const d = this.dbg; if (s.line && (d.stepNext || (d.brk.size && d.brk.has((s.file || "main") + ":" + s.line)))) { if (d.skip !== s) { d.skip = s; const stepped = d.stepNext; d.stepNext = false; this.pauseAt(s, stepped ? "step" : "breakpoint"); yield 0.0001; } d.skip = null; } }
       if (s.f) yield* this.hoist(s.f);
       if (this.ended && s.k !== "wait") { /* still finish cleanly */ }
       const f = s.f || {}, v = x => this.ev(x);
@@ -255,17 +328,37 @@ export class Logic {
         case "restartGame": this.S.playCb && this.S.restartPlay && this.S.restartPlay(); break;
         case "quitGame": this.S.quitPlay && this.S.quitPlay(); break;
         case "respawn": this.php = this.pmax; this.teleport(this.st.start.clone()); break;
-        case "send": this.fire("message", h => lc(h.text) === lc(f.text)); break;
+        case "send": { const a = []; for (let i = 1; i <= 16; i++) if (f["arg" + i] != null) a.push(v(f["arg" + i])); this.fire("message", h => lc(h.text) === lc(f.text), a); break; }
+        case "log": { const lv = lc(f.level); this.note(lv === "error" ? "error" : lv === "warn" ? "warn" : "info", this.show(v(f.value)), s); break; }
+        case "assert": if (!v(f.cond)) { const msg = "Assertion failed" + (f.text && String(v(f.text)) ? ": " + v(f.text) : "."); this.note("error", msg, s); if (this.curProc && this.curProc.meta && this.curProc.meta.test) throw new Error(msg + " (" + this.where(s) + ")"); } break;
+        case "plugin": {
+          const e = this.plug.actions.get(f.name); if (!e) { this.note("error", "The plugin action \"" + f.name + "\" is not available (plugin missing or not allowed).", s, true); break; }
+          const a = this.plugArgs(e, f);
+          try { const r = e.fn(this.ctx, a.o, ...a.pos); if (r && typeof r.next === "function") { let n; while (!(n = r.next()).done) yield Math.max(0.0001, Number(n.value) || 0); } }
+          catch (err) { this.note("error", "Plugin " + e.plugin + ": " + (err && err.message || err), s); }
+          break;
+        }
+        case "breakpoint": if (!this.dbg.tests || !this.dbg.tests.running) { this.pauseAt(s, "breakpoint"); yield 0.0001; } break;
         case "timer": this.timers.set(lc(f.name), Number(v(f.secs)) || 0); break;
       }
     }
   }
-  spawn(list) { if (!list || !list.length) return; const gen = this.run(list); this.procs.push({ gen, wait: 0 }); this.pump(this.procs[this.procs.length - 1], 0); }
-  pump(p, dt) {
-    if (p.done) return; p.wait -= dt; let guard = 0;
-    while (p.wait <= 0 && guard++ < 5000) { const prev = this.curProc; let r; try { this.curProc = p; r = p.gen.next(); } catch (e) { this.curProc = prev; console.warn("Play logic error:", e); p.done = true; return; } this.curProc = prev; if (r.done) { p.done = true; return; } p.wait = r.value || 0; }
+  spawn(list, h, args) {
+    if (!list || !list.length) return; const p = { gen: this.run(list), wait: 0, meta: h ? { label: this.labelOf(h) } : { label: "steps" } };
+    if (h && h.ev && args && args.length && h.ev.f && h.ev.f.params) { const fr = { vars: new Map(), parent: null, ret: 0, returned: false }; String(h.ev.f.params).split(",").map(x => x.trim()).filter(Boolean).forEach((pn, i) => fr.vars.set(pn, args[i] != null ? args[i] : 0)); p.frame = fr; }
+    this.procs.push(p); this.pump(p, 0);
   }
-  fire(kind, match) { this.ir.handlers.forEach(h => { if (h.ev.k === kind && (!match || match(h.ev.f || {}))) this.spawn(h.body); }); }
+  pump(p, dt) {
+    if (p.done) return; p.wait -= dt; let guard = 0, err = null; const t0 = performance.now();
+    while (p.wait <= 0 && guard++ < 5000) {
+      const prev = this.curProc; let r; try { this.curProc = p; r = p.gen.next(); } catch (e) { this.curProc = prev; err = e; if (!(p.meta && p.meta.test)) this.note("error", e && e.message ? e.message : String(e), this.loc); break; }
+      this.curProc = prev; if (r.done) { p.done = true; break; } p.wait = r.value || 0;
+    }
+    if (guard >= 5000 && !err) this.note("error", "A block ran 5000 steps without a single wait. Add a \"wait\" inside the loop.", this.loc, true);
+    this.loc = null; this.profAdd(p.meta ? p.meta.label : "steps", performance.now() - t0);
+    if (err) { p.done = true; if (p.onEnd) p.onEnd(err); return; } if (p.done && p.onEnd) p.onEnd(null);
+  }
+  fire(kind, match, args) { this.ir.handlers.forEach(h => { if (h.ev.k === kind && (!match || match(h.ev.f || {}))) this.spawn(h.body, h, args); }); }
   has(kind) { return this.ir.handlers.some(h => h.ev.k === kind); }
 
   // ---------------------------------------------------------------- things scripts can do
@@ -598,6 +691,11 @@ export class Logic {
     if (this.ended) return; this.stats.deaths++; if (this.has("caught")) { this.fire("caught"); this.calm(); return; } this.finish(false, "You were caught");
   }
   update(dt) {
+    const d = this.dbg; if (d.state === "break" || (d.state === "frozen" && !(dt > 0))) return;
+    const t0 = performance.now(); this._update(dt * d.speed); const ms = performance.now() - t0; d.frameMs = d.frameMs * 0.9 + ms * 0.1; if (ms > d.frameMax) d.frameMax = ms;
+    const T = d.tests; if (T && T.running && T.cur && this.time - T.t0 > 120) { const r = T.results[T.i]; r.state = "fail"; r.msg = "Took longer than 120 seconds of game time."; const c = T.cur; c.done = true; T.cur = null; this.procs = this.procs.filter(x => x !== c); this.note("error", "Test \"" + r.name + "\" timed out."); this.nextTest(); }
+  }
+  _update(dt) {
     const st = this.st; this.time += dt; Object.keys(this.cool).forEach(k => { this.cool[k] -= dt; });
     // programs waiting
     this.procs.forEach(p => this.pump(p, dt)); this.procs = this.procs.filter(p => !p.done);
@@ -607,8 +705,9 @@ export class Logic {
     // timers
     this.timers.forEach((v, k) => { v -= dt; if (v <= 0) { this.timers.delete(k); this.fire("timer", h => lc(h.name) === k); } else this.timers.set(k, v); });
     // every N seconds
-    this.ir.handlers.forEach((h, i) => { if (h.ev.k !== "every") return; const per = Math.max(0.05, h.ev.f.secs || 1), t = (this.everyT.get(i) || 0) + dt; if (t >= per) { this.everyT.set(i, t - per); this.spawn(h.body); } else this.everyT.set(i, t); });
-    if (!this.started) { this.started = true; this.fire("start"); const cl = this.S.curLevel; this.fire("level", h => lc(h.name) === lc(cl)); }
+    this.ir.handlers.forEach((h, i) => { if (h.ev.k !== "every") return; const per = Math.max(0.05, h.ev.f.secs || 1), t = (this.everyT.get(i) || 0) + dt; if (t >= per) { this.everyT.set(i, t - per); this.spawn(h.body, h); } else this.everyT.set(i, t); });
+    if (this.plug.frame.length) this.plug.frame.forEach(p => { try { p.fn(dt, this.ctx); } catch (err) { this.note("error", "Plugin " + p.plugin + ": " + (err && err.message || err), { line: 0 }, true); } });
+    if (!this.started) { this.started = true; this.plug.start.forEach(p => { try { p.fn(this.ctx); } catch (err) { this.note("error", "Plugin " + p.plugin + ": " + (err && err.message || err), { line: 0 }); } }); this.fire("start"); const cl = this.S.curLevel; this.fire("level", h => lc(h.name) === lc(cl)); }
     if (this.remembered.size && (this.rememberT += dt) > 0.8) { this.rememberT = 0; this.writeRemembered(); }
     // touching, entering, leaving
     if (st.state === "run") {
@@ -618,8 +717,8 @@ export class Logic {
         this.objs(h.ev.f.obj).forEach(m => {
           const id = k === "leave" ? "enter:" + m.o.id : k + ":" + m.o.id; if (!m.g.visible && k === "touch") return; if (k === "touch" && this.items.some(i => i.o === m.o)) return;
           const hit = pb.intersectsBox(new THREE.Box3().setFromObject(m.g).expandByScalar(k === "touch" ? 0.25 : 0)), was = this.touching.has(id);
-          if (k === "leave") { if (!hit && this.touching.has(id)) { this.touching.delete(id); this.spawn(h.body); } else if (hit) this.touching.add(id); return; }
-          if (hit && !was) { this.touching.add(id); this.spawn(h.body); } else if (!hit && was) this.touching.delete(id);
+          if (k === "leave") { if (!hit && this.touching.has(id)) { this.touching.delete(id); this.spawn(h.body, h); } else if (hit) this.touching.add(id); return; }
+          if (hit && !was) { this.touching.add(id); this.spawn(h.body, h); } else if (!hit && was) this.touching.delete(id);
         });
       });
       this.ir.handlers.forEach(h => { if (h.ev.k === "leave") return; });

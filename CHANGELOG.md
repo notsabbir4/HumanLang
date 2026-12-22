@@ -1,6 +1,11 @@
 # Changelog
 
 ## Play 1.0 - "Forge" (unreleased; Play and HL now have separate version numbers)
+- **Play: a real scripting toolbox (problem 2: "the scripting is small").**
+  - **Console and debugger**: press the backtick key while playing. Runtime errors and warnings now show with the Script line (no more silent failures), `log` / `warn` / `error` / `assert` steps, a command line to run steps and read values live, a Variables tab, a Profiler tab (time per block, per frame, draw calls), breakpoints (click a line number, or write `breakpoint`) with Continue / Step / Pause.
+  - **Tests**: `test "name"` blocks with `assert`, run from Console > Tests inside the running game.
+  - **Language**: messages that carry values (`send message "hit" with 5, 7` / `when the message "hit" arrives with a and b`), extra script files (`logic/*.hum` in project folders) with errors that name the file.
+  - **Plugins**: your own actions and values written in JavaScript (`Play.action`, `Play.value`, `Play.onFrame`), usable from Script, saved as `plugins/*.js`. Play asks before running a project's plugins.
 - **Play (desktop app): project folders, like real code.** File > "Save project as a folder..." / "Open project folder...". The project becomes plain files: `logic/main.hum` (your script), one small JSON file per object in `scene/`, `prefabs/`, `materials/`, `anim.json`, and your real image/sound files in `assets/files/`. Play saves only the files that changed, so Git shows exactly what you did. Edit any file in VS Code and Play reloads it (the camera stays where it was); a broken file pauses saving instead of being overwritten. Your own files and `.git` are never touched.
 - **Play: Content Browser, spawnable assets, modifier stack, node canvas, animation editor, curves and geometry nodes, Epic bounce light.**
   - **Content Browser** (Ctrl+Space or the Content button): your assets, shapes, editable shapes, lights, characters and vehicles, your material library and sounds in one drawer; drag a tile into the 3D view (materials and sounds drop onto an object) or double-click. Scripts can now `spawn <asset name> at <object>`: assets you saved are created while the game runs, with their parts attached to each other.
