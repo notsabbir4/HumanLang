@@ -1,0 +1,49 @@
+name: play-app
+# Runs the real Play desktop app on real Windows, Mac and Linux machines and checks it starts, opens a project,
+# draws, and can export a game as a program. (GitHub machines have no graphics card: the picture is drawn in software.)
+on:
+  workflow_dispatch:
+  push:
+    paths: ["desktop/**", "website/static/play/**", "website/static/vendor/**", "website/play.html.tpl", "tests/projdir_test.mjs", ".github/workflows/play-app.yml"]
+  pull_request:
+    paths: ["desktop/**", "website/static/play/**", "website/static/vendor/**", "website/play.html.tpl", "tests/projdir_test.mjs", ".github/workflows/play-app.yml"]
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: python -m pip install . markdown
+      - run: python desktop/prepare.py
+      - name: Install the app tools
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+      - name: Install the test driver
+        working-directory: desktop
+        run: npm install --no-save --no-audit --no-fund playwright
+      - name: Tests that need no window
+        shell: bash
+        run: |
+          node tests/projdir_test.mjs
+          cd desktop
+          node test/folderio_test.js
+          node test/standalone_test.js
+      - name: Real app, Linux (virtual screen)
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          xvfb-run -a node test/electron_smoke.js
+          xvfb-run -a node test/standalone_e2e.js
+      - name: Real app, Windows and Mac
+        if: runner.os != 'Linux'
+        working-directory: desktop
+        run: |
+          node test/electron_smoke.js
+          node test/standalone_e2e.js

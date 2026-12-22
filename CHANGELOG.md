@@ -1,6 +1,7 @@
 # Changelog
 
 ## Play 1.0 - "Forge" (unreleased; Play and HL now have separate version numbers)
+- **Play: trust (problem 4).** File > Earlier versions of this project (automatic copies: when opened, every 10 minutes, newest 12; open as a copy). Help > Report a problem (system, graphics, counts and errors in one copy-paste, no project content) and a calm message when something unexpected happens. Old project files from earlier Play versions are now part of the tests (they must keep opening and playing); newer-version files are refused safely and extra fields are kept. A new GitHub check runs the real desktop app on Windows, Mac and Linux. The docs' feature table was brought up to date and is now checked by a test.
 - **Play: a higher ceiling (problem 3).**
   - **Import**: .fbx, .dae, .stl, .ply and .gltf (with its files) join .glb and .obj; .zip files work too. Models become one .glb in the project, animations included.
   - **Shader code**: a Shader code (GLSL) box for node materials and post-process, with errors shown instead of a black object.

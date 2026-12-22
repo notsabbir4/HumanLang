@@ -24,6 +24,32 @@ def node(code):
 
 @unittest.skipUnless(NODE, "node is needed")
 class Core(unittest.TestCase):
+    def test_old_project_files_still_open(self):
+        # projects saved by earlier versions of Play (tests/fixtures/play) must keep opening, and survive the project-folder round trip
+        out = node(r"""const fs=require("fs"),path=require("path");const dir=%s;let n=0,bad=[];
+for(const f of fs.readdirSync(dir).filter(f=>f.endsWith(".hlstudio"))){ try{ const raw=JSON.parse(fs.readFileSync(path.join(dir,f),"utf8")); const p=C.validate(raw);
+  if((/coins|showcase/.test(f)&&!p.objects.length)||!p.settings||(p.kind==="game"&&!p.logic)) bad.push(f+": thin"); const again=C.validate(JSON.parse(JSON.stringify(p))); if(JSON.stringify(again)!==JSON.stringify(p)) bad.push(f+": validate twice differs"); n++; }catch(e){ bad.push(f+": "+e.message); } }
+console.log(JSON.stringify({n,bad}))""" % json.dumps(os.path.join(ROOT, "tests", "fixtures", "play")))
+        d = json.loads(out); self.assertGreaterEqual(d["n"], 20); self.assertEqual(d["bad"], [])
+
+    def test_projects_keep_unknown_fields_and_refuse_newer_files(self):
+        out = node(r"""const p=C.newProject("X","game","coins");p.futureThing={a:1};p.objects[0].futureField=[1,2];p.settings.futureSetting=7;
+const q=C.validate(JSON.parse(JSON.stringify(p)));let msg="";try{C.validate(Object.assign(JSON.parse(JSON.stringify(p)),{version:99}));}catch(e){msg=e.message}
+let msg2="";try{C.validate({format:"nope"})}catch(e){msg2=e.message}
+console.log(JSON.stringify({a:q.futureThing,b:q.objects[0].futureField,c:q.settings.futureSetting,msg,msg2}))""")
+        d = json.loads(out); self.assertEqual((d["a"], d["b"], d["c"]), ({"a": 1}, [1, 2], 7))   # a newer minor version's extra data is not thrown away
+        self.assertIn("newer Play", d["msg"]); self.assertIn("not a HumanLang Play project", d["msg2"])
+
+    def test_docs_match_the_code(self):
+        docs = open(os.path.join(ROOT, "docs", "play.md"), encoding="utf-8").read()
+        play = os.path.join(ROOT, "website", "static", "play")
+        missing = [f for f in sorted(os.listdir(play)) if f.endswith(".js") and "`" + f + "`" not in docs]
+        self.assertEqual(missing, [], "every file in website/static/play must be listed in docs/play.md (Files section)")
+        for stale in ("behaviour trees, landscape tools, animation graphs, node materials, sequencer extras, then multiplayer", "| A node-based material editor |", "Reusable functions and macros, arrays"):
+            self.assertNotIn(stale, docs, "stale claim in docs/play.md")
+        for must in ("Console", "Shader code", "Project folders", "Earlier versions", "Plugins"):
+            self.assertIn(must, docs)
+
     def test_script_and_flow_compile_the_same(self):
         out = node(r"""const S=require(%s);const p=C.newProject("x","game","heist");const names=p.objects.map(o=>o.name);
 const r=S.compileScript(p.logic.script,names);const g=S.irToGraph(r.ir);const r2=S.graphToIr(g);
@@ -474,6 +500,44 @@ class Browser(unittest.TestCase):
         self.assertFalse(pg.evaluate("!!(__studio.modeler && __studio.modeler.active)") if False else False)
         pg.evaluate("[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='Bake to an editable shape').click()"); pg.wait_for_timeout(300)
         self.assertFalse(pg.evaluate("!!__studio.project.objects.find(o=>o.name=='Curve').mesh.curve"))
+        self.assertEqual(self.errors, []); pg.close()
+
+    def test_old_project_files_open_and_play(self):
+        import glob
+        files = sorted(glob.glob(os.path.join(ROOT, "tests", "fixtures", "play", "*.hlstudio")))
+        pick = [f for f in files if any(k in f for k in ("2026-12-09-game-coins", "2026-12-11-game-coins", "2026-12-13-movie-showcase", "2026-12-19-game-coins"))]
+        self.assertEqual(len(pick), 4)
+        pg = self.open("game", "empty")
+        for f in pick:
+            data = open(f, encoding="utf-8").read()
+            n = pg.evaluate("""(txt)=>{const p=HLStudioCore.validate(JSON.parse(txt)); __studioApi.openProject(p,true); return p.objects.length}""", data)
+            self.assertGreater(n, 3, f)
+            pg.wait_for_timeout(500)
+            if "-game-" in f:
+                pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(1200)
+                self.assertTrue(pg.evaluate("!!__studio.stage.play"), f)
+                pg.evaluate("__studioApi.togglePlay()")
+        self.assertEqual(self.errors, []); pg.close()
+
+    def test_earlier_versions_and_problem_report(self):
+        pg = self.open("game", "coins")
+        pid = pg.evaluate("__studio.project.id")
+        pg.evaluate("__studioApi.versions.snap('manual')")
+        pg.evaluate("__studioApi.addObject('cube',{name:'Extra Box'})")
+        # opening an existing project keeps a copy of how it was
+        pg.evaluate("__studioApi.openProject(HLStudioCore.validate(JSON.parse(JSON.stringify(__studio.project))))")
+        pg.wait_for_timeout(600)
+        hist = pg.evaluate("__studioApi.versions.list().then(l=>l.map(e=>[e.why,e.objects]))")
+        self.assertEqual(sorted(w for w, n in hist), ["manual", "opened"])
+        self.assertEqual(max(n for w, n in hist) - min(n for w, n in hist), 1)       # the manual copy was taken before the extra box
+        for _ in range(14): pg.evaluate("__studioApi.versions.snap('auto')")
+        self.assertEqual(pg.evaluate("__studioApi.versions.list().then(l=>l.length)"), 12)   # only the newest 12 are kept
+        pg.evaluate("__studioApi.versions.dialog()"); pg.wait_for_selector("text=Open as a copy")
+        pg.click("text=Open as a copy >> nth=0"); pg.wait_for_timeout(600)
+        self.assertIn("(earlier version)", pg.evaluate("__studio.project.name")); self.assertNotEqual(pg.evaluate("__studio.project.id"), pid)
+        pg.evaluate("__studioApi.noteErr('error','test problem')")
+        rep = pg.evaluate("__studioApi.report()")
+        self.assertIn("Graphics:", rep); self.assertIn("test problem", rep); self.assertIn("HumanLang Play 1.0", rep); self.assertNotIn("when the game starts", rep)
         self.assertEqual(self.errors, []); pg.close()
 
     def test_console_and_debugger(self):

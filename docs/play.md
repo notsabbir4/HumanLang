@@ -161,12 +161,17 @@ A placed sequence can *Blend in and out* over the object's own keys. Still true:
 - Play draws with WebGL, so it is still not Unreal Engine 5. What is *equivalent in purpose* but not the same: the terrain/scatter/auto-LOD system is not Nanite (no virtualised micro-polygon streaming of photo-scanned assets; a multi-million-polygon scan is simplified, not streamed); the probe grid is soft diffuse bounce light, not Lumen (no sharp bounced shadows or mirror reflections in real time; use live path tracing or Cinematic for those); live path tracing is low resolution and noisy and depends on your graphics card; physics is Rapier rigid bodies (no soft bodies, cloth, fluids or destruction); the animation editor poses bones and plays clips but has no IK, retargeting or state-machine graph.
 - Video rendering needs a browser with WebCodecs (Chrome, Edge, the desktop app, recent Safari and Firefox). Otherwise use the PNG frames option.
 - The HumanLang script export uses HumanLang's own small software renderer, so it looks simpler than Play's picture.
-- The Mac and Windows apps are built by GitHub but could not be tested where they were written; the Linux app is smoke-tested (`desktop/test/electron_smoke.js`).
+- The Mac and Windows apps are built and smoke-tested by GitHub on real Windows, Mac and Linux machines (`.github/workflows/play-app.yml`), but those machines have no graphics card, so the pictures are drawn in software. Nobody has yet checked the look on a real graphics card in a Windows or Mac app.
 
 ## Files
-`website/static/play/`: `play-core.js` (project, keyframes, HumanLang export, zip and WebM writers; tested without a browser), `stage.js` (3D scene, drawing, playing; shared by editor, renderer and exported games), `play.js` (the editor), `play.css`. The 3D library is in `website/static/vendor/three/` (three.js r160, MIT).
-Tests: `tests/test_play.py`.
-
+`website/static/play/` (three.js r160, MIT, is in `website/static/vendor/three/`):
+- `play-core.js` project format, keyframes, HumanLang export, zip and WebM writers (tested without a browser). `projdir.js` the project-folder format (tested without a browser).
+- `stage.js` the 3D scene, drawing and playing (shared by editor, renderer and exported games). `world.js` terrain, scatter and detail levels. `water.js`, `particles.js`, `physics.js`, `vehicle.js`, `nav.js`, `audio.js`, `ui.js` (game menus), `gi.js` (bounce light), `matgraph.js` (node materials and shader code).
+- Game rules: `script.js` (Script text and Flow to a program), `logic.js` (runs it, plus the Console data), `btree.js` (behaviour trees), `flow.js` (the Flow editor), `debugger.js` (the Console window).
+- Characters: `anim.js`, `animgraph.js`, `animeditor.js`, `rigik.js`, `ragdoll.js`, `meshrig.js`, `rigtools.js`.
+- Modelling: `meshedit.js` (shapes and the modifier stack), `modeler.js`, `csg.js`, `sculpt.js`, `curves.js`, `geonodes.js`, `uveditor.js`, `uvtools.js`, `landscape.js`.
+- Editor: `play.js` (the editor), `play.css`, `blendernav.js` (Blender-style controls), `contentbrowser.js`, `uidesign.js` (menu designer), `importers.js` (model formats), `folderproj.js` (project folders in the app).
+Desktop app: `desktop/` (`main.js`, `preload.js`, `folderio.js`, `standalone.js`). Tests: `tests/test_play.py`, `tests/projdir_test.mjs`, `desktop/test/`.
 
 ## Game rules: Script and Flow
 
@@ -211,19 +216,20 @@ The Script and Flow rules and the object options are general. The **Arena surviv
 
 Honest answer: not all of it, and not everything is possible in a web page. This is where things stand.
 
-| Area | In Play now | Not yet | Not realistic in a browser |
+| Area | In Play now | Not yet | Not realistic here |
 |---|---|---|---|
-| Visual scripting (Blueprints) | Flow nodes and wires, Script text, events, variables, if / repeat / wait, timers, messages | Reusable functions and macros, arrays, per-object variables, debugging with breakpoints | Compiling to native code |
-| Gameplay | Walk, jump, physics, pickups, hazards, doors, items, health, gun, enemies, spawning, objectives, stealth AI, 4 camera styles | Behaviour trees, inventory screens, multiplayer, trucks and bikes with real suspension | Large networked worlds |
-| World building | Shapes, terrain, scatter forests, models (.glb, .obj), lights, sky, fog | Landscape sculpting and painting, foliage painting, water and weather systems, level streaming | Nanite and Lumen (Play has probe-based bounce light) |
-| Characters and animation | Rigged mannequin, clips, bone posing, blend | Animation graphs, IK, retargeting, ragdolls | Motion capture tools |
-| Movies (Sequencer) | Timeline, keyframes, camera cuts, sound, physics baking, video export up to 4K, path-traced stills | Curve editor, camera rigs, sub-sequences | Film-grade offline renderers |
+| Visual scripting (Blueprints) | Flow nodes and wires, Script text, events, variables, functions with inputs and return values, lists, messages that carry values, timers, extra script files, JavaScript plugins, Console, breakpoints, profiler and tests | Per-object variables as a feature of their own, macros | Compiling to native code |
+| Gameplay | Walk, jump, physics, pickups, hazards, doors, items, health, gun, enemies, spawning (also your saved assets), objectives, stealth AI, behaviour trees, vehicles and path finding, 4 camera styles | Inventory screens | Large networked worlds (multiplayer is skipped) |
+| World building | Shapes, editable meshes with a modifier stack, curves, geometry nodes, terrain with sculpting and painting, scatter forests, water, models (.glb .gltf .obj .fbx .dae .stl .ply .zip), lights, sky, fog, parenting, prefabs, Content Browser | Level streaming, prefab variants | Nanite and Lumen (Play has probe-based and path-traced light) |
+| Characters and animation | Rigged mannequin, clips, bone posing, animation graphs, IK, ragdolls | Retargeting between rigs, motion matching | Motion capture tools |
+| Movies (Sequencer) | Timeline, keyframes, Dope sheet and Graph editor, camera cuts, sound, physics baking, video export up to 4K, path-traced stills | Nested sub-sequences | Film-grade offline renderers |
 | Sound | Built-in sounds, your own files, 3D emitters, music | Mixing and effects chains | |
-| Effects (Niagara) | Glow, shadows, fog | Particle systems | |
-| Interface (UMG) | Messages, objectives, variables, health bar | Menus, buttons, custom widgets | |
-| Materials | Colour, metal, roughness, glow, opacity, textures | A node-based material editor | |
+| Effects (Niagara) | Particles, glow, shadows, fog, trails, soft particles, GPU particles | Node-based particle graphs | |
+| Interface (UMG) | Menus, buttons, screens, objectives, variables, health bar | Custom widget scripting beyond the Script | |
+| Materials | Colour, metal, roughness, glow, opacity, textures, node materials, your own shader code (GLSL), post-process graphs | | |
+| Shipping | Web page export, and (desktop app) a game program that runs on its own | Console and mobile builds | App stores |
 
-Play is built step by step. The "Not yet" column is the plan, in roughly this order: behaviour trees, landscape tools, animation graphs, node materials, sequencer extras, then multiplayer. Done so far: particles, menus, saves and levels, functions and lists, vehicles and path finding.
+Play is built step by step. Everything marked "Not yet" is the plan; ask for it and it goes in the next version.
 
 ## Blender-style controls, parenting and your own assets
 
@@ -298,3 +304,12 @@ Limits: tests run inside the live game (objects are not reset between tests), a 
 - Already there before: detail levels (automatic simpler copies of heavy models, terrain and forests), bounce light, path tracing.
 
 What Play still is not: it is one program thread with WebGL (three.js), it does not have Nanite or Lumen, it has no network play, and it is not an entity-component engine. The honest ceiling is a few hundred thousand triangles on screen at a steady frame rate on a normal graphics card.
+
+
+## Trust: earlier versions, reports, checks (problem 4)
+
+- **Earlier versions.** File > "Earlier versions of this project…". Play keeps a copy of the project when you open it and one every 10 minutes while you work (the newest 12), in the app or browser. "Open as a copy" makes a new project; nothing is overwritten. For a real history use a project folder with Git.
+- **Report a problem.** Help > "Report a problem". It shows your Play version, system, graphics, counts, the last game-run problems and the last Play errors. It contains no project content. Copy it into a new issue on GitHub. Play also shows a calm message (at most once a minute) when something unexpected happens, and your project is still saved.
+- **Old files keep opening.** `tests/fixtures/play/` holds projects saved by earlier versions of Play. Every test run opens them (and plays the games). A project saved by a newer Play is refused with a clear message instead of being damaged, and fields a newer Play added are kept.
+- **Real machines.** `.github/workflows/play-app.yml` runs the real desktop app on Windows, Mac and Linux machines (start, open a project, draw, export a game program, project folders). Those machines have no graphics card, so nobody has yet checked the look on a real graphics card in the Windows and Mac apps.
+- **Docs.** A test fails when a file of Play is missing from the Files list or an old claim comes back.
