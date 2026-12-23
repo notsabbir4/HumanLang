@@ -895,7 +895,7 @@ export class Stage {
     const p = this.project, S = p.settings, self = this;
     // levels: objects that belong to another level are switched off while this level plays
     const lv = p.levels || []; this.curLevel = lv.length ? (lv.indexOf(this.curLevel) >= 0 ? this.curLevel : (lv.indexOf(S.startLevel) >= 0 ? S.startLevel : lv[0])) : "";
-    const withL = String((p.levelWith || {})[this.curLevel] || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean); this._lvOff = lv.length ? p.objects.filter(o => o.level && o.level !== this.curLevel && withL.indexOf(String(o.level).toLowerCase()) < 0 && o.visible !== false) : []; this._lvOff.forEach(o => { o.visible = false; });
+    const withL = String((p.levelWith || {})[this.curLevel] || "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean); (p.streaming || []).forEach(v => { if (v && v.level) withL.push(String(v.level).toLowerCase()); }); this._lvOff = lv.length ? p.objects.filter(o => o.level && o.level !== this.curLevel && withL.indexOf(String(o.level).toLowerCase()) < 0 && o.visible !== false) : []; this._lvOff.forEach(o => { o.visible = false; });
     if (this._lvOff.length) this.sync();
     if (this._fade) { this._fade.remove(); this._fade = null; } if (this._fadeIn) { this._fadeIn = false; this.fadeOverlay(1, 0).then(() => this.fadeOverlay(0, 500)); }
     this.playing = true; this.setHelpers(false); this.select(this.selectedId, this.extraSel);
@@ -967,6 +967,7 @@ export class Stage {
       const W = st.W = new this.physMod.World(this.R, S.gravity); W.waterAt = (x, z) => this.waterAt(x, z);
       p.objects.forEach(o => { const g = this.nodes.get(o.id); if (g && o.visible !== false && o.physics && o.physics.body && o.physics.body !== "none") W.add(o, g, null); else if (g && o.visible !== false && ((o.behaviour && (o.behaviour.kind === "solid" || o.behaviour.kind === "door")) || o.type === "terrain")) W.add(o, g, "solid"); });
     }
+    this._streamSetup(st);
     this.snd = new Sound(p); try { this.snd.resume(); this.snd.startWorld(this.nodes); } catch (e) { }
     this.vehicles = null; try { const vh = new Vehicles(this); if (vh.list.length) this.vehicles = vh; } catch (e) { console.warn("vehicles failed", e); }
     this.logic = null; if (player && (p.logic || (p.ui && p.ui.screens && p.ui.screens.length) || lv.length || p.objects.some(o => o.behaviour && /^(npc|item|door|zone|marker|container)$/.test(o.behaviour.kind)))) { try { this.logic = new Logic(this); } catch (e) { console.warn("Play logic failed to start:", e); } }
@@ -1007,8 +1008,29 @@ export class Stage {
     this.hudEl("score").textContent = total ? "Coins: " + st.score + " / " + total : "";
   }
 
+  /** streaming volumes: a level in `project.streaming` sleeps (hidden, no collision, no physics) until the player comes within its radius */
+  _streamSetup(st) {
+    const p = this.project, vols = (p.streaming || []).filter(v => v && v.level && (p.levels || []).indexOf(v.level) >= 0 && v.level !== this.curLevel);
+    st.stream = vols.map(v => ({ level: v.level, x: +v.x || 0, z: +v.z || 0, r: Math.max(1, +v.r || 30), awake: true, objs: p.objects.filter(o => o.level === v.level) }));
+    st.streamLog = [];
+    this._streamTick(true);
+  }
+  _streamSet(st, v, awake) {
+    v.awake = awake; st.streamLog.push((awake ? "wake " : "sleep ") + v.level);
+    v.objs.forEach(o => {
+      const g = this.nodes.get(o.id); if (!g || o.visible === false) return;
+      g.visible = awake;
+      const bx = st.solidOf.get(o.id); if (bx) { const i = st.solids.indexOf(bx); if (awake && i < 0) st.solids.push(bx); else if (!awake && i >= 0) st.solids.splice(i, 1); }
+      const it = st.W && st.W.byId && st.W.byId.get(o.id); if (it && it.rb && it.rb.setEnabled) { try { it.rb.setEnabled(awake); } catch (e) { } }
+    });
+  }
+  _streamTick(first) {
+    const st = this.play; if (!st || !st.stream || !st.stream.length || !st.player) return; const pp = st.player.g.position;
+    st.stream.forEach(v => { const d = Math.hypot(pp.x - v.x, pp.z - v.z); if (v.awake && d > v.r * 1.2) this._streamSet(st, v, false); else if (!v.awake && d < v.r) this._streamSet(st, v, true); else if (first && v.awake && d >= v.r) this._streamSet(st, v, false); });
+  }
   stepPlay(dt) {
     const st = this.play, S = this.project.settings; if (!st) return;
+    if (st.stream) this._streamTick();
     if (this.ui) { this.ui.update(); if (this.ui.paused) dt = 0; }
     { const L = this.logic, d = L && L.dbg; if (d && d.state !== "run") { if (d.state === "frozen" && d.stepFrames > 0) { d.stepFrames--; dt = 1 / 60; } else dt = 0; } }
     this.tickFx(dt); st.t += dt; if (this.snd) this.snd.listen(this.camera);

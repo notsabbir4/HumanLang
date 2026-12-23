@@ -221,8 +221,8 @@ function openProject(p, fresh) {
   tc.addEventListener("dragging-changed", e => { S.orbit.enabled = !e.value; if (!e.value) endDrag(); else S.dragStart = snapshotSel(); });
   tc.addEventListener("objectChange", () => { writeBack(); stage.render(); });
   stage.scene.add(tc); tc.setMode(S.tool);
-  installContentBrowser(S, { addObject, addMesh, placeAsset, makeAsset, obj, select, commit, changed, toast, MESHES: ME.PRIMITIVES, soundList: () => { const o = []; Object.keys(C.SOUNDS).forEach(k => o.push(["builtin:" + k, C.SOUNDS[k]])); return o; } });
-  const SELT = installSelectTools(S, { makeAsset, selObjs, obj, select, toast, changed, commit, addObject, setParent, busyEdit, duplicateSel, deleteSel, clearParentSel, rename });
+  installContentBrowser(S, { makeVariant, updateAsset, addObject, addMesh, placeAsset, makeAsset, obj, select, commit, changed, toast, MESHES: ME.PRIMITIVES, soundList: () => { const o = []; Object.keys(C.SOUNDS).forEach(k => o.push(["builtin:" + k, C.SOUNDS[k]])); return o; } });
+  const SELT = installSelectTools(S, { prefabs: () => S.project.prefabs || [], makeVariant, makeAsset, selObjs, obj, select, toast, changed, commit, addObject, setParent, busyEdit, duplicateSel, deleteSel, clearParentSel, rename });
   installBlenderNav(S, { sel: SELT, makeAsset, selObjs, parentSelected, clearParentSel, toast, busyEdit, obj, snapshotSel, writeBack, endDrag, focusSel, duplicateSel, deleteSel, editShape, fitView, select, changed, refreshValues, setTransformNow: (o, prop, v) => { setTransform(o, prop, v); changed("reset"); } });
   setSnap(S.snap); tc.setSpace(S.space);
   S.lgTab = "logic"; buildChrome(); document.body.classList.toggle("nobottom", p.kind === "game" && p.template !== "heist"); if (p.kind === "game" && p.template === "heist") { S.layout = S.layout || loadLayout(); if (S.layout.bottom < 320) S.layout.bottom = 340; } applyLayout(); resize(); fitView(); applyQuality();
@@ -357,6 +357,23 @@ function makeAsset(name) {
   S.project.prefabs = S.project.prefabs || [];
   const a = { id: C.uid(), name: name || (list.length === 1 ? list[0].name : "My asset " + (S.project.prefabs.length + 1)), origin: c, objs: list.map(o => { const n = JSON.parse(JSON.stringify(o)); if (n.parent && !ids.has(n.parent)) n.parent = null; return n; }) };
   S.project.prefabs.push(a); commit("asset"); toast("Saved as \"" + a.name + "\". Add > My assets puts it in again."); return a;
+}
+/** a variant keeps pointing at its base asset and only remembers what is different; change the base and every variant follows */
+function makeVariant(base, name) {
+  const list = selObjs(); if (!list.length) { toast("Select the changed copy first."); return null; }
+  S.stage.applyParents(); const ids = new Set(list.map(o => o.id)), roots = list.filter(o => !o.parent || !ids.has(o.parent)), c = [0, 0];
+  roots.forEach(o => { c[0] += o.position[0]; c[1] += o.position[2]; }); c[0] /= roots.length; c[1] /= roots.length;
+  const objs = list.map(o => { const n = JSON.parse(JSON.stringify(o)); if (n.parent && !ids.has(n.parent)) n.parent = null; return n; });
+  let over; try { over = C.variantOver(base.objs, base.origin, objs, c); } catch (e) { toast(e.message); return null; }
+  const a = { id: C.uid(), name: name || base.name + " variant", origin: base.origin.slice(), base: base.id, over, objs: [] };
+  S.project.prefabs.push(a); C.resolveVariants(S.project); commit("asset"); toast("Saved \"" + a.name + "\" as a variant of \"" + base.name + "\"."); return a;
+}
+/** put the selection back into an asset (variants of it update too) */
+function updateAsset(a) {
+  const list = selObjs(); if (!list.length) { toast("Select the changed objects first."); return false; }
+  if (a.base) { const b = S.project.prefabs.find(x => x.id === a.base); if (!b) return false; S.stage.applyParents(); const ids = new Set(list.map(o => o.id)), roots = list.filter(o => !o.parent || !ids.has(o.parent)), c = [0, 0]; roots.forEach(o => { c[0] += o.position[0]; c[1] += o.position[2]; }); c[0] /= roots.length; c[1] /= roots.length; try { a.over = C.variantOver(b.objs, b.origin, list.map(o => { const n = JSON.parse(JSON.stringify(o)); if (n.parent && !ids.has(n.parent)) n.parent = null; return n; }), c); } catch (e) { toast(e.message); return false; } }
+  else { const ids = new Set(list.map(o => o.id)); S.stage.applyParents(); const roots = list.filter(o => !o.parent || !ids.has(o.parent)), c = [0, 0]; roots.forEach(o => { c[0] += o.position[0]; c[1] += o.position[2]; }); c[0] /= roots.length; c[1] /= roots.length; a.origin = c; a.objs = list.map(o => { const n = JSON.parse(JSON.stringify(o)); if (n.parent && !ids.has(n.parent)) n.parent = null; return n; }); }
+  C.resolveVariants(S.project); commit("asset"); toast("\"" + a.name + "\" updated" + (a.base ? "." : " (its variants follow).")); return true;
 }
 function placeAsset(a, at) {
   const t = at || S.orbit.target, map = new Map(), made = []; const dx = t.x - a.origin[0], dz = t.z - a.origin[1];
@@ -1280,8 +1297,14 @@ function levelsSection() {
     h("div", { class: "row2" }, nm, h("button", { class: "btn", onclick: add }, "Add level")),
     ...(names.length ? [selField("The game starts on", names.map(x => [x, x]), () => P.settings.startLevel || names[0], v => { P.settings.startLevel = v; commit("lv"); }), selField("Show in the editor", [["", "All levels"]].concat(names.map(x => [x, x])), () => S.stage.viewLevel || "", v => { S.stage.setViewLevel(v); })] : []));
 }
+function streamingSection() {
+  const P = S.project, names = P.levels || []; if (!names.length) return null; P.streaming = P.streaming || [];
+  const row = n => { let v = P.streaming.find(x => x.level === n); const num = (k, ph, w) => h("input", { type: "number", placeholder: ph, title: ph, style: "width:" + w + "px", value: v ? v[k] : "", disabled: !v, onchange: e => { v[k] = +e.target.value || 0; commit("stream"); } });
+    return h("div", { class: "row2" }, h("label", { class: "chk" }, h("input", { type: "checkbox", checked: !!v, onchange: e => { if (e.target.checked) { const o = P.objects.filter(q => q.level === n && q.type !== "light"); let x = 0, z = 0; if (o.length) { x = o.reduce((s, q) => s + q.position[0], 0) / o.length; z = o.reduce((s, q) => s + q.position[2], 0) / o.length; } P.streaming.push({ level: n, x: Math.round(x), z: Math.round(z), r: 40 }); } else P.streaming = P.streaming.filter(q => q.level !== n); commit("stream"); refreshInspector(); } }), " " + n), v ? num("x", "Centre X", 56) : "", v ? num("z", "Centre Z", 56) : "", v ? num("r", "Radius", 56) : ""); };
+  return sect("Streaming levels", h("p", { class: "muted" }, "A streamed level sleeps (hidden, no collision, no physics) until the player comes within its radius, and sleeps again when they leave. This is activation by distance, not memory streaming: everything is still loaded."), ...names.map(row));
+}
 function panelProject(ins) {
-  if (S.project.kind === "game") ins.append(levelsSection());
+  if (S.project.kind === "game") { ins.append(levelsSection()); const st = streamingSection(); if (st) ins.append(st); }
   panelProjectBase(ins); ins.append(projectSoundSection());
 }
 function projectSoundSection() {
@@ -1945,5 +1968,5 @@ function boot() {
   window.__studioReady = true;
 }
 boot();
-window.__studioApi = { addProcedural,  makeAsset, placeAsset,  landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
+window.__studioApi = { addProcedural, makeVariant, updateAsset, makeAsset, placeAsset,  landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
 window.__studioApi.folder = FP; window.__studioApi.selectTools = () => document.getElementById('stage')._selt; window.__studioApi.versions = { list: () => DB.history(S.project.id), snap: why => DB.snap(S.project, why), dialog: versionsDialog }; window.__studioApi.report = reportText; window.__studioApi.noteErr = noteErr; window.__studioApi.importModelFiles = importModelFiles; window.__studioApi.buildGameHTML = () => buildGameHTML(); window.__studioApi.debug = { open: (on, tab) => DBG.open(on, tab), runTests, jump: jumpToScript, logic: () => S.stage && S.stage.logic, last: () => S.lastDbg };

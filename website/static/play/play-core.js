@@ -806,13 +806,50 @@
       return m;
     });
     p.assets = p.assets || {};
+    if (p.prefabs && p.prefabs.length) resolveVariants(p);
     p.anim = Object.assign(emptyAnim(), p.anim || {});
     p.anim.tracks = p.anim.tracks || {}; p.anim.seqs = p.anim.seqs || []; p.anim.shots = p.anim.shots || []; p.anim.cuts = p.anim.cuts || []; p.anim.audio = p.anim.audio || []; p.anim.clips = p.anim.clips || [];
     p.settings.audio = Object.assign(defaultSettings().audio, p.settings.audio || {}); p.settings.audio.events = Object.assign(defaultSettings().audio.events, p.settings.audio.events || {});
     return p;
   }
 
+  // ---- prefab variants: an asset that stays linked to another asset and only keeps what is different ----------------------------------------
+  function flatten(o, pre, out) { Object.keys(o).forEach(function (k) { var v = o[k], p = pre ? pre + "." + k : k; if (v && typeof v === "object" && !Array.isArray(v)) flatten(v, p, out); else out[p] = v; }); return out; }
+  function rootsOf(list) { var ids = {}; list.forEach(function (o) { ids[o.id] = 1; }); return function (o) { return !o.parent || !ids[o.parent]; }; }
+  /** what is different between the objects of an asset (baseObjs, placed around baseOrigin [x, z]) and a changed copy (objs, around origin [x, z]) */
+  function variantOver(baseObjs, baseOrigin, objs, origin) {
+    if (baseObjs.length !== objs.length) throw new Error("The selection has " + objs.length + " object(s) but the asset has " + baseObjs.length + ". Select the same things you placed.");
+    var over = {}, bRoot = rootsOf(baseObjs), oRoot = rootsOf(objs);
+    objs.forEach(function (o, i) {
+      var b = baseObjs[i], fa = flatten(JSON.parse(JSON.stringify(b)), "", {}), fb = flatten(JSON.parse(JSON.stringify(o)), "", {});
+      if (bRoot(b)) fa.position = [fa.position[0] - baseOrigin[0], fa.position[1], fa.position[2] - baseOrigin[1]];
+      if (oRoot(o)) fb.position = [fb.position[0] - origin[0], fb.position[1], fb.position[2] - origin[1]];
+      var d = {}; Object.keys(fb).forEach(function (k) { if (k === "id" || k === "parent") return; if (JSON.stringify(fa[k]) !== JSON.stringify(fb[k])) d[k] = fb[k]; });
+      Object.keys(fa).forEach(function (k) { if (k === "id" || k === "parent") return; if (!(k in fb)) d[k] = null; });
+      if (Object.keys(d).length) over[i] = d;
+    });
+    return over;
+  }
+  function setPath(o, path, v) { var ks = path.split("."), t = o; for (var i = 0; i < ks.length - 1; i++) { if (!t[ks[i]] || typeof t[ks[i]] !== "object") t[ks[i]] = {}; t = t[ks[i]]; } if (v === null) delete t[ks[ks.length - 1]]; else t[ks[ks.length - 1]] = v; }
+  /** the objects of a variant: the base asset's objects with the saved differences put on top */
+  function variantApply(base, over) {
+    var objs = JSON.parse(JSON.stringify(base.objs)), root = rootsOf(objs);
+    Object.keys(over || {}).forEach(function (i) { var o = objs[+i]; if (!o) return; Object.keys(over[i]).forEach(function (k) { var v = over[i][k]; if (k === "position" && root(o) && v) v = [v[0] + base.origin[0], v[1], v[2] + base.origin[1]]; setPath(o, k, v === null ? null : JSON.parse(JSON.stringify(v))); }); });
+    return objs;
+  }
+  /** keep every variant up to date with its base asset (a variant keeps its own object ids) */
+  function resolveVariants(p) {
+    var list = p.prefabs || []; list.forEach(function (a) {
+      if (!a.base) return; var b = list.find(function (x) { return x.id === a.base && x !== a; }); if (!b) return;
+      var made = variantApply(b, a.over); var oldIds = (a.objs || []).map(function (o) { return o.id; });
+      made.forEach(function (o, i) { if (oldIds[i]) { var from = o.id; o.id = oldIds[i]; made.forEach(function (x) { if (x.parent === from) x.parent = oldIds[i]; }); } });
+      a.objs = made; a.origin = b.origin.slice();
+    });
+    return p;
+  }
+
   var api = {
+    variantOver: variantOver, variantApply: variantApply, resolveVariants: resolveVariants,
     VERSION: VERSION, SHAPES: SHAPES, uid: uid, clone: clone, material: material, makeObject: makeObject, newProject: newProject,
     defaultSettings: defaultSettings, sampleTrack: sampleTrack, trackAt: trackAt, propsOf: propsOf, shotAt: shotAt, makeSequence: makeSequence, addShot: addShot, EASES: EASES, setKey: setKey, removeKey: removeKey, poseAt: poseAt, cameraAt: cameraAt,
     rotateXYZ: rotateXYZ, exportHL: exportHL, makeZip: makeZip, muxWebM: muxWebM, SOUNDS: SOUNDS, synthSound: synthSound, mixTracks: mixTracks, makeWav: makeWav, opusHead: opusHead, crc32: crc32, validate: validate, TEMPLATES: Object.keys(TEMPLATES)

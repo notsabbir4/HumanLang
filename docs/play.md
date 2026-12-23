@@ -170,7 +170,7 @@ A placed sequence can *Blend in and out* over the object's own keys. Still true:
 - Game rules: `script.js` (Script text and Flow to a program), `logic.js` (runs it, plus the Console data), `btree.js` (behaviour trees), `flow.js` (the Flow editor), `debugger.js` (the Console window).
 - Characters: `anim.js`, `animgraph.js`, `animeditor.js`, `rigik.js`, `ragdoll.js`, `meshrig.js`, `rigtools.js`.
 - Modelling: `meshedit.js` (shapes and the modifier stack), `modeler.js`, `csg.js`, `sculpt.js`, `curves.js`, `geonodes.js`, `uveditor.js`, `uvtools.js`, `landscape.js`.
-- Editor: `play.js` (the editor), `play.css`, `blendernav.js` (Blender-style controls), `contentbrowser.js`, `uidesign.js` (menu designer), `importers.js` (model formats), `folderproj.js` (project folders in the app).
+- Editor: `play.js` (the editor), `play.css`, `blendernav.js` (Blender-style controls), `contentbrowser.js`, `thumbs.js` (pictures for the Content Browser), `selecttools.js` (select similar, groups, lasso, Outliner drag), `uidesign.js` (menu designer), `importers.js` (model formats), `folderproj.js` (project folders in the app).
 Desktop app: `desktop/` (`main.js`, `preload.js`, `folderio.js`, `standalone.js`). Tests: `tests/test_play.py`, `tests/projdir_test.mjs`, `desktop/test/`.
 
 ## Game rules: Script and Flow
@@ -313,3 +313,12 @@ What Play still is not: it is one program thread with WebGL (three.js), it does 
 - **Old files keep opening.** `tests/fixtures/play/` holds projects saved by earlier versions of Play. Every test run opens them (and plays the games). A project saved by a newer Play is refused with a clear message instead of being damaged, and fields a newer Play added are kept.
 - **Real machines.** `.github/workflows/play-app.yml` runs the real desktop app on Windows, Mac and Linux machines (start, open a project, draw, export a game program, project folders). Those machines have no graphics card, so nobody has yet checked the look on a real graphics card in the Windows and Mac apps.
 - **Docs.** A test fails when a file of Play is missing from the Files list or an old claim comes back.
+
+## A more professional editor (problem 5)
+- **Content Browser pictures**: every asset, shape, character and material tile shows a small 3D picture of itself, not an icon. Right-click an asset tile: Rename, Update from selection (variants follow), Make a variant, Delete.
+- **Selection toolkit**: Shift+G select similar (same kind, name, colour, behaviour, model, siblings or level), Ctrl+I invert, `]` select children (Shift+`]` all descendants), `[` select parent, NumpadDivide isolate, Shift+H hide the rest, F2 rename, Ctrl+Shift+drag a lasso.
+- **Groups**: Ctrl+G groups the selection under a Group object (move the group and everything inside moves); Ctrl+Shift+G ungroups.
+- **Outliner**: drag a row onto another to attach, drop on empty space to free, Shift-click selects a range, right-click opens the object menu.
+- **Asset variants**: change a copy of an asset, select it, right-click > "Save as a variant of an asset…". The variant remembers only what is different, so changing the base asset changes every variant, and the variant keeps its own changes.
+- **Streaming levels** (Game tab > Streaming levels): give a level a centre and radius. It sleeps (hidden, no collision, no physics) until the player comes close, and sleeps again when they leave. Honest limit: this is activation by distance. Everything is still loaded in memory, so it is not Unreal's World Partition.
+- Still not there: Nanite or Lumen, Blender's full tool set, nested variants of variants.

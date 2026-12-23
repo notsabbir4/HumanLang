@@ -65,11 +65,15 @@ export function installSelectTools(S, H) {
     const off = ev => { if (!m.contains(ev.target)) { m.remove(); window.removeEventListener("pointerdown", off, true); } }; setTimeout(() => window.addEventListener("pointerdown", off, true), 0);
   }
   const similarMenu = (x, y) => popup(x, y, Object.keys(SIMILAR).map(k => [SIMILAR[k][0], () => similar(k)]));
+  function variantMenu(x, y) {
+    const base = (H.prefabs ? H.prefabs() : []).filter(a => !a.base); if (!base.length) return H.toast("Save an asset first (Edit > Save the selection as my asset), then change a copy and make a variant.");
+    popup(x, y, base.map(a => [a.name, () => { const n = prompt("Name of the variant", a.name + " variant"); if (n) H.makeVariant(a, n.slice(0, 40)); }]));
+  }
   function objectMenu(x, y) {
     const one = H.obj(), sel = H.selObjs(), hasKids = sel.some(o => kids(o.id).length), isGroup = sel.some(o => o.type === "group");
     popup(x, y, [["Rename  (F2)", () => one && H.rename(one)], ["Duplicate  (Shift+D)", () => H.duplicateSel()], ["Delete  (X)", () => H.deleteSel()], "-",
       ["Select children", () => children(false, true)], sel.some(o => o.parent) ? ["Select parent", () => parents(false)] : null, ["Select similar…", () => similarMenu(x, y)], ["Invert selection  (Ctrl+I)", invert], "-",
-      ["Group  (Ctrl+G)", group], isGroup ? ["Ungroup  (Ctrl+Shift+G)", ungroup] : null, sel.some(o => o.parent) ? ["Free from parent  (Alt+P)", () => H.clearParentSel()] : null, "-",
+      ["Save as a variant of an asset…", () => variantMenu(x, y)], ["Group  (Ctrl+G)", group], isGroup ? ["Ungroup  (Ctrl+Shift+G)", ungroup] : null, sel.some(o => o.parent) ? ["Free from parent  (Alt+P)", () => H.clearParentSel()] : null, "-",
       [S.isolated ? "Show everything again  (Numpad /)" : "Isolate  (Numpad /)", isolate], ["Hide the rest  (Shift+H)", hideRest], ["Save as my asset", () => H.makeAsset()], H.saveVariant && one ? ["Save as a variant of an asset…", () => H.saveVariant()] : null]);
   }
 

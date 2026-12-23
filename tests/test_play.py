@@ -353,6 +353,27 @@ class Browser(unittest.TestCase):
         self.assertEqual(pg.evaluate(vis + "('CaveRock')"), True)
         pg.close()
 
+    def test_asset_variants_and_streaming_levels(self):
+        pg = self.open("game", "coins")
+        pg.evaluate("""(()=>{const A=__studioApi;const a=A.addObject('cube',{name:'Crate',position:[20,0.5,20]});A.select(a.id);A.makeAsset('Crate asset');})()""")
+        pg.evaluate("""(()=>{const A=__studioApi;const o=A.addObject('cube',{name:'Crate2',position:[30,0.5,30]});o.material.color='#123456';A.select(o.id);})()""")
+        v = pg.evaluate("(()=>{const b=__studio.project.prefabs[0];const v=__studioApi.makeVariant(b,'Blue crate');return v&&{base:v.base,col:v.objs[0].material.color,over:Object.keys(v.over)}})()")
+        self.assertEqual(v["col"], "#123456")
+        # changing the base asset flows into the variant, the variant keeps its own difference
+        r = pg.evaluate("""(()=>{const P=__studio.project;const b=P.prefabs[0];b.objs[0].scale=[3,3,3];__studioApi.select(P.objects.find(o=>o.name==='Crate').id);
+          __studioApi.updateAsset(b);const v=P.prefabs[1];return [v.objs[0].material.color,v.objs[0].scale]})()""")
+        self.assertEqual(r[0], "#123456")
+        # streaming: a far level sleeps until the player is near
+        pg.evaluate("""(()=>{const P=__studio.project;P.levels=['Main','Far'];P.objects.forEach(o=>{if(!o.level&&o.type!=='light'&&o.type!=='camera')o.level='Main'});
+          const f=__studioApi.addObject('cube',{name:'FarRock',position:[200,0.5,200]});f.level='Far';P.streaming=[{level:'Far',x:200,z:200,r:30}];__studio.stage.sync();})()""")
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(1800)
+        vis = "(()=>__studio.stage.nodes.get(__studio.project.objects.find(o=>o.name==='FarRock').id).visible)()"
+        self.assertEqual(pg.evaluate(vis), False)
+        self.assertEqual(pg.evaluate("(()=>{const S=__studio.stage;S.play.player.g.position.set(195,2,195);S._streamTick();return S.nodes.get(__studio.project.objects.find(o=>o.name==='FarRock').id).visible})()"), True)
+        self.assertEqual(pg.evaluate("(()=>{const S=__studio.stage;S.play.player.g.position.set(0,2,0);S._streamTick();return S.nodes.get(__studio.project.objects.find(o=>o.name==='FarRock').id).visible})()"), False)
+        pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(400)
+        pg.close()
+
     def test_blender_controls(self):
         pg = self.open("game", "blank")
         pg.evaluate("__studioApi.addObject('cube',{name:'C1',position:[0,0.5,0]})")

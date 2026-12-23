@@ -11,7 +11,7 @@ export function installContentBrowser(S, H) {
   const SHAPES = ["cube", "sphere", "plane", "cylinder", "cone", "torus"];
   const items = () => {
     const P = S.project, out = {};
-    out["My assets"] = (P.prefabs || []).map(a => ({ name: a.name, thumb: () => thumbAsset(S.stage, a), icon: "\u2B22", sub: a.objs.length + " obj", asset: a, place: at => H.placeAsset(a, at), del: () => { P.prefabs = P.prefabs.filter(x => x !== a); H.commit("asset"); }, rename: n => { a.name = n; H.commit("asset"); } }));
+    out["My assets"] = (P.prefabs || []).map(a => ({ name: a.name, thumb: () => thumbAsset(S.stage, a), icon: "\u2B22", sub: a.base ? "variant of " + ((P.prefabs.find(x => x.id === a.base) || {}).name || "?") : a.objs.length + " obj", asset: a, place: at => H.placeAsset(a, at), del: () => { P.prefabs = P.prefabs.filter(x => x !== a); H.commit("asset"); }, rename: n => { a.name = n; H.commit("asset"); } }));
     out["Shapes"] = SHAPES.map(t => ({ name: t[0].toUpperCase() + t.slice(1), thumb: () => thumbShape(t), icon: { cube: "\u25A0", sphere: "\u25CF", plane: "\u25AC", cylinder: "\u25AE", cone: "\u25B2", torus: "\u25CE" }[t], place: at => H.addObject(t, at && { position: [at.x, t === "plane" ? 0 : 0.5, at.z] }) }));
     out["Mesh shapes"] = Object.keys(H.MESHES || {}).map(k => ({ name: k, icon: "\u25C7", sub: "editable", place: at => H.addMesh(k, null, at) }));
     out["Lights"] = [["Sun", "sun"], ["Point", "point"], ["Spot", "spot"]].map(([n, k]) => ({ name: n + " light", icon: "\u2600", place: at => { const o = H.addObject("light", at && { position: [at.x, 5, at.z] }); o.light.kind = k; if (k === "sun") o.light.intensity = 3; else if (k === "spot") o.light.intensity = 120; else o.light.intensity = 40; H.changed("light"); } }));
@@ -42,11 +42,21 @@ export function installContentBrowser(S, H) {
         if (it.thumb) { const ic = t.querySelector(".cb-ic"); queue(() => Promise.resolve(it.thumb()).then(u => { if (u && ic.isConnected) { ic.style.background = ""; ic.innerHTML = '<img alt="" draggable="false" src="' + u + '">'; } }).catch(() => { })); }
         t.addEventListener("dragstart", e => { e.dataTransfer.setData("text/plain", "hlcb"); S.cbDrag = it; });
         t.addEventListener("dblclick", () => place(it, null));
-        if (it.rename || it.del) t.addEventListener("contextmenu", e => { e.preventDefault(); const n = it.rename && prompt("Name (Cancel to delete)", it.name); if (n) { it.rename(n.slice(0, 40)); draw(); } else if (n === null && it.del && confirm("Delete " + it.name + "?")) { it.del(); draw(); } });
+        if (it.rename || it.del) t.addEventListener("contextmenu", e => { e.preventDefault(); menu(e.clientX, e.clientY, it); });
         grid.append(t);
       });
     }
     fill();
+  }
+  function menu(x, y, it) {
+    document.querySelectorAll(".bn-pop").forEach(n => n.remove()); const m = document.createElement("div"); m.className = "bn-pop";
+    const items = [];
+    if (it.rename) items.push(["Rename…", () => { const n = prompt("Name", it.name); if (n) { it.rename(n.slice(0, 40)); draw(); } }]);
+    if (it.asset) { const a = it.asset; items.push([a.base ? "Update differences from selection" : "Update from selection (variants follow)", () => { if (H.updateAsset(a)) draw(); }]); if (!a.base) items.push(["Make a variant from selection…", () => { const n = prompt("Name of the variant", a.name + " variant"); if (n && H.makeVariant(a, n.slice(0, 40))) { draw(); } }]); }
+    if (it.del) items.push(["Delete", () => { if (confirm("Delete " + it.name + "?")) { it.del(); draw(); } }]);
+    items.forEach(i => { const b = document.createElement("button"); b.type = "button"; b.textContent = i[0]; b.onclick = () => { m.remove(); i[1](); }; m.append(b); });
+    document.body.append(m); m.style.left = Math.min(x, innerWidth - 260) + "px"; m.style.top = Math.min(y, innerHeight - m.offsetHeight - 8) + "px";
+    const off = ev => { if (!m.contains(ev.target)) { m.remove(); window.removeEventListener("pointerdown", off, true); } }; setTimeout(() => window.addEventListener("pointerdown", off, true), 0);
   }
   function place(it, at) {
     if (S.playing) return; const t = at || S.orbit.target;
