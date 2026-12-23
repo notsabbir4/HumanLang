@@ -282,6 +282,7 @@ export function installBlenderNav(S, H) {
   // ---------------------------------------------------------------- drag a box on empty space to select (Blender controls)
   const rect = document.createElement("div"); rect.className = "bn-box"; rect.hidden = true; el.parentNode.appendChild(rect);
   el.addEventListener("pointerdown", e => {
+    if (e.ctrlKey && e.shiftKey) return;   // lasso (selecttools.js)
     if (e.button !== 0 || S.navMode !== "blender" || e.altKey || S.playing || S.camView || H.busyEdit() || M || (S.tc && (S.tc.axis || S.tc.dragging))) return;
     const r0 = st().renderer.domElement.getBoundingClientRect();
     if (st().pick(((e.clientX - r0.left) / r0.width) * 2 - 1, -(((e.clientY - r0.top) / r0.height) * 2 - 1))) return;
@@ -307,7 +308,7 @@ export function installBlenderNav(S, H) {
     if (M) return; const r = st().renderer.domElement.getBoundingClientRect(); const id = st().pick(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1)); if (id && id !== S.sel) H.select(id);
     const o = H.obj(); const items = o ? [
       ["Move  (G)", () => start("translate", e)], ["Rotate  (R)", () => start("rotate", e)], ["Scale  (S)", () => start("scale", e)], "-",
-      ["Edit shape  (Tab)", () => H.editShape()], ["Attach to the last picked  (Ctrl+P)", () => H.parentSelected()], ["Save as my asset", () => H.makeAsset()], ["Duplicate  (Shift+D)", () => { H.duplicateSel(); start("translate", e); }], ["Hide  (H)", () => { o.visible = false; H.changed("hide"); H.select(null); }], ["Focus  (Numpad .)", () => H.focusSel()], "-", ["Delete  (X)", () => H.deleteSel()]
+      ["Edit shape  (Tab)", () => H.editShape()], ["Attach to the last picked  (Ctrl+P)", () => H.parentSelected()], ["Select similar…  (Shift+G)", () => H.sel && H.sel.objectMenu(e.clientX, e.clientY)], ["Group  (Ctrl+G)", () => H.sel && H.sel.group()], ["Save as my asset", () => H.makeAsset()], ["Duplicate  (Shift+D)", () => { H.duplicateSel(); start("translate", e); }], ["Hide  (H)", () => { o.visible = false; H.changed("hide"); H.select(null); }], ["Focus  (Numpad .)", () => H.focusSel()], "-", ["Delete  (X)", () => H.deleteSel()]
     ] : [["Add something  (Shift+A)", () => { const b = document.getElementById("b-add"); b && b.click(); }], ["Frame everything  (Home)", () => H.fitView()], ["Show all hidden  (Alt+H)", () => { S.project.objects.forEach(x => x.visible = true); H.changed("show"); }]];
     popup(e.clientX, e.clientY, items);
   });

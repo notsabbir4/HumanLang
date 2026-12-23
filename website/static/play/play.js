@@ -17,6 +17,7 @@ import * as GN from "./geonodes.js";
 import * as CV from "./curves.js";
 import { installFolderProjects } from "./folderproj.js";
 import { installDebugger } from "./debugger.js";
+import { installSelectTools } from "./selecttools.js";
 import { readModelFiles, MODEL_ACCEPT } from "./importers.js";
 import { Landscape } from "./landscape.js";
 import { Modeler, toMesh, booleanOp, applyScale, originToCenter, exportOBJ, nextRev } from "./modeler.js";
@@ -221,7 +222,8 @@ function openProject(p, fresh) {
   tc.addEventListener("objectChange", () => { writeBack(); stage.render(); });
   stage.scene.add(tc); tc.setMode(S.tool);
   installContentBrowser(S, { addObject, addMesh, placeAsset, makeAsset, obj, select, commit, changed, toast, MESHES: ME.PRIMITIVES, soundList: () => { const o = []; Object.keys(C.SOUNDS).forEach(k => o.push(["builtin:" + k, C.SOUNDS[k]])); return o; } });
-  installBlenderNav(S, { makeAsset, selObjs, parentSelected, clearParentSel, toast, busyEdit, obj, snapshotSel, writeBack, endDrag, focusSel, duplicateSel, deleteSel, editShape, fitView, select, changed, refreshValues, setTransformNow: (o, prop, v) => { setTransform(o, prop, v); changed("reset"); } });
+  const SELT = installSelectTools(S, { makeAsset, selObjs, obj, select, toast, changed, commit, addObject, setParent, busyEdit, duplicateSel, deleteSel, clearParentSel, rename });
+  installBlenderNav(S, { sel: SELT, makeAsset, selObjs, parentSelected, clearParentSel, toast, busyEdit, obj, snapshotSel, writeBack, endDrag, focusSel, duplicateSel, deleteSel, editShape, fitView, select, changed, refreshValues, setTransformNow: (o, prop, v) => { setTransform(o, prop, v); changed("reset"); } });
   setSnap(S.snap); tc.setSpace(S.space);
   S.lgTab = "logic"; buildChrome(); document.body.classList.toggle("nobottom", p.kind === "game" && p.template !== "heist"); if (p.kind === "game" && p.template === "heist") { S.layout = S.layout || loadLayout(); if (S.layout.bottom < 320) S.layout.bottom = 340; } applyLayout(); resize(); fitView(); applyQuality();
   if (p.kind === "movie") stage.applyPose(0);
@@ -568,17 +570,23 @@ function buildSide() {
     h("div", { class: "pane grow" }, h("div", { class: "tabs", id: "tabs", role: "tablist" }), h("div", { id: "inspector", class: "inspector" })));
   refreshLists(); refreshInspector();
 }
-const ICON = { cube: "■", sphere: "●", plane: "▬", cylinder: "▮", cone: "▲", torus: "◎", light: "☀", camera: "▣", model: "◆" };
+const ICON = { cube: "■", sphere: "●", plane: "▬", cylinder: "▮", cone: "▲", torus: "◎", light: "☀", camera: "▣", model: "◆", group: "▦" };
 function refreshLists() {
   setTimeout(refreshLogicNames, 0);
   const ol = $("#outliner"); if (!ol) return; ol.innerHTML = "";
-  const flt = S.filter || "", TYPE = { particles: "Particles", cube: "Cube", sphere: "Sphere", plane: "Plane", cylinder: "Cylinder", cone: "Cone", torus: "Torus", light: "Light", camera: "Camera", model: "Model", terrain: "Terrain", scatter: "Scatter" };
+  const flt = S.filter || "", TYPE = { particles: "Particles", cube: "Cube", sphere: "Sphere", plane: "Plane", cylinder: "Cylinder", cone: "Cone", torus: "Torus", light: "Light", camera: "Camera", model: "Model", terrain: "Terrain", scatter: "Scatter", group: "Group" };
   const ordered = [], seen = new Set(), kidsOf = id => S.project.objects.filter(x => x.parent === id), ids0 = new Set(S.project.objects.map(x => x.id));
   const walk = (o, d) => { if (seen.has(o.id)) return; seen.add(o.id); ordered.push([o, d]); if (!(S.folded && S.folded.has(o.id))) kidsOf(o.id).forEach(k => walk(k, d + 1)); };
   S.project.objects.filter(x => !x.parent || !ids0.has(x.parent)).forEach(o => walk(o, 0));
+  const shown = ordered.filter(([o]) => !(flt && o.name.toLowerCase().indexOf(flt) < 0 && (TYPE[o.type] || "").toLowerCase().indexOf(flt) < 0)).map(x => x[0]), ST = () => S.selTools;
+  ol.ondragover = e => { if (S.dragRows) { e.preventDefault(); ol.classList.add("drop"); } }; ol.ondragleave = e => { if (e.target === ol) ol.classList.remove("drop"); };
+  ol.ondrop = e => { ol.classList.remove("drop"); if (S.dragRows && e.target === ol) { e.preventDefault(); ST().dropOn(null, e); } };
   ordered.forEach(([o, depth]) => {
     if (flt && o.name.toLowerCase().indexOf(flt) < 0 && (TYPE[o.type] || "").toLowerCase().indexOf(flt) < 0) return;
-    const row = h("div", { class: "orow" + (S.multi && S.multi.has(o.id) ? " on" : "") + (o.id === S.sel ? " active" : ""), role: "option", style: depth ? "padding-left:" + (8 + depth * 16) + "px" : null, "aria-selected": String(o.id === S.sel), tabindex: 0, onclick: e => select(o.id, e.shiftKey || e.ctrlKey || e.metaKey), onkeydown: e => { if (e.key === "Enter") select(o.id); }, ondblclick: () => rename(o) },
+    const row = h("div", { class: "orow" + (S.multi && S.multi.has(o.id) ? " on" : "") + (o.id === S.sel ? " active" : ""), role: "option", style: depth ? "padding-left:" + (8 + depth * 16) + "px" : null, "aria-selected": String(o.id === S.sel), tabindex: 0, draggable: "true", onclick: e => ST() ? ST().rowClick(o, e, shown) : select(o.id, e.shiftKey || e.ctrlKey || e.metaKey), onkeydown: e => { if (e.key === "Enter") select(o.id); }, ondblclick: () => rename(o),
+      ondragstart: e => ST().dragStart(o, e), ondragend: () => { S.dragRows = null; document.querySelectorAll(".orow.drop").forEach(x => x.classList.remove("drop")); },
+      ondragover: e => { if (S.dragRows && !S.dragRows.includes(o.id)) { e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.add("drop"); } }, ondragleave: e => e.currentTarget.classList.remove("drop"),
+      ondrop: e => { e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.remove("drop"); ST().dropOn(o, e); }, oncontextmenu: e => ST().menu(o, e) },
       kidsOf(o.id).length ? h("button", { class: "fold", title: "Show or hide what is attached", onclick: e => { e.stopPropagation(); S.folded = S.folded || new Set(); S.folded.has(o.id) ? S.folded.delete(o.id) : S.folded.add(o.id); refreshLists(); } }, S.folded && S.folded.has(o.id) ? "▸" : "▾") : null, h("span", { class: "oi" }, ICON[o.type] || "■"), h("span", { class: "on" }, o.name), S.project.kind === "game" && o.behaviour && o.behaviour.kind !== "none" ? h("span", { class: "bh" }, o.behaviour.kind) : null,
       h("span", { class: "otype" }, TYPE[o.type] || o.type),
       h("button", { class: "eye", title: o.visible ? "Hide" : "Show", "aria-label": (o.visible ? "Hide " : "Show ") + o.name, onclick: e => { e.stopPropagation(); o.visible = !o.visible; changed("vis"); } }, o.visible ? "👁" : "·"));
@@ -595,7 +603,7 @@ function rename(o) {
 function tabsFor() {
   const o = obj(), movie = S.project.kind === "movie", t = [["object", "Object"]];
   if (o && o.material) t.push(["material", "Material"]);
-  if (!movie && o && o.type !== "light" && o.type !== "camera" && o.type !== "particles") t.push(["game", "Behaviour"]);
+  if (!movie && o && o.type !== "light" && o.type !== "camera" && o.type !== "particles" && o.type !== "group") t.push(["game", "Behaviour"]);
   if (o && (o.type === "mesh" || C.SHAPES.indexOf(o.type) >= 0)) t.push(["mesh", "Mesh"]);
   if (o && (o.type === "model" || (o.type === "mesh" && o.mesh && o.mesh.rig && o.mesh.rig.bones.length))) t.push(["rig", "Rig"]);
   if (o && o.type === "terrain") t.push(["terrain", "Terrain"]);
@@ -1938,4 +1946,4 @@ function boot() {
 }
 boot();
 window.__studioApi = { addProcedural,  makeAsset, placeAsset,  landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
-window.__studioApi.folder = FP; window.__studioApi.versions = { list: () => DB.history(S.project.id), snap: why => DB.snap(S.project, why), dialog: versionsDialog }; window.__studioApi.report = reportText; window.__studioApi.noteErr = noteErr; window.__studioApi.importModelFiles = importModelFiles; window.__studioApi.buildGameHTML = () => buildGameHTML(); window.__studioApi.debug = { open: (on, tab) => DBG.open(on, tab), runTests, jump: jumpToScript, logic: () => S.stage && S.stage.logic, last: () => S.lastDbg };
+window.__studioApi.folder = FP; window.__studioApi.selectTools = () => document.getElementById('stage')._selt; window.__studioApi.versions = { list: () => DB.history(S.project.id), snap: why => DB.snap(S.project, why), dialog: versionsDialog }; window.__studioApi.report = reportText; window.__studioApi.noteErr = noteErr; window.__studioApi.importModelFiles = importModelFiles; window.__studioApi.buildGameHTML = () => buildGameHTML(); window.__studioApi.debug = { open: (on, tab) => DBG.open(on, tab), runTests, jump: jumpToScript, logic: () => S.stage && S.stage.logic, last: () => S.lastDbg };

@@ -1,5 +1,6 @@
 // Content Browser (like Unreal's): everything you can put in the world, in one drawer. Drag a tile into the 3D view, or double-click it.
 import * as THREE from "three";
+import { thumbAsset, thumbShape, thumbMaterial, thumbBuiltin } from "./thumbs.js";
 
 export function installContentBrowser(S, H) {
   const view = document.getElementById("view"); if (!view || view._cb) { view && view._cb && view._cb(); return; }
@@ -10,15 +11,16 @@ export function installContentBrowser(S, H) {
   const SHAPES = ["cube", "sphere", "plane", "cylinder", "cone", "torus"];
   const items = () => {
     const P = S.project, out = {};
-    out["My assets"] = (P.prefabs || []).map(a => ({ name: a.name, icon: "\u2B22", sub: a.objs.length + " obj", asset: a, place: at => H.placeAsset(a, at), del: () => { P.prefabs = P.prefabs.filter(x => x !== a); H.commit("asset"); }, rename: n => { a.name = n; H.commit("asset"); } }));
-    out["Shapes"] = SHAPES.map(t => ({ name: t[0].toUpperCase() + t.slice(1), icon: { cube: "\u25A0", sphere: "\u25CF", plane: "\u25AC", cylinder: "\u25AE", cone: "\u25B2", torus: "\u25CE" }[t], place: at => H.addObject(t, at && { position: [at.x, t === "plane" ? 0 : 0.5, at.z] }) }));
+    out["My assets"] = (P.prefabs || []).map(a => ({ name: a.name, thumb: () => thumbAsset(S.stage, a), icon: "\u2B22", sub: a.objs.length + " obj", asset: a, place: at => H.placeAsset(a, at), del: () => { P.prefabs = P.prefabs.filter(x => x !== a); H.commit("asset"); }, rename: n => { a.name = n; H.commit("asset"); } }));
+    out["Shapes"] = SHAPES.map(t => ({ name: t[0].toUpperCase() + t.slice(1), thumb: () => thumbShape(t), icon: { cube: "\u25A0", sphere: "\u25CF", plane: "\u25AC", cylinder: "\u25AE", cone: "\u25B2", torus: "\u25CE" }[t], place: at => H.addObject(t, at && { position: [at.x, t === "plane" ? 0 : 0.5, at.z] }) }));
     out["Mesh shapes"] = Object.keys(H.MESHES || {}).map(k => ({ name: k, icon: "\u25C7", sub: "editable", place: at => H.addMesh(k, null, at) }));
     out["Lights"] = [["Sun", "sun"], ["Point", "point"], ["Spot", "spot"]].map(([n, k]) => ({ name: n + " light", icon: "\u2600", place: at => { const o = H.addObject("light", at && { position: [at.x, 5, at.z] }); o.light.kind = k; if (k === "sun") o.light.intensity = 3; else if (k === "spot") o.light.intensity = 120; else o.light.intensity = 40; H.changed("light"); } }));
-    out["Characters and vehicles"] = [["Character", "builtin:mannequin"], ["Car", "builtin:car"]].map(([n, a]) => ({ name: n, icon: n === "Car" ? "\u{1F697}" : "\u{1F9CD}", place: at => H.addObject("model", Object.assign({ name: n, asset: a }, at ? { position: [at.x, 0, at.z] } : {})) }));
-    out["Materials"] = (P.matlib || []).map(m => ({ name: m.name, icon: "\u25D1", color: m.material.color, sub: "drop on an object", material: m.material, del: () => { P.matlib = P.matlib.filter(x => x !== m); H.commit("mat"); }, rename: n => { m.name = n; H.commit("mat"); } }));
+    out["Characters and vehicles"] = [["Character", "builtin:mannequin"], ["Car", "builtin:car"]].map(([n, a]) => ({ name: n, thumb: () => thumbBuiltin(S.stage, a), icon: n === "Car" ? "\u{1F697}" : "\u{1F9CD}", place: at => H.addObject("model", Object.assign({ name: n, asset: a }, at ? { position: [at.x, 0, at.z] } : {})) }));
+    out["Materials"] = (P.matlib || []).map(m => ({ name: m.name, thumb: () => thumbMaterial(m.material), icon: "\u25D1", color: m.material.color, sub: "drop on an object", material: m.material, del: () => { P.matlib = P.matlib.filter(x => x !== m); H.commit("mat"); }, rename: n => { m.name = n; H.commit("mat"); } }));
     out["Sounds"] = (H.soundList ? H.soundList() : []).map(([k, n]) => ({ name: n, icon: "\u266A", sub: "drop on an object", sound: k }));
     return out;
   };
+  let chain = Promise.resolve(); const queue = f => { chain = chain.then(f).catch(() => { }); };   // pictures are drawn one at a time
   function draw() {
     const all = items(), cats = Object.keys(all); if (!all[cat]) cat = cats[0];
     dr.innerHTML = "";
@@ -37,6 +39,7 @@ export function installContentBrowser(S, H) {
       list.forEach(it => {
         const t = document.createElement("div"); t.className = "cb-tile"; t.draggable = true; t.title = (it.sub ? it.sub + ". " : "") + "Drag into the 3D view, or double-click";
         t.innerHTML = '<div class="cb-ic"' + (it.color ? ' style="background:' + it.color + '"' : "") + ">" + it.icon + "</div><span></span>"; t.querySelector("span").textContent = it.name;
+        if (it.thumb) { const ic = t.querySelector(".cb-ic"); queue(() => Promise.resolve(it.thumb()).then(u => { if (u && ic.isConnected) { ic.style.background = ""; ic.innerHTML = '<img alt="" draggable="false" src="' + u + '">'; } }).catch(() => { })); }
         t.addEventListener("dragstart", e => { e.dataTransfer.setData("text/plain", "hlcb"); S.cbDrag = it; });
         t.addEventListener("dblclick", () => place(it, null));
         if (it.rename || it.del) t.addEventListener("contextmenu", e => { e.preventDefault(); const n = it.rename && prompt("Name (Cancel to delete)", it.name); if (n) { it.rename(n.slice(0, 40)); draw(); } else if (n === null && it.del && confirm("Delete " + it.name + "?")) { it.del(); draw(); } });
@@ -75,7 +78,7 @@ export function installContentBrowser(S, H) {
   .cb-side button{background:none;border:0;color:#b8c2d4;text-align:left;padding:6px 8px;border-radius:6px;cursor:pointer;font:13px system-ui}.cb-side button.on,.cb-side button:hover{background:#2f7dff33;color:#fff}
   .cb-grid{flex:1;overflow:auto;padding:10px;display:flex;flex-wrap:wrap;gap:10px;align-content:flex-start}
   .cb-tile{width:92px;text-align:center;cursor:grab;color:#dfe5f0;font:12px system-ui}.cb-ic{height:66px;border-radius:10px;background:#232936;border:1px solid #333b4a;display:flex;align-items:center;justify-content:center;font-size:30px;margin-bottom:4px}
-  .cb-tile:hover .cb-ic{border-color:#2f7dff}.cb-tile span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cb-ic img{width:100%;height:100%;object-fit:contain;pointer-events:none}.cb-ic{overflow:hidden}.cb-tile:hover .cb-ic{border-color:#2f7dff}.cb-tile span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .cb-open{position:absolute;left:10px;bottom:10px;z-index:7;background:#1b1f27;color:#e6ebf5;border:1px solid #3a4150;border-radius:8px;padding:6px 12px;font:13px system-ui;cursor:pointer}.cb-open:hover{background:#2f7dff}`;
   document.head.append(css);
 }

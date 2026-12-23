@@ -27,7 +27,7 @@ export class Modeler {
   // ------------------------------------------------------------ opening and closing
   enter(o, mode) {
     if (this.active) this.exit(true);
-    const S = this.S, stage = this.stage; if (!o || ["light", "camera", "particles", "terrain", "scatter", "model"].includes(o.type)) { this.c.toast("Pick a shape first. Models from files and terrain cannot be edited here."); return; }
+    const S = this.S, stage = this.stage; if (!o || ["light", "camera", "particles", "terrain", "scatter", "model", "group"].includes(o.type)) { this.c.toast("Pick a shape first. Models from files and terrain cannot be edited here."); return; }
     toMesh(o); this.o = o; this.g = stage.nodes.get(o.id); this.m = o.mesh; this.mode = mode || "edit"; this.active = true;
     this.sel = { k: "v", v: new Set(), e: new Set(), f: new Set() }; this.tool = null; this.sc = null;
     this.c.commit("convert"); stage.sync(); this.g = stage.nodes.get(o.id);

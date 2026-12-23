@@ -218,6 +218,9 @@ export class Stage {
       body.userData.helper = true; g.add(body); g.userData.gizmo = body;
       g.add(helper);
       helper.matrixAutoUpdate = true;
+    } else if (o.type === "group") {   // an empty holder: things attached to it move together (only drawn in the editor)
+      const pick = new THREE.Mesh(new THREE.OctahedronGeometry(0.22), new THREE.MeshBasicMaterial({ color: 0x8fd0ff, wireframe: true }));
+      pick.userData.helper = true; pick.castShadow = false; g.add(pick); g.userData.gizmo = pick;
     } else if (o.type === "particles") {
       const pick = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25, 0), new THREE.MeshBasicMaterial({ color: 0xffb02e, wireframe: true }));
       pick.userData.helper = true; pick.castShadow = false; g.add(pick); g.userData.gizmo = pick;
@@ -261,6 +264,7 @@ export class Stage {
       g.scale.set(1, 1, 1);
       return;
     }
+    if (o.type === "group") { this.dirty = true; return; }
     if (o.type === "particles") {
       const k = JSON.stringify(o.particles || {}), f = g.userData.fx; f.root.visible = g.visible; f.ownerName = o.name; if (g.userData.fkey !== k) { g.userData.fkey = k; f.configure(o.particles); f.sT = undefined; if (this.project.kind === "movie") f.seek(this.curT || 0); }
       this.dirty = true; return;
@@ -550,7 +554,7 @@ export class Stage {
   fxColliders(self) {
     const out = [], box = new THREE.Box3(), inv = new THREE.Matrix4();
     for (const o of this.project.objects) {
-      if (o.visible === false || o.type === "particles" || o.type === "light" || o.type === "camera" || o.type === "scatter") continue;
+      if (o.visible === false || o.type === "particles" || o.type === "light" || o.type === "camera" || o.type === "scatter" || o.type === "group") continue;
       const k = o.behaviour && o.behaviour.kind; if (k === "player" || k === "zone" || k === "marker" || k === "goal" || k === "pickup" || k === "npc") continue;
       const g = this.nodes.get(o.id); if (!g) continue; g.updateWorldMatrix(true, false);
       if (o.type === "terrain") { if (g.userData.heightAt) { const px = o.position[0], py = o.position[1], pz = o.position[2], half = ((o.terrain && o.terrain.size) || 100) / 2; out.push({ k: "terrain", fn: (x, z) => (Math.abs(x - px) > half || Math.abs(z - pz) > half) ? null : g.userData.heightAt(x - px, z - pz) + py }); } continue; }

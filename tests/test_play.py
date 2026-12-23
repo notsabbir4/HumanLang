@@ -540,6 +540,62 @@ class Browser(unittest.TestCase):
         self.assertIn("Graphics:", rep); self.assertIn("test problem", rep); self.assertIn("HumanLang Play 1.0", rep); self.assertNotIn("when the game starts", rep)
         self.assertEqual(self.errors, []); pg.close()
 
+    def test_content_browser_shows_real_pictures(self):
+        pg = self.open("game", "coins")
+        pg.evaluate("(()=>{const o=__studio.project.objects.filter(x=>x.type!=='light'&&x.type!=='camera').slice(0,3); __studioApi.select(o[0].id); o.slice(1).forEach(x=>__studioApi.select(x.id,true)); __studioApi.makeAsset('Test thing')})()")
+        pg.keyboard.press("Control+Space"); pg.wait_for_selector(".cb-tile")
+        pg.wait_for_function("document.querySelectorAll('.cb-tile img').length>=1", timeout=20000)
+        src = pg.evaluate("document.querySelector('.cb-tile img').src")
+        self.assertTrue(src.startswith("data:image/png")); self.assertGreater(len(src), 1500)           # a real picture, not an empty one
+        pg.click(".cb-side button:has-text('Shapes')"); pg.wait_for_function("document.querySelectorAll('.cb-tile img').length>=5", timeout=20000)
+        self.assertEqual(self.errors, []); pg.close()
+
+    def test_selection_tools_groups_and_outliner(self):
+        pg = self.open("game", "coins")
+        ids = pg.evaluate("__studio.project.objects.map(o=>[o.id,o.name,o.type])")
+        coins = [i for i, n, t in ids if n.lower().startswith("coin")]
+        self.assertGreaterEqual(len(coins), 3)
+        T = "__studioApi.selectTools()"
+        # select similar: one coin -> all the coins
+        pg.evaluate(f"__studioApi.select('{coins[0]}')"); n = pg.evaluate(f"{T}.similar('name')")
+        self.assertEqual(n, len(coins)); self.assertEqual(pg.evaluate("__studio.multi.size"), len(coins))
+        # invert: everything else
+        total = pg.evaluate("__studio.project.objects.filter(o=>o.visible!==false&&o.type!=='terrain').length")
+        pg.evaluate(f"{T}.invert()"); self.assertEqual(pg.evaluate("__studio.multi.size"), total - len(coins))
+        # group the coins: a Group object appears, the coins are its children and have not moved
+        before = pg.evaluate("__studio.project.objects.filter(o=>/^coin/i.test(o.name)).map(o=>__studio.stage.nodes.get(o.id).getWorldPosition(new (__studio.stage.camera.position.constructor)()).toArray().map(v=>Math.round(v*100)/100))")
+        pg.evaluate(f"__studioApi.select('{coins[0]}')"); pg.evaluate(f"{T}.similar('name')"); pg.keyboard.press("Control+g"); pg.wait_for_timeout(300)
+        g = pg.evaluate("(()=>{const g=__studio.project.objects.find(o=>o.type==='group');return g&&{id:g.id,kids:__studio.project.objects.filter(o=>o.parent===g.id).length}})()")
+        self.assertEqual(g["kids"], len(coins))
+        after = pg.evaluate("__studio.project.objects.filter(o=>/^coin/i.test(o.name)).map(o=>__studio.stage.nodes.get(o.id).getWorldPosition(new (__studio.stage.camera.position.constructor)()).toArray().map(v=>Math.round(v*100)/100))")
+        self.assertEqual(before, after)
+        # select the group's children, then move the group: the children move with it
+        pg.evaluate(f"__studioApi.select('{g['id']}')"); pg.keyboard.press("]"); pg.wait_for_timeout(200)
+        self.assertEqual(pg.evaluate("__studio.multi.size"), len(coins))
+        pg.evaluate("(()=>{const g=__studio.project.objects.find(o=>o.type==='group'); g.position[0]+=5; __studio.stage.sync();})()")
+        moved = pg.evaluate("__studio.project.objects.filter(o=>/^coin/i.test(o.name)).map(o=>__studio.stage.nodes.get(o.id).getWorldPosition(new (__studio.stage.camera.position.constructor)()).toArray()[0])")
+        self.assertTrue(all(abs(m - (b[0] + 5)) < 0.02 for m, b in zip(moved, before)))
+        # Outliner: drag a row onto another to attach it; a range with Shift
+        rows = pg.locator("#outliner .orow"); self.assertGreater(rows.count(), 5)
+        pg.evaluate("(()=>{const o=__studio.project.objects.find(o=>o.type==='group');__studioApi.select(o.id)})()")
+        pg.locator("#outliner .orow").nth(1).click(); pg.locator("#outliner .orow").nth(4).click(modifiers=["Shift"])
+        self.assertEqual(pg.evaluate("__studio.multi.size"), 4)
+        # isolate and bring back
+        pg.evaluate(f"__studioApi.select('{coins[0]}')"); pg.keyboard.press("NumpadDivide"); pg.wait_for_timeout(200)
+        self.assertGreater(pg.evaluate("__studio.project.objects.filter(o=>o.visible===false).length"), 3)
+        pg.keyboard.press("NumpadDivide"); pg.wait_for_timeout(200)
+        self.assertEqual(pg.evaluate("__studio.project.objects.filter(o=>o.visible===false).length"), 0)
+        # right-click an Outliner row: the menu appears; ungroup puts everything back
+        pg.evaluate("(()=>{const o=__studio.project.objects.find(o=>o.type==='group');__studioApi.select(o.id)})()")
+        pg.keyboard.press("Control+Shift+g"); pg.wait_for_timeout(300)
+        self.assertEqual(pg.evaluate("__studio.project.objects.filter(o=>o.type==='group').length"), 0)
+        self.assertEqual(pg.evaluate("__studio.project.objects.filter(o=>o.parent).length"), 0)
+        # drag one Outliner row onto another: it becomes its child; drop on the empty list: it is freed again
+        names = [n for i, n, t in ids if i in coins[:2]]
+        pg.locator("#outliner .orow", has_text=names[0]).first.drag_to(pg.locator("#outliner .orow", has_text=names[1]).first); pg.wait_for_timeout(300)
+        self.assertEqual(pg.evaluate(f"__studio.project.objects.find(o=>o.id==='{coins[0]}').parent"), coins[1])
+        self.assertEqual(self.errors, []); pg.close()
+
     def test_console_and_debugger(self):
         pg = self.open("game", "coins")
         pg.evaluate("""()=>{const L=__studio.project.logic;L.mode='script';L.script=`set score to 0
