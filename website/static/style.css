@@ -583,3 +583,7 @@ html.is-phone body.hl-landing{overflow:hidden;overscroll-behavior:none}
 
 html.is-phone #land-msg{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;color:#fff;font:700 1rem system-ui,sans-serif}
 html.is-phone #land-msg[hidden]{display:none}
+
+#play-box{margin:14px 0}
+#play-frame{width:100%;aspect-ratio:16/10;max-height:78vh;border:1px solid var(--line);border-radius:12px;background:#0b0d14;display:block}
+#arcade-box[hidden],#play-box[hidden],.screen-tools[hidden],.stage-top .btn[hidden]{display:none}

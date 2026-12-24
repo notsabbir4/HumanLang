@@ -698,6 +698,7 @@ Want to see how one works? Press <strong>Inspect</strong> on any game to read it
 <div class="stage-top">
 <button class="btn ghost" id="back" type="button">&larr; All games</button>
 <span class="grow"></span>
+<button class="btn ghost" id="play-full" type="button" hidden>Full screen</button>
 <button class="btn ghost" id="inspect-btn" type="button" aria-expanded="false" aria-controls="inspect">Inspect</button>
 <button class="btn run" id="restart" type="button">Restart</button>
 </div>
@@ -714,6 +715,7 @@ Want to see how one works? Press <strong>Inspect</strong> on any game to read it
 <div class="arcade-frame"><canvas id="arcade-screen" tabindex="0" aria-label="The game. Click it, then use the keyboard."></canvas></div>
 <p class="keys" id="arcade-keys"></p>
 </div>
+<div id="play-box" hidden><iframe id="play-frame" title="The game" allow="fullscreen; autoplay; gamepad" loading="lazy"></iframe></div>
 <pre id="screen" aria-live="polite"></pre>
 <p id="gstatus" class="gstatus"></p>
 <section id="inspect" class="inspect" hidden aria-label="Inspect: how this game was made">
@@ -812,7 +814,13 @@ def main():
                 for fname in g["files"]:
                     shutil.copy(os.path.join(ROOT, "games", "files", fname), os.path.join(out, "game-files", fname))
                     entry["files"][fname] = {"kind": kind_of(fname), "url": "game-files/" + fname, "size": os.path.getsize(os.path.join(ROOT, "games", "files", fname))}
-            entry["code"] = read(os.path.join(ROOT, "games", g["file"]))
+            if g.get("kind") == "play":          # a game made in Play: one self-contained page, shown in a frame
+                os.makedirs(os.path.join(out, "game-files"), exist_ok=True)
+                shutil.copy(os.path.join(ROOT, "games", g["file"]), os.path.join(out, "game-files", g["file"]))
+                entry["url"] = "game-files/" + g["file"]; entry["code"] = ""
+                entry.pop("file", None)
+            else:
+                entry["code"] = read(os.path.join(ROOT, "games", g["file"]))
             if g.get("how"):
                 entry["inspect"] = inspect_html(entry["code"], g["how"], g["id"])
             entry.pop("how", None)

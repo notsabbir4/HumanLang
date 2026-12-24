@@ -630,5 +630,23 @@
         "text": "World 7 changes a map while the game runs with `change tile in column C, row R of MAP to \"G\"`, and saves it with `remember`."
       }
     ]
+  },
+  {
+    "id": "courier-run",
+    "title": "COURIER RUN",
+    "subtitle": "Made with Play",
+    "file": "courier_run.html",
+    "kind": "play",
+    "tagline": "Run through a retro town, collect 6 packages and reach the Depot. Watch out for the thugs and the road works.",
+    "blurb": "A small 3D game made in Play with Kenney's free Retro Urban Kit and Blocky Characters (CC0). The rules are written in Play's Script.",
+    "tags": [
+      "3D",
+      "Action",
+      "Made with Play",
+      "About 3 minutes"
+    ],
+    "keys": "W A S D move, Space jumps, drag the mouse to look, Esc leaves.",
+    "image": "thumbs/courier-run.jpg",
+    "version": "Play 1.0"
   }
 ]

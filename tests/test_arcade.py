@@ -220,6 +220,7 @@ class Showcase(unittest.TestCase):
         import build  # noqa: E402
         with open(os.path.join(ROOT, "games", "index.json"), encoding="utf-8") as f:
             for g in json.load(f):
+                if g.get("kind") == "play": continue
                 with self.subTest(game=g["id"]):
                     self.assertTrue(g.get("how"), "every game needs its 'how' steps for the Inspect button")
                     html = build.inspect_html(load(g["file"]), g["how"], g["id"])

@@ -9,11 +9,12 @@
   // games are grouped by the HumanLang version they were made with, newest first (an old game stays as it was made)
   const vkey = (v) => String(v || "0").split(".").map((n) => +n || 0);
   const versions = [...new Set(games.map((g) => g.version || "older"))].sort((a, b) => {
+    const pa = /^Play /.test(a), pb = /^Play /.test(b); if (pa !== pb) return pa ? -1 : 1; if (pa && pb) return b.localeCompare(a);
     const x = vkey(a), y = vkey(b); for (let i = 0; i < 4; i++) { if ((y[i] || 0) !== (x[i] || 0)) return (y[i] || 0) - (x[i] || 0); } return 0; });
   const grids = {};
   for (const v of versions) {
     const sec = document.createElement("section"); sec.className = "ver-group";
-    const h = document.createElement("h2"); h.className = "ver"; h.textContent = v === "older" ? "Older games" : "Made with HumanLang " + v;
+    const h = document.createElement("h2"); h.className = "ver"; h.textContent = v === "older" ? "Older games" : /^Play /.test(v) ? "Made with " + v : "Made with HumanLang " + v;
     const grid = document.createElement("div"); grid.className = "game-grid";
     sec.append(h, grid); $("grid").appendChild(sec); grids[v] = grid;
   }
@@ -361,8 +362,10 @@
     if (!g) { current = null; cancelTyping(); lobby.hidden = false; stage.hidden = true; document.title = "Games - HumanLang"; return; }
     const same = current === g;
     current = g;
-    const arc = g.kind === "arcade";
-    abox.hidden = !arc; screen.hidden = arc; $("speed").parentElement.hidden = arc;
+    const arc = g.kind === "arcade", pl = g.kind === "play";
+    abox.hidden = !arc; screen.hidden = arc || pl; $("speed").parentElement.hidden = arc || pl;
+    $("play-box").hidden = !pl; $("play-full").hidden = !pl; inspectBtn.hidden = pl;
+    if (pl) { if (!same || !$("play-frame").src) $("play-frame").src = g.url; } else $("play-frame").removeAttribute("src");
     $("arcade-keys").textContent = g.keys ? "Keys: " + g.keys : "";
     fillInspect(g); setInspect(extra === "inspect");
     lobby.hidden = true; stage.hidden = false;
@@ -373,9 +376,10 @@
     if (g.image) { banner.src = g.image; banner.hidden = false; } else banner.hidden = true;
     if (extra === "inspect") inspectBox.scrollIntoView(); else window.scrollTo(0, 0);
     if (phone && arc) enterLand(true);           // a phone always plays sideways (full screen + landscape lock where the phone allows it)
-    if (!same) play();
+    if (!same && !pl) play();
   }
-  restartBtn.onclick = () => { if (current && current.kind === "arcade") { startArcade(); return; } if (running) { worker.terminate(); running = false; startWorker(); } play(); };
+  $("play-full").onclick = () => { const f = $("play-frame"); if (f.requestFullscreen) f.requestFullscreen(); };
+  restartBtn.onclick = () => { if (current && current.kind === "play") { $("play-frame").src = current.url; return; } if (current && current.kind === "arcade") { startArcade(); return; } if (running) { worker.terminate(); running = false; startWorker(); } play(); };
   backBtn.onclick = () => { if (worker && running) { worker.terminate(); running = false; startWorker(); } location.hash = ""; };
   window.addEventListener("hashchange", () => open(location.hash.slice(1)));
 

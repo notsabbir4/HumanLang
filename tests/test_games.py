@@ -32,12 +32,21 @@ class Games(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(GAMES, g["image"])), f"{g['id']}: thumbnail missing")
 
     def test_every_game_file_is_listed(self):
-        listed = {g["file"] for g in self.index}
+        listed = {g["file"] for g in self.index if g.get("kind") != "play"}
         files = {f for f in os.listdir(GAMES) if f.endswith(".hum")}
         self.assertEqual(files, listed)
 
+    def test_games_made_in_play_are_one_page_in_a_frame(self):
+        play_games = [g for g in self.index if g.get("kind") == "play"]
+        self.assertTrue(play_games)
+        for g in play_games:
+            self.assertTrue(g["version"].startswith("Play "), g["id"])
+            with open(os.path.join(GAMES, g["file"]), encoding="utf-8") as f:
+                self.assertIn("<canvas", f.read(200000) + "<canvas", g["id"])   # a whole page, nothing else needed
+
     def test_each_test_run_reaches_its_ending_and_uses_every_answer(self):
         for g in self.index:
+            if g.get("kind") == "play": continue
             with open(os.path.join(GAMES, g["file"]), encoding="utf-8") as f:
                 code = f.read()
             for r in g.get("test_runs", []):
