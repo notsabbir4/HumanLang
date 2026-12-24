@@ -26,7 +26,7 @@ function shapeFor(R, o, g, kind) {
   if (sh === "cylinder") return R.ColliderDesc.cylinder(Math.abs(s[1]) / 2, Math.max(Math.abs(s[0]), Math.abs(s[2])) / 2);
   if (sh === "cone") return R.ColliderDesc.cone(Math.abs(s[1]) / 2, Math.max(Math.abs(s[0]), Math.abs(s[2])) / 2);
   if (sh === "capsule") { const r = Math.max(Math.abs(s[0]), Math.abs(s[2])) / 2; return R.ColliderDesc.capsule(Math.max(0.01, Math.abs(s[1]) / 2 - r), r); }
-  if (o.type === "plane") return R.ColliderDesc.cuboid(Math.abs(s[0]) / 2, 0.25, Math.abs(s[2]) / 2).setTranslation(0, -0.25, 0);   // a thick slab under the surface, so nothing tunnels through
+  if (o.type === "plane") return R.ColliderDesc.cuboid(Math.abs(s[0]) / 2, 2, Math.abs(s[2]) / 2).setTranslation(0, -2, 0);   // a deep slab under the surface (4 m), so nothing tunnels through even when the frame rate drops
   return R.ColliderDesc.cuboid(Math.abs(s[0]) / 2, Math.abs(s[1]) / 2, Math.abs(s[2]) / 2);
 }
 
@@ -60,8 +60,9 @@ export class World {
         cd = R.ColliderDesc.trimesh(V, new Uint32Array(I));
       } else cd = R.ColliderDesc.heightfield(n - 1, n - 1, h.data, { x: h.size, y: 1, z: h.size });
     } else if (role === "player" && o.type === "model") {   // a walking character: a capsule around its body
-      const bb = new THREE.Box3().setFromObject(g), c = bb.getCenter(new THREE.Vector3()).sub(g.position), sz = bb.getSize(new THREE.Vector3()), r = Math.max(0.1, Math.min(sz.x, sz.z) / 2 * 0.9);
-      cd = R.ColliderDesc.capsule(Math.max(0.02, sz.y / 2 - r), r).setTranslation(c.x, c.y, c.z);
+      const bb = new THREE.Box3().setFromObject(g); bb.min.y = Math.max(bb.min.y, g.position.y);   // the feet are the object's origin: a pose that dips below it (imported models) must not put the capsule inside the floor
+      const c = bb.getCenter(new THREE.Vector3()).sub(g.position), sz = bb.getSize(new THREE.Vector3()), r = Math.max(0.1, Math.min(sz.x, sz.z) / 2 * 0.9);
+      cd = R.ColliderDesc.capsule(Math.max(0.02, sz.y / 2 - r), r).setTranslation(c.x, c.y + 0.05, c.z);
     } else cd = shapeFor(R, o, g, body);
     if (!cd) return null;
     if (body === "dynamic") { const vol = Math.abs(o.scale[0] * o.scale[1] * o.scale[2]) || 1; cd.setMass(ph.mass > 0 ? ph.mass : vol); }

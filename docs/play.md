@@ -322,3 +322,11 @@ What Play still is not: it is one program thread with WebGL (three.js), it does 
 - **Asset variants**: change a copy of an asset, select it, right-click > "Save as a variant of an asset…". The variant remembers only what is different, so changing the base asset changes every variant, and the variant keeps its own changes.
 - **Streaming levels** (Game tab > Streaming levels): give a level a centre and radius. It sleeps (hidden, no collision, no physics) until the player comes close, and sleeps again when they leave. Honest limit: this is activation by distance. Everything is still loaded in memory, so it is not Unreal's World Partition.
 - Still not there: Nanite or Lumen, Blender's full tool set, nested variants of variants.
+
+## Found by building a real game (Courier Run, Kenney assets)
+- **Models with outside pictures**: a `.glb` that keeps its pictures in a `Textures` folder (Kenney and many others do) used to appear plain white. Pick the `.glb` together with its pictures, or use the `.zip`, and the pictures are copied into the model.
+- **Model kits**: a `.zip` (or several files) with many models now goes into **Content > Models**, each at its true size, ready to drag into the 3D view. A single model still comes in alone, scaled to 3 m.
+- **Imported hero fix**: Play now waits for models to load before a game starts. Before, a hero made from an imported model had an empty touch box, so pickups and goals did not react.
+- **Floor fix**: the floor under a plane is now a deep slab, and a walking model no longer starts with its feet inside it.
+- **Win screen**: the star rating and the stealth counters only appear in games that have guards or targets.
+

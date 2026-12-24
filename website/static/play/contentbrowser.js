@@ -12,6 +12,7 @@ export function installContentBrowser(S, H) {
   const items = () => {
     const P = S.project, out = {};
     out["My assets"] = (P.prefabs || []).map(a => ({ name: a.name, thumb: () => thumbAsset(S.stage, a), icon: "\u2B22", sub: a.base ? "variant of " + ((P.prefabs.find(x => x.id === a.base) || {}).name || "?") : a.objs.length + " obj", asset: a, place: at => H.placeAsset(a, at), del: () => { P.prefabs = P.prefabs.filter(x => x !== a); H.commit("asset"); }, rename: n => { a.name = n; H.commit("asset"); } }));
+    out["Models"] = Object.keys(P.assets || {}).filter(k => P.assets[k].lib).map(k => { const nm = P.assets[k].name.replace(/\.(glb|obj)$/, ""); return { name: nm, thumb: () => thumbAsset(S.stage, { id: k, origin: [0, 0], objs: [{ id: "m", type: "model", asset: k, name: nm, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], visible: true }] }), icon: "\u25A3", sub: "model (true size)", place: at => H.placeModel(k, at), del: () => { delete P.assets[k]; P.objects = P.objects.filter(o => o.asset !== k); H.commit("lib"); }, rename: n => { P.assets[k].name = n + ".glb"; H.commit("lib"); } }; });
     out["Shapes"] = SHAPES.map(t => ({ name: t[0].toUpperCase() + t.slice(1), thumb: () => thumbShape(t), icon: { cube: "\u25A0", sphere: "\u25CF", plane: "\u25AC", cylinder: "\u25AE", cone: "\u25B2", torus: "\u25CE" }[t], place: at => H.addObject(t, at && { position: [at.x, t === "plane" ? 0 : 0.5, at.z] }) }));
     out["Mesh shapes"] = Object.keys(H.MESHES || {}).map(k => ({ name: k, icon: "\u25C7", sub: "editable", place: at => H.addMesh(k, null, at) }));
     out["Lights"] = [["Sun", "sun"], ["Point", "point"], ["Spot", "spot"]].map(([n, k]) => ({ name: n + " light", icon: "\u2600", place: at => { const o = H.addObject("light", at && { position: [at.x, 5, at.z] }); o.light.kind = k; if (k === "sun") o.light.intensity = 3; else if (k === "spot") o.light.intensity = 120; else o.light.intensity = 40; H.changed("light"); } }));
@@ -22,6 +23,7 @@ export function installContentBrowser(S, H) {
   };
   let chain = Promise.resolve(); const queue = f => { chain = chain.then(f).catch(() => { }); };   // pictures are drawn one at a time
   function draw() {
+    if (S.cbGoto) { cat = S.cbGoto; S.cbGoto = null; }
     const all = items(), cats = Object.keys(all); if (!all[cat]) cat = cats[0];
     dr.innerHTML = "";
     const top = document.createElement("div"); top.className = "cb-top";

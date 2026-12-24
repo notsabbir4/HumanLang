@@ -18,7 +18,7 @@ import * as CV from "./curves.js";
 import { installFolderProjects } from "./folderproj.js";
 import { installDebugger } from "./debugger.js";
 import { installSelectTools } from "./selecttools.js";
-import { readModelFiles, MODEL_ACCEPT } from "./importers.js";
+import { readModelFiles, readModel, expandPicked, MODEL_ACCEPT } from "./importers.js";
 import { Landscape } from "./landscape.js";
 import { Modeler, toMesh, booleanOp, applyScale, originToCenter, exportOBJ, nextRev } from "./modeler.js";
 const HS = () => self.HLScript;
@@ -221,7 +221,7 @@ function openProject(p, fresh) {
   tc.addEventListener("dragging-changed", e => { S.orbit.enabled = !e.value; if (!e.value) endDrag(); else S.dragStart = snapshotSel(); });
   tc.addEventListener("objectChange", () => { writeBack(); stage.render(); });
   stage.scene.add(tc); tc.setMode(S.tool);
-  installContentBrowser(S, { makeVariant, updateAsset, addObject, addMesh, placeAsset, makeAsset, obj, select, commit, changed, toast, MESHES: ME.PRIMITIVES, soundList: () => { const o = []; Object.keys(C.SOUNDS).forEach(k => o.push(["builtin:" + k, C.SOUNDS[k]])); return o; } });
+  installContentBrowser(S, { placeModel, makeVariant, updateAsset, addObject, addMesh, placeAsset, makeAsset, obj, select, commit, changed, toast, MESHES: ME.PRIMITIVES, soundList: () => { const o = []; Object.keys(C.SOUNDS).forEach(k => o.push(["builtin:" + k, C.SOUNDS[k]])); return o; } });
   const SELT = installSelectTools(S, { prefabs: () => S.project.prefabs || [], makeVariant, makeAsset, selObjs, obj, select, toast, changed, commit, addObject, setParent, busyEdit, duplicateSel, deleteSel, clearParentSel, rename });
   installBlenderNav(S, { sel: SELT, makeAsset, selObjs, parentSelected, clearParentSel, toast, busyEdit, obj, snapshotSel, writeBack, endDrag, focusSel, duplicateSel, deleteSel, editShape, fitView, select, changed, refreshValues, setTransformNow: (o, prop, v) => { setTransform(o, prop, v); changed("reset"); } });
   setSnap(S.snap); tc.setSpace(S.space);
@@ -1337,7 +1337,10 @@ async function importModelFiles(files) {
   try {
     if (files.reduce((a, f) => a + f.size, 0) > 120 * 1024 * 1024) { toast("Those files are over 120 MB together. Try smaller ones.", 5000); return null; }
     toast("Reading the model…", 4000);
-    const r = await readModelFiles(files);
+    const ex = await expandPicked(files);
+    if (ex.models.length > 1) return importLibrary(ex);
+    if (!ex.models.length) throw new Error("There is no model in these files. Play reads .glb .gltf .obj .fbx .dae .stl .ply (or a .zip with one of them).");
+    const r = await readModel(ex.models[0], ex.files);
     if (r.buf.byteLength > 60 * 1024 * 1024) { toast("The model is over 60 MB after reading. Try a smaller one.", 5000); return null; }
     const key = "mdl" + C.uid(), blob = new Blob([r.buf], { type: r.kind === "obj" ? "text/plain" : "model/gltf-binary" });
     S.project.assets[key] = { name: r.name + (r.kind === "obj" ? ".obj" : ".glb"), kind: r.kind, data: await readDataURL(blob) };
@@ -1346,6 +1349,26 @@ async function importModelFiles(files) {
     S.stage.sync(); changed("add");
     toast("Model added. " + r.note + "If it looks dark, check the Light from the sky in World.", r.note ? 8000 : 4000); return o;
   } catch (e) { toast("This model could not be read: " + (e && e.message || e), 7000); return null; }
+}
+/** a kit or a zip with many models: they all go into Content > Models (true size), ready to drag in */
+async function importLibrary(ex) {
+  const P = S.project; let n = 0, bad = 0, total = 0;
+  for (const f of ex.models) {
+    try {
+      toast("Reading models… " + (n + bad + 1) + " of " + ex.models.length, 3000);
+      const r = await readModel(f, ex.files); total += r.buf.byteLength; if (r.buf.byteLength > 30 * 1024 * 1024 || total > 150 * 1024 * 1024) { bad++; continue; }
+      const key = "mdl" + C.uid(), blob = new Blob([r.buf], { type: r.kind === "obj" ? "text/plain" : "model/gltf-binary" });
+      P.assets[key] = { name: r.name + (r.kind === "obj" ? ".obj" : ".glb"), kind: r.kind, data: await readDataURL(blob), lib: true }; n++;
+    } catch (e) { bad++; }
+  }
+  commit("lib"); toast(n + " models are in Content > Models" + (bad ? " (" + bad + " could not be read)" : "") + ". Drag them into the 3D view. They keep their true size.", 7000);
+  const cb = document.querySelector(".cb-open"); if (cb && n) { S.cbGoto = "Models"; cb.click(); }
+  return null;
+}
+async function placeModel(key, at) {
+  const a = S.project.assets[key]; if (!a) return null; const m = await S.stage.measureModel(key);
+  const o = addObject("model", { name: a.name.replace(/\.(glb|obj)$/, ""), asset: key, position: [r3(at ? at.x : S.orbit.target.x), r3(-m.min[1]), r3(at ? at.z : S.orbit.target.z)] });
+  S.stage.sync(); changed("add"); return o;
 }
 function importModel() { pickFiles(MODEL_ACCEPT, importModelFiles); }
 function download(name, data, type) {
@@ -1968,5 +1991,5 @@ function boot() {
   window.__studioReady = true;
 }
 boot();
-window.__studioApi = { addProcedural, makeVariant, updateAsset, makeAsset, placeAsset,  landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
+window.__studioApi = { importLibrary, placeModel, addProcedural, makeVariant, updateAsset, makeAsset, placeAsset,  landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
 window.__studioApi.folder = FP; window.__studioApi.selectTools = () => document.getElementById('stage')._selt; window.__studioApi.versions = { list: () => DB.history(S.project.id), snap: why => DB.snap(S.project, why), dialog: versionsDialog }; window.__studioApi.report = reportText; window.__studioApi.noteErr = noteErr; window.__studioApi.importModelFiles = importModelFiles; window.__studioApi.buildGameHTML = () => buildGameHTML(); window.__studioApi.debug = { open: (on, tab) => DBG.open(on, tab), runTests, jump: jumpToScript, logic: () => S.stage && S.stage.logic, last: () => S.lastDbg };

@@ -887,7 +887,12 @@ export class Stage {
   startPlay(cb, keepLevel) {
     if (!keepLevel) { this.curLevel = null; this.carryState = null; }
     const tok = this._tok = (this._tok || 0) + 1;
-    return (this.physP || Promise.resolve()).then(() => { if (tok === this._tok) this._startPlay(cb); });
+    return Promise.all([this.physP || Promise.resolve(), this.modelsReady()]).then(() => { if (tok === this._tok) this._startPlay(cb); });
+  }
+  /** wait until every model in the scene is loaded and attached, so the player's size (collision, touching) is measured on the real model and not on an empty holder */
+  modelsReady() {
+    const keys = new Set(); (this.project.objects || []).forEach(o => { if (o.type === "model" && o.asset && o.visible !== false && (String(o.asset).startsWith("builtin:") || this.project.assets[o.asset])) keys.add(o.asset); });
+    return Promise.all([...keys].map(k => this.loadModel(k).catch(() => null))).then(() => new Promise(r => setTimeout(r, 0)));
   }
 
   _startPlay(cb) {

@@ -374,6 +374,45 @@ class Browser(unittest.TestCase):
         pg.evaluate("__studioApi.togglePlay()"); pg.wait_for_timeout(400)
         pg.close()
 
+    def test_models_with_outside_pictures_and_model_kits(self):
+        pg = self.open("game", "empty")
+        r = pg.evaluate("""async()=>{
+const mk=(img)=>{const bin=new Uint8Array(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer);
+ const j={asset:{version:"2.0"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],meshes:[{primitives:[{attributes:{POSITION:0},material:0}]}],materials:[{pbrMetallicRoughness:{baseColorFactor:[1,1,1,1]}}],
+  accessors:[{bufferView:0,componentType:5126,count:3,type:"VEC3",min:[0,0,0],max:[1,1,0]}],bufferViews:[{buffer:0,byteLength:36}],buffers:[{byteLength:36}],images:[{uri:img}],textures:[{source:0}]};
+ let js=new TextEncoder().encode(JSON.stringify(j));const pad=(4-js.length%4)%4;const jj=new Uint8Array(js.length+pad).fill(32);jj.set(js);
+ const total=12+8+jj.length+8+36,out=new Uint8Array(total),dv=new DataView(out.buffer);dv.setUint32(0,0x46546C67,true);dv.setUint32(4,2,true);dv.setUint32(8,total,true);dv.setUint32(12,jj.length,true);dv.setUint32(16,0x4E4F534A,true);out.set(jj,20);
+ let p=20+jj.length;dv.setUint32(p,36,true);dv.setUint32(p+4,0x004E4942,true);out.set(bin,p+8);return out;};
+const png=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),c=>c.charCodeAt(0));
+const out={};
+const o=await __studioApi.importModelFiles([new File([mk("Textures/tex.png")],"tri.glb"),new File([png],"tex.png")]);
+const a=__studio.project.assets[o.asset];const buf=await (await fetch(a.data)).arrayBuffer();const dv=new DataView(buf);const js=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,20,dv.getUint32(12,true))));
+out.embedded=js.images.every(i=>i.bufferView!==undefined&&!i.uri);
+const lone=await __studioApi.importModelFiles([new File([mk("tex.png")],"lone.glb")]);out.loneOk=!!lone;
+const fflate=await import("three/addons/libs/fflate.module.js");
+const zip=fflate.zipSync({"kit/a.glb":mk("t.png"),"kit/b.glb":mk("t.png"),"kit/t.png":png});
+const before=Object.keys(__studio.project.assets).length;
+await __studioApi.importModelFiles([new File([zip],"kit.zip")]);
+out.lib=Object.values(__studio.project.assets).filter(x=>x.lib).map(x=>x.name).sort();
+const n=__studio.project.objects.length;const key=Object.keys(__studio.project.assets).find(k=>__studio.project.assets[k].lib);
+const m=await __studioApi.placeModel(key,{x:3,z:4});out.placed=[__studio.project.objects.length-n,m.scale[0]];
+return out;}""")
+        self.assertTrue(r["embedded"]); self.assertTrue(r["loneOk"])
+        self.assertEqual(r["lib"], ["a.glb", "b.glb"]); self.assertEqual(r["placed"], [1, 1])
+        self.assertEqual(self.errors, []); pg.close()
+
+    def test_model_hero_stands_on_the_floor_and_touches_things(self):
+        pg = self.open("game", "empty")
+        r = pg.evaluate("""async()=>{const P=__studio.project;P.objects.length=0;
+const C=HLStudioCore;const g=C.makeObject('plane',{name:'Ground',scale:[40,1,40]});g.behaviour={kind:'solid'};P.objects.push(g);
+const h=C.makeObject('model',{name:'Hero',asset:'builtin:mannequin',position:[0,0,0]});h.behaviour={kind:'player'};h.anim={clip:'',speed:1,loop:true,idle:'Idle',walk:'Walk',run:'Run',jump:'Jump',fall:'Fall'};P.objects.push(h);
+P.logic={mode:'script',graph:{nodes:[],wires:[],vars:[]},ir:null,script:'set n to 0\\nwhen the player touches Gem\\n    add 1 to n\\n'};
+const gem=C.makeObject('sphere',{name:'Gem',position:[0,1,0]});gem.behaviour={kind:'spin',speed:70,axis:'y',value:1};P.objects.push(gem);
+__studio.stage.sync();__studioApi.togglePlay();await new Promise(r=>setTimeout(r,2500));
+const st=__studio.stage.play;return [st.half.y>0.3,Math.abs(st.player.g.position.y)<0.6,__studio.stage.logic.vars.get('n')]}""")
+        self.assertTrue(r[0]); self.assertTrue(r[1]); self.assertGreaterEqual(r[2], 1)
+        pg.evaluate("__studioApi.togglePlay()"); pg.close()
+
     def test_blender_controls(self):
         pg = self.open("game", "blank")
         pg.evaluate("__studioApi.addObject('cube',{name:'C1',position:[0,0.5,0]})")

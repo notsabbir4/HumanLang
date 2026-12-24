@@ -439,9 +439,10 @@ export class Logic {
   finish(win, text) {
     if (this.ended) return; this.ended = true; const st = this.st; st.state = win ? "won" : "lost"; this.sound(win ? "win" : "hurt");
     const clean = win && this.stats.spotted === 0 && this.stats.innocents === 0 && this.stats.bodies === 0, tm = Math.round(this.time);
-    const rating = !win ? "" : clean ? "★★★★★  SILENT ASSASSIN" : this.stats.innocents === 0 && this.stats.spotted <= 1 ? "★★★★  Professional" : "★★★  Messy";
-    if (this.eEnd) { this.eEnd.style.display = "grid"; this.eEnd.innerHTML = '<div><div style="font-size:42px;font-weight:800;color:' + (win ? "#7be08f" : "#ff6b6b") + '">' + esc(text || (win ? "Mission complete" : "Mission failed")) + "</div>" + (win ? '<div style="font-size:26px;margin:10px 0">' + rating + "</div>" : "") +
-      '<div style="opacity:.85;line-height:1.7">Time ' + Math.floor(tm / 60) + ":" + String(tm % 60).padStart(2, "0") + " &middot; Targets down " + this.stats.targets + " &middot; Innocents hurt " + this.stats.innocents + " &middot; Times spotted " + this.stats.spotted + " &middot; Bodies found " + this.stats.bodies + '</div><div style="margin-top:16px;opacity:.8">Press R to play again</div></div>'; }
+    const stealth = (this.S.project.objects || []).some(o => o.behaviour && o.behaviour.kind === "npc" && /^(guard|target)$/.test(o.behaviour.role || ""));   // the star rating and the counters only make sense in a stealth game
+    const rating = !win || !stealth ? "" : clean ? "★★★★★  SILENT ASSASSIN" : this.stats.innocents === 0 && this.stats.spotted <= 1 ? "★★★★  Professional" : "★★★  Messy";
+    if (this.eEnd) { this.eEnd.style.display = "grid"; this.eEnd.innerHTML = '<div><div style="font-size:42px;font-weight:800;color:' + (win ? "#7be08f" : "#ff6b6b") + '">' + esc(text || (win ? "Mission complete" : "Mission failed")) + "</div>" + (win && stealth ? '<div style="font-size:26px;margin:10px 0">' + rating + "</div>" : "") +
+      '<div style="opacity:.85;line-height:1.7">Time ' + Math.floor(tm / 60) + ":" + String(tm % 60).padStart(2, "0") + (stealth ? " &middot; Targets down " + this.stats.targets + " &middot; Innocents hurt " + this.stats.innocents + " &middot; Times spotted " + this.stats.spotted + " &middot; Bodies found " + this.stats.bodies : "") + '</div><div style="margin-top:16px;opacity:.8">Press R to play again</div></div>'; }
     this.S.hudEl && this.S.hudEl("msg") && (this.S.hudEl("msg").textContent = "");
   }
   exitReached() {
