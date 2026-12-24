@@ -68,7 +68,17 @@ export class Vehicles {
     this.fire = (k, name) => { const L = stage.logic; if (L) L.fire(k, f => !f.name || String(f.name).toLowerCase() === String(name || "").toLowerCase() || /^(a|any|the)?\s*(car|vehicle)$/i.test(f.name)); };
   }
   find(name) { const n = String(name || "").toLowerCase(); return this.list.find(v => v.o.name.toLowerCase() === n) || null; }
-  wheelsOf(v) { if (!v.wheels) { v.wheels = []; v.g.traverse(c => { if (c.name && c.name.indexOf("Wheel_") === 0) v.wheels.push({ n: c.name.slice(6), g: c, spin: c.getObjectByName("Spin") }); }); } return v.wheels; }
+  /** the wheels of a vehicle: from the person's own rig (o.carRig names a steer bone and a spin bone per wheel) or from parts named Wheel_FL/FR/RL/RR (with a "Spin" part inside) */
+  wheelsOf(v) {
+    if (!v.wheels) {
+      v.wheels = []; const cr = v.o.carRig;
+      if (cr && cr.wheels && Object.keys(cr.wheels).length) {
+        Object.keys(cr.wheels).forEach(k => { const m = cr.wheels[k], st = m.steer && v.g.getObjectByName(m.steer), sp = m.spin && v.g.getObjectByName(m.spin); const node = st || sp; if (!node) return; if (!sp || sp === node) node.rotation.order = "YXZ"; v.wheels.push({ n: k, g: node, spin: sp && sp !== node ? sp : null, same: !sp || sp === node }); });
+      } else v.g.traverse(c => { if (c.name && c.name.indexOf("Wheel_") === 0) v.wheels.push({ n: c.name.slice(6), g: c, spin: c.getObjectByName("Spin") }); });
+    }
+    return v.wheels;
+  }
+  bodyOf(v) { const cr = v.o.carRig; return v.g.getObjectByName((cr && cr.body) || "BodyGroup"); }
   groundY(v, x, z, y) {
     const S = this.S; let h = -1e9; const tg = S.groundAt ? S.groundAt(x, z) : null; if (tg != null) h = tg;
     for (const b of S.play.solids) { if (b.isEmpty()) continue; if (x > b.min.x && x < b.max.x && z > b.min.z && z < b.max.z && b.max.y <= y + 0.5 && b.max.y > h) h = b.max.y; }
@@ -158,10 +168,10 @@ export class Vehicles {
     let pitch = 0, roll = 0; const sx = this.S.groundAt ? this.S.groundAt(g.position.x, g.position.z) : null;
     if (sx != null) { const gf = this.S.groundAt(g.position.x + fx * 1.4, g.position.z + fz * 1.4), gb = this.S.groundAt(g.position.x - fx * 1.4, g.position.z - fz * 1.4), gl = this.S.groundAt(g.position.x + fz, g.position.z - fx), gr = this.S.groundAt(g.position.x - fz, g.position.z + fx); if (gf != null && gb != null) pitch = Math.atan2(gf - gb, 2.8); if (gl != null && gr != null) roll = Math.atan2(gl - gr, 2); }
     g.rotation.order = "YXZ"; g.rotation.y = v.yaw; g.rotation.x += (-pitch - g.rotation.x) * Math.min(1, dt * 6); g.rotation.z += (roll - g.rotation.z) * Math.min(1, dt * 6);
-    v.spin += (v.vel.x * fx + v.vel.z * fz) * dt / 0.38;
+    { const cr = v.o.carRig, sc = Math.abs(v.o.scale[0]) || 1; v.spin += (v.vel.x * fx + v.vel.z * fz) * dt / ((cr && cr.radius > 0 ? cr.radius * sc : 0.38) || 0.38); }
     // suspension: the body dips when braking, rises when speeding up and leans in turns, on springs
     { const acc = (v.speed - v.lastSpeed) / dt; v.lastSpeed = v.speed; const tp = Math.max(-0.07, Math.min(0.07, -acc * 0.0035)), tr = Math.max(-0.09, Math.min(0.09, -v.steer * v.speed * 0.0035)); v.susP += (tp - v.susP) * Math.min(1, dt * 6); v.susR += (tr - v.susR) * Math.min(1, dt * 6);
-      const bg = g.getObjectByName("BodyGroup"); if (bg) { bg.rotation.x = v.susP; bg.rotation.z = v.susR; bg.position.y = Math.abs(v.susP) * -0.4; } }
-    this.wheelsOf(v).forEach(w => { if (w.spin) w.spin.rotation.x = v.spin; if (w.n[0] === "F") w.g.rotation.y = v.steer * 0.5; });
+      const bg = this.bodyOf(v); if (bg) { if (bg.userData.y0 == null) bg.userData.y0 = bg.position.y; bg.rotation.x = v.susP; bg.rotation.z = v.susR; bg.position.y = bg.userData.y0 + Math.abs(v.susP) * -0.4; } }
+    this.wheelsOf(v).forEach(w => { if (w.same) w.g.rotation.x = v.spin; else if (w.spin) w.spin.rotation.x = v.spin; if (w.n[0] === "F") w.g.rotation.y = v.steer * 0.5; });
   }
 }

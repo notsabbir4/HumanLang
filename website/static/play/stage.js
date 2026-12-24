@@ -21,6 +21,8 @@ import { makeMannequin, Rig } from "./anim.js";
 import { makeWater, waveHeight } from "./water.js";
 import { GraphRunner } from "./animgraph.js";
 import * as MG from "./matgraph.js";
+import { applyPBR, hasMaps } from "./pbr.js";
+import { buildModelRig, skelSig, listParts } from "./modelrig.js";
 import { Ragdoll } from "./ragdoll.js";
 import { scatterSig, terrainSig, makeTerrain, makeScatter, updateTerrainLOD, updateScatterLOD, autoLOD } from "./world.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
@@ -291,12 +293,14 @@ export class Stage {
       return;
     }
     if (o.type === "model") {
-      const holder = g.userData.holder, key = o.asset, akey = key === "builtin:car" ? key + "|" + ((o.behaviour && o.behaviour.color) || "") + "|" + ((o.behaviour && o.behaviour.style) || "car") : key;
+      const holder = g.userData.holder, key = o.asset, akey = (key === "builtin:car" ? key + "|" + ((o.behaviour && o.behaviour.color) || "") + "|" + ((o.behaviour && o.behaviour.style) || "car") : key) + (o.skel && o.skel.bones && o.skel.bones.length ? "|skel" + skelSig(o.skel) : "");
       if (g.userData.assetKey !== akey) {
         g.userData.assetKey = akey; holder.clear(); g.userData.rig = null;
         if (key && (key.startsWith("builtin:") || this.project.assets[key])) this.loadModel(key).then(m => {
           if (g.userData.assetKey !== akey) return;
-          holder.clear(); const inst = key === "builtin:mannequin" ? makeMannequin() : key === "builtin:car" ? makeCar(o.behaviour && o.behaviour.color, o.behaviour && o.behaviour.style) : { scene: SkeletonUtils.clone(m.scene), clips: m.clips };
+          holder.clear(); let inst = key === "builtin:mannequin" ? makeMannequin() : key === "builtin:car" ? makeCar(o.behaviour && o.behaviour.color, o.behaviour && o.behaviour.style) : { scene: SkeletonUtils.clone(m.scene), clips: m.clips };
+          inst.scene.userData.modelRoot = true;
+          if (o.skel && o.skel.bones && o.skel.bones.length && key !== "builtin:mannequin" && key !== "builtin:car") { try { const r = buildModelRig(inst.scene, inst.clips, o.skel); inst = r; if (r.helper) { inst.scene.add(r.helper); r.helper.visible = this.helpers && this.selectedId === o.id; g.userData.skelHelper = r.helper; if (this.boneMark && this.boneMark.id === o.id) r.helper.userData.draw(this.boneMark.name); } } catch (e) { console.warn("skeleton failed", e); } } else g.userData.skelHelper = null;
           holder.add(inst.scene); g.userData.rig = new Rig(inst.scene, inst.clips); autoLOD(inst.scene).then(r => { if (r && r.length) { this.styleModel(holder, o); this.dirty = true; } }); this.styleModel(holder, o); this.refreshRig(g, o); this.dirty = true; this.ptInvalidate(); if (this.onRig) this.onRig(o.id);
         }).catch(() => {});
       }
@@ -311,14 +315,11 @@ export class Stage {
     if (o.type === "mesh" && o.mesh && o.mesh.checker) { if (!this._checker) this._checker = checkerTexture(); if (mt.map !== this._checker) { mt.map = this._checker; mt.needsUpdate = true; } m.userData.tex = "__checker"; } else if (m.userData.tex === "__checker") { m.userData.tex = null; mt.map = null; mt.needsUpdate = true; }
     mt.color.set(d.color); mt.metalness = d.metalness; mt.roughness = d.roughness;
     mt.emissive.set(d.emissive); mt.emissiveIntensity = d.emissiveIntensity;
-    mt.opacity = d.opacity; mt.transparent = d.opacity < 1; mt.envMapIntensity = s.environment;
+    const aMap = !!(d.maps && d.maps.opacity); mt.opacity = d.opacity; mt.transparent = d.opacity < 1 || (aMap && !d.cutout); mt.alphaTest = aMap && d.cutout ? 0.5 : 0; mt.envMapIntensity = s.environment;
     this.applyGraph(mt, d);
     const tk = o.type === "mesh" && o.mesh && o.mesh.checker ? "__checker" : d.texture;
-    if (tk !== m.userData.tex) {
-      m.userData.tex = tk;
-      if (!tk || !this.project.assets[tk]) { mt.map = null; mt.needsUpdate = true; }
-      else this.loadTexture(tk).then(t => { if (m.userData.tex === tk) { mt.map = t; mt.needsUpdate = true; this.dirty = true; } });
-    }
+    if (tk === "__checker") mt.userData._pbr = null; else applyPBR(this, mt, d);
+    m.userData.tex = tk;
     m.castShadow = !!(o.castShadow && s.shadows && d.opacity >= 1); m.receiveShadow = !!(o.receiveShadow && s.shadows);
     if (o.type === "mesh" && g.userData.rig) this.refreshRig(g, o);
   }
@@ -461,6 +462,10 @@ export class Stage {
       if (c.isMesh) {
         c.castShadow = !!(o.castShadow && s.shadows); c.receiveShadow = !!(o.receiveShadow && s.shadows);
         (Array.isArray(c.material) ? c.material : [c.material]).forEach(mt => { if (mt && "envMapIntensity" in mt) mt.envMapIntensity = s.environment; });
+        if (o.material && o.material.mapsOn && hasMaps(o.material)) {   // the person's own PBR maps replace the model's materials
+          if (!c.userData._own) { c.material = Array.isArray(c.material) ? c.material.map(x => x.clone()) : c.material.clone(); c.userData._own = 1; }
+          const dd = o.material; (Array.isArray(c.material) ? c.material : [c.material]).forEach(mt => { if (mt && mt.isMeshStandardMaterial) { mt.color.set(dd.color || "#ffffff"); mt.metalness = dd.maps && dd.maps.metalness ? 1 : dd.metalness; mt.roughness = dd.maps && dd.maps.roughness ? 1 : dd.roughness; applyPBR(this, mt, dd); } });
+        }
         const gd = o.material && o.material.graph && MG.count(o.material.graph) > 0 ? o.material : null;   // a node material on a model: every part gets it
         if (gd || c.userData._gm) {
           if (!c.userData._gm) { c.material = Array.isArray(c.material) ? c.material.map(x => x.clone()) : c.material.clone(); c.userData._gm = 1; }
@@ -470,14 +475,15 @@ export class Stage {
     });
   }
 
-  loadTexture(key) {
-    if (this.textures.has(key)) return this.textures.get(key);
+  loadTexture(key, linear) {
+    const ck = (linear ? "L:" : "") + key;
+    if (this.textures.has(ck)) return this.textures.get(ck);
     const pr = new Promise((res, rej) => {
       new THREE.TextureLoader().load(this.project.assets[key].data, t => {
-        t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = this.maxAniso; res(t);
+        t.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = this.maxAniso; res(t);
       }, undefined, rej);
     });
-    this.textures.set(key, pr); return pr;
+    this.textures.set(ck, pr); return pr;
   }
 
   loadModel(key) {
@@ -534,6 +540,26 @@ export class Stage {
   }
 
   /** names of the clips a model has (for the editor) */
+  /** which part of model `id` is under the screen point (clientX, clientY)? { part, point (in the model's own space), distance } or null */
+  pickModelPart(id, clientX, clientY) {
+    const g = this.nodes.get(id); if (!g) return null; const r = this.renderer.domElement.getBoundingClientRect(), v = new THREE.Vector2((clientX - r.left) / r.width * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    const rc = new THREE.Raycaster(); rc.setFromCamera(v, this.camera); { const rt = this.modelRoot(id); if (rt) listParts(rt); } const meshes = []; g.traverse(c => { if (c.isMesh && !c.userData.helper && c.visible) meshes.push(c); });
+    const hit = rc.intersectObjects(meshes, false)[0]; if (!hit) return null; let root = hit.object; while (root && !root.userData.modelRoot) root = root.parent;
+    const local = root ? root.worldToLocal(hit.point.clone()) : hit.point.clone();
+    return { part: hit.object.userData._partName || hit.object.name, point: local.toArray(), distance: hit.distance };
+  }
+  /** the model's own scene root (where bones and parts live) */
+  modelRoot(id) { const g = this.nodes.get(id); let r = null; g && g.traverse(c => { if (!r && c.userData && c.userData.modelRoot) r = c; }); return r; }
+  /** show a part in a different colour for a moment (when the person hovers it in a list) */
+  tintPart(id, partName, on) {
+    const root = this.modelRoot(id); if (!root) return; listParts(root);
+    root.traverse(c => { if (!c.isMesh || c.userData._partName == null) return;
+      if (on && c.userData._partName === partName && !c.userData._m0) { c.userData._m0 = c.material; const t = x => { const y = x.clone(); if (y.emissive) { y.emissive.setHex(0xff8800); y.emissiveIntensity = 0.8; } return y; }; c.material = Array.isArray(c.material) ? c.material.map(t) : t(c.material); }
+      else if ((!on || c.userData._partName !== partName) && c.userData._m0) { c.material = c.userData._m0; c.userData._m0 = null; } });
+    this.dirty = true;
+  }
+  /** redraw which bone is highlighted */
+  markBone(id, name) { this.boneMark = { id, name }; const g = this.nodes.get(id), sh = g && g.userData.skelHelper; if (sh && sh.userData.draw) { sh.userData.draw(name); this.dirty = true; } }
   clipNames(id) { const g = this.nodes.get(id), r = g && g.userData.rig; return r ? r.names() : []; }
   bonesOf(id) { const g = this.nodes.get(id), r = g && g.userData.rig; return r ? r.bones : []; }
   /** hand pose and (in the editor) a looping preview of the chosen clip */
@@ -690,6 +716,7 @@ export class Stage {
   }
   select(id, extra) {
     this.selectedId = id; this.extraSel = extra || this.extraSel || [];
+    this.nodes.forEach((n, nid) => { const sh = n.userData.skelHelper; if (sh) sh.visible = !!this.helpers && nid === id; });
     if (this.box) { this.scene.remove(this.box); this.box.dispose && this.box.dispose(); this.box = null; }
     (this.boxes || []).forEach(b => { this.scene.remove(b); b.dispose && b.dispose(); }); this.boxes = [];
     const g = id && this.nodes.get(id);

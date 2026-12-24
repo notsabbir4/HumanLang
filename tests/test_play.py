@@ -413,6 +413,85 @@ const st=__studio.stage.play;return [st.half.y>0.3,Math.abs(st.player.g.position
         self.assertTrue(r[0]); self.assertTrue(r[1]); self.assertGreaterEqual(r[2], 1)
         pg.evaluate("__studioApi.togglePlay()"); pg.close()
 
+    def test_pbr_maps_load_by_name_and_reach_the_surface(self):
+        pg = self.open("game", "blank")
+        r = pg.evaluate("""async()=>{
+const png=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="),c=>c.charCodeAt(0));
+const o=__studioApi.addObject('cube',{name:'Brick',position:[0,0.5,0]});
+const names=['brick_Color.png','brick_NormalDX.png','brick_Roughness.png','brick_Metalness.png','brick_AmbientOcclusion.png','brick_Displacement.png','brick_Emission.png','brick_Opacity.png','notes.txt'];
+const res=await __studioApi.loadMapSet(o.material,names.map(n=>new File([png],n)));
+o.material.tile=[3,2];__studio.stage.sync();await new Promise(r=>setTimeout(r,800));__studio.stage.sync();await new Promise(r=>setTimeout(r,300));
+const mt=__studio.stage.nodes.get(o.id).userData.mesh.material;
+return {used:res.used.length,mt:['map','normalMap','roughnessMap','metalnessMap','aoMap','bumpMap','emissiveMap','alphaMap'].map(k=>!!mt[k]),flip:o.material.normalFlip,rep:mt.map&&mt.map.repeat.toArray(),rough:o.material.roughness,transparent:mt.transparent,cs:[mt.map&&mt.map.colorSpace,mt.normalMap&&mt.normalMap.colorSpace]};}""")
+        self.assertEqual(r["used"], 8); self.assertTrue(all(r["mt"]), r["mt"]); self.assertTrue(r["flip"])
+        self.assertEqual(r["rep"], [3, 2]); self.assertEqual(r["rough"], 1); self.assertTrue(r["transparent"])
+        self.assertEqual(r["cs"][0], "srgb"); self.assertNotEqual(r["cs"][1], "srgb")
+        self.assertEqual(self.errors, []); pg.close()
+
+    def _car_glb_js(self):
+        return """async()=>{const T=await import('three'),{GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
+const sc=new T.Scene(),mat=new T.MeshStandardMaterial({color:0xaa2222});
+const add=(n,g,x,y,z)=>{const m=new T.Mesh(g,mat);m.name=n;m.position.set(x,y,z);sc.add(m);return m;};
+add('Shell',new T.BoxGeometry(1.8,0.6,4),0,0.7,0);add('Roof',new T.BoxGeometry(1.5,0.5,1.8),0,1.25,-0.4);
+[['W1',0.95,1.3],['W2',-0.95,1.3],['W3',0.95,-1.3],['W4',-0.95,-1.3]].forEach(([n,x,z])=>{const g=new T.CylinderGeometry(0.35,0.35,0.28,16);g.rotateZ(Math.PI/2);add('Wheel_'+n,g,x,0.35,z);});
+const buf=await new Promise(r=>new GLTFExporter().parse(sc,r,e=>{throw e},{binary:true}));
+return await __studioApi.importModelFiles([new File([buf],'car.glb')]).then(o=>o&&o.id);}"""
+
+    def test_car_rig_easy_way_and_the_car_drives(self):
+        pg = self.open("game", "blank")
+        oid = pg.evaluate(self._car_glb_js())
+        self.assertTrue(oid)
+        r = pg.evaluate("""async(id)=>{const o=__studio.project.objects.find(x=>x.id===id),C=await import('/play/carrig.js');
+const infos=await __studioApi.rigui.infosOf(o),roles=C.guessRoles(infos),res=C.autoCar(infos,roles,C.guessFront(infos,roles));
+if(res.error)return {error:res.error,roles};
+o.skel=res.skel;o.carRig=res.carRig;o.behaviour=Object.assign({},o.behaviour,{kind:'vehicle',style:'car'});__studio.stage.sync();await new Promise(r=>setTimeout(r,1200));
+const root=__studio.stage.modelRoot(id),T=await import('three');const out={roles,bones:[],skinned:0};
+root.traverse(c=>{if(c.isBone)out.bones.push(c.name);if(c.isSkinnedMesh)out.skinned++;});
+const part=n=>{let m=null;root.traverse(c=>{if(c.isSkinnedMesh&&c.userData._partName===n)m=c});return m};
+const box=m=>{m.computeBoundingBox();return m.boundingBox.clone().applyMatrix4(m.matrixWorld)};
+const w=part('Wheel_W1'),s=part('Shell');root.updateMatrixWorld(true);const y0=box(w).min.y,s0=box(s).min.y;
+root.getObjectByName('Wheel_FL').position.y+=1;root.updateMatrixWorld(true);out.wheelMoved=box(w).min.y-y0;out.shellMoved=box(s).min.y-s0;
+return out;}""", oid)
+        self.assertNotIn("error", r, r)
+        self.assertEqual(sorted(r["bones"]), sorted(["Root", "BodyGroup"] + [p + k for p in ("Wheel_", "Spin_") for k in ("FL", "FR", "RL", "RR")]))
+        self.assertEqual(r["skinned"], 6); self.assertGreater(r["wheelMoved"], 0.5); self.assertAlmostEqual(r["shellMoved"], 0, 2)
+        # play: the model is a vehicle, its four wheels are found and turn when it drives, the body leans
+        d = pg.evaluate("""async(id)=>{const o=__studio.project.objects.find(x=>x.id===id);o.position=[0,0,0];
+const hero=__studioApi.addObject('cube',{name:'Hero',position:[8,0,8]});hero.behaviour={kind:'player',speed:90,distance:3,axis:'x',value:1};
+__studio.stage.sync();__studioApi.togglePlay();await new Promise(r=>setTimeout(r,2500));
+const st=__studio.stage,vh=st.vehicles;if(!vh||!vh.list.length)return {novehicle:true};const v=vh.list[0],ws=vh.wheelsOf(v);
+vh.driving=v;const k={KeyW:true,KeyA:true};for(let i=0;i<60;i++)vh.update(1/30,k,st.play,st.play.player);
+const root=st.modelRoot(id);return {n:ws.length,names:ws.map(w=>w.n).sort(),spin:root.getObjectByName('Spin_FL').rotation.x,steer:root.getObjectByName('Wheel_FL').rotation.y,rear:root.getObjectByName('Wheel_RL').rotation.y,radius:v.o.carRig.radius};}""", oid)
+        self.assertNotIn("novehicle", d, d)
+        self.assertEqual(d["n"], 4); self.assertEqual(d["names"], ["FL", "FR", "RL", "RR"]); self.assertNotEqual(d["spin"], 0); self.assertNotEqual(d["steer"], 0); self.assertEqual(d["rear"], 0)
+        self.assertAlmostEqual(d["radius"], 0.35, 1)
+        pg.evaluate("__studioApi.togglePlay()"); self.assertEqual(self.errors, []); pg.close()
+
+    def test_own_skeleton_on_a_model_and_independent_car(self):
+        pg = self.open("game", "blank")
+        oid = pg.evaluate(self._car_glb_js())
+        r = pg.evaluate("""async(id)=>{const o=__studio.project.objects.find(x=>x.id===id),R=await import('/play/modelrig.js'),G=await import('/play/rigtools.js');
+const infos=await __studioApi.rigui.infosOf(o);const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];infos.forEach(p=>{for(let i=0;i<3;i++){lo[i]=Math.min(lo[i],p.min[i]);hi[i]=Math.max(hi[i],p.max[i])}});
+const out={parts:infos.map(p=>p.name)};
+// a person skeleton fitted to the model, smooth skin, then a pose bends it
+o.skel={bones:G.humanoid({v:lo.concat(hi)},'T'),bind:{},split:[],yaw:0,clips:[],rev:1};o.skel.clips.push(G.presetClip('walk',o.skel.bones));__studio.stage.sync();await new Promise(r=>setTimeout(r,1200));
+const st=__studio.stage;out.bones=st.bonesOf(id).length;out.clips=st.clipNames(id);
+const root=st.modelRoot(id);let sm=null;root.traverse(c=>{if(c.isSkinnedMesh&&!sm)sm=c});out.skinned=!!sm;
+// independent car: my own bones, mapped by name
+o.skel={bones:[{name:'Base',parent:-1,head:[0,0,0],tail:[0,0.3,0]},{name:'Shell',parent:0,head:[0,0.7,0],tail:[0,1,0]},
+ ...[['a',0.95,1.3],['b',-0.95,1.3],['c',0.95,-1.3],['d',-0.95,-1.3]].map(([n,x,z])=>({name:'hub_'+n,parent:0,head:[x,0.35,z],tail:[x+0.2,0.35,z]}))],bind:{Shell:'Shell',Roof:'Shell',Wheel_W1:'hub_a',Wheel_W2:'hub_b',Wheel_W3:'hub_c',Wheel_W4:'hub_d'},split:[],yaw:0,clips:[],rev:2};
+o.carRig={auto:false,body:'Shell',radius:0.35,yaw:0,wheels:{FL:{steer:'hub_a',spin:'hub_a'},FR:{steer:'hub_b',spin:'hub_b'},RL:{spin:'hub_c',steer:'hub_c'},RR:{spin:'hub_d',steer:'hub_d'}}};
+o.behaviour=Object.assign({},o.behaviour,{kind:'vehicle',style:'car'});
+const hero=__studioApi.addObject('cube',{name:'Hero',position:[8,0,8]});hero.behaviour={kind:'player',speed:90,distance:3,axis:'x',value:1};
+st.sync();await new Promise(r=>setTimeout(r,1200));__studioApi.togglePlay();await new Promise(r=>setTimeout(r,2500));
+const vh=st.vehicles,v=vh.list[0];vh.driving=v;for(let i=0;i<60;i++)vh.update(1/30,{KeyW:true,KeyD:true},st.play,st.play.player);
+const hub=st.modelRoot(id).getObjectByName('hub_a');out.wheels=vh.wheelsOf(v).map(w=>w.n).sort();out.spun=Math.abs(hub.rotation.x)>0.01;out.steered=Math.abs(hub.rotation.y)>0.01;out.order=hub.rotation.order;
+return out;}""", oid)
+        self.assertEqual(sorted(r["parts"]), ["Roof", "Shell", "Wheel_W1", "Wheel_W2", "Wheel_W3", "Wheel_W4"])
+        self.assertEqual(r["bones"], 17); self.assertIn("walk", r["clips"]); self.assertTrue(r["skinned"])
+        self.assertEqual(r["wheels"], ["FL", "FR", "RL", "RR"]); self.assertTrue(r["spun"]); self.assertTrue(r["steered"]); self.assertEqual(r["order"], "YXZ")
+        pg.evaluate("__studioApi.togglePlay()"); self.assertEqual(self.errors, []); pg.close()
+
     def test_blender_controls(self):
         pg = self.open("game", "blank")
         pg.evaluate("__studioApi.addObject('cube',{name:'C1',position:[0,0.5,0]})")

@@ -19,6 +19,9 @@ import { installFolderProjects } from "./folderproj.js";
 import { installDebugger } from "./debugger.js";
 import { installSelectTools } from "./selecttools.js";
 import { readModelFiles, readModel, expandPicked, MODEL_ACCEPT } from "./importers.js";
+import { installRigUI } from "./riggui.js";
+let RIGUI = null;
+import { SLOTS, classify, pickSet, normalIsDirectX, mapDataURL, hasMaps } from "./pbr.js";
 import { Landscape } from "./landscape.js";
 import { Modeler, toMesh, booleanOp, applyScale, originToCenter, exportOBJ, nextRev } from "./modeler.js";
 const HS = () => self.HLScript;
@@ -222,7 +225,8 @@ function openProject(p, fresh) {
   tc.addEventListener("objectChange", () => { writeBack(); stage.render(); });
   stage.scene.add(tc); tc.setMode(S.tool);
   installContentBrowser(S, { placeModel, makeVariant, updateAsset, addObject, addMesh, placeAsset, makeAsset, obj, select, commit, changed, toast, MESHES: ME.PRIMITIVES, soundList: () => { const o = []; Object.keys(C.SOUNDS).forEach(k => o.push(["builtin:" + k, C.SOUNDS[k]])); return o; } });
-  const SELT = installSelectTools(S, { prefabs: () => S.project.prefabs || [], makeVariant, makeAsset, selObjs, obj, select, toast, changed, commit, addObject, setParent, busyEdit, duplicateSel, deleteSel, clearParentSel, rename });
+  RIGUI = installRigUI(S, { h, sect, numField, selField, checkField, toast, commit, refreshInspector });
+const SELT = installSelectTools(S, { prefabs: () => S.project.prefabs || [], makeVariant, makeAsset, selObjs, obj, select, toast, changed, commit, addObject, setParent, busyEdit, duplicateSel, deleteSel, clearParentSel, rename });
   installBlenderNav(S, { sel: SELT, makeAsset, selObjs, parentSelected, clearParentSel, toast, busyEdit, obj, snapshotSel, writeBack, endDrag, focusSel, duplicateSel, deleteSel, editShape, fitView, select, changed, refreshValues, setTransformNow: (o, prop, v) => { setTransform(o, prop, v); changed("reset"); } });
   setSnap(S.snap); tc.setSpace(S.space);
   S.lgTab = "logic"; buildChrome(); document.body.classList.toggle("nobottom", p.kind === "game" && p.template !== "heist"); if (p.kind === "game" && p.template === "heist") { S.layout = S.layout || loadLayout(); if (S.layout.bottom < 320) S.layout.bottom = 340; } applyLayout(); resize(); fitView(); applyQuality();
@@ -736,16 +740,62 @@ function panelObjectBase(ins) {
 const PRESETS = [["Plastic", { metalness: 0, roughness: 0.35 }], ["Rough", { metalness: 0, roughness: 0.9 }], ["Metal", { metalness: 1, roughness: 0.25 }], ["Mirror", { metalness: 1, roughness: 0.02 }], ["Glass-like", { metalness: 0, roughness: 0.05, opacity: 0.35 }], ["Glow", { emissiveIntensity: 3, emissive: "#ffffff" }]];
 function panelMaterial(ins) {
   const o = obj(); if (!o || !o.material) return; const m = o.material, ch = () => { S.stage.sync(); commit("mat"); };
-  if (o.type === "model") { ins.append(h("p", { class: "muted pad" }, "This model uses the materials it came with. Shadows are in the Object tab.")); return; }
+  if (o.type === "model") {
+    ins.append(h("p", { class: "muted pad" }, m.mapsOn ? "This model uses your own surface maps on every part." : "This model uses the materials it came with. Turn on your own maps below to replace them. Shadows are in the Object tab."));
+    ins.append(pbrSection(o, ch)); ins.append(matGraphSection(o)); return;
+  }
   ins.append(sect("Surface", h("div", { class: "chips" }, PRESETS.map(([n, v]) => h("button", { class: "chip", onclick: () => { Object.assign(m, v); if (n === "Glow" && m.emissive === "#000000") m.emissive = "#ffffff"; ch(); refreshValues(); } }, n))),
     colorField("Colour", () => m.color, v => { m.color = v; ch(); }), rangeField("Metal", () => m.metalness, v => { m.metalness = v; ch(); }, 0, 1, 0.01), rangeField("Roughness", () => m.roughness, v => { m.roughness = v; ch(); }, 0, 1, 0.01),
     rangeField("Opacity", () => m.opacity, v => { m.opacity = v; ch(); }, 0.05, 1, 0.01)));
   ins.append(sect("Glow", colorField("Glow colour", () => m.emissive, v => { m.emissive = v; ch(); }), rangeField("Glow strength", () => m.emissiveIntensity, v => { m.emissiveIntensity = v; ch(); }, 0, 10, 0.1)));
   ins.append(matGraphSection(o));
-  const tex = m.texture && S.project.assets[m.texture];
-  ins.append(sect("Picture on the surface", tex ? h("p", { class: "muted" }, tex.name) : h("p", { class: "muted" }, "No picture. You can add a PNG or JPG."),
-    h("button", { class: "btn", onclick: () => pickFile(".png,.jpg,.jpeg,.webp", async f => { const key = "tex" + C.uid(); S.project.assets[key] = { name: f.name, kind: "image", data: await readDataURL(f) }; m.texture = key; ch(); refreshInspector(); }) }, tex ? "Change picture…" : "Add picture…"),
-    tex ? h("button", { class: "btn", onclick: () => { m.texture = null; ch(); refreshInspector(); } }, "Remove picture") : null));
+  ins.append(pbrSection(o, ch));
+}
+// ---------------------------------------------------------------- PBR surface maps (see pbr.js)
+const IMG_ACCEPT = ".png,.jpg,.jpeg,.webp,.tga,.zip";
+async function loadMap(m, slot, file) {
+  const key = "tex" + C.uid(); S.project.assets[key] = { name: file.name, kind: "image", data: await mapDataURL(file, slot) };
+  if (slot === "color") m.texture = key; else { m.maps = m.maps || {}; m.maps[slot] = key; }
+  if (slot === "roughness") m.roughness = 1; if (slot === "metalness") m.metalness = 1;
+  if (slot === "normal" && normalIsDirectX(file.name)) m.normalFlip = true;
+  return key;
+}
+/** several files (or zips) of one material -> every slot found by name; returns the names it used and the ones it could not place */
+async function loadMapSet(m, picked) {
+  const ex = await expandPicked(picked), imgs = ex.files.filter(f => /\.(png|jpe?g|webp|tga)$/i.test(f.name)), set = pickSet(imgs), used = [], left = imgs.filter(f => !Object.values(set).includes(f));
+  for (const slot of Object.keys(set)) {
+    if (slot === "packed") { const key = await loadMap(m, "ao", set.packed); m.maps = m.maps || {}; m.maps.roughness = key; m.maps.metalness = key; m.roughness = 1; m.metalness = 1; used.push(set.packed.name + " (AO, roughness, metal)"); continue; }
+    if (slot === "ao" && set.packed) continue;
+    if ((slot === "roughness" || slot === "metalness") && set.packed) continue;
+    await loadMap(m, slot, set[slot]); used.push(set[slot].name);
+  }
+  return { used, left: left.map(f => f.name) };
+}
+function pbrSection(o, ch) {
+  const m = o.material, assets = S.project.assets, isModel = o.type === "model";
+  m.maps = m.maps || {}; const keyOf = slot => slot === "color" ? m.texture : m.maps[slot];
+  const rows = SLOTS.map(([slot, label, , , hint]) => {
+    const k = keyOf(slot), a = k && assets[k];
+    return h("div", { class: "row2 pbr-row", title: hint },
+      a ? h("img", { class: "pbr-thumb", src: a.data, alt: "", style: "width:26px;height:26px;object-fit:cover;border-radius:4px;border:1px solid #0004" }) : h("span", { class: "pbr-thumb", style: "display:inline-block;width:26px;height:26px;border-radius:4px;border:1px dashed #8886" }),
+      h("span", { style: "flex:1;min-width:0" }, h("b", {}, label), h("br"), h("span", { class: "muted", style: "font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block" }, a ? a.name : "none")),
+      h("button", { class: "btn", onclick: () => pickFile(IMG_ACCEPT.replace(",.zip", ""), async f => { await loadMap(m, slot, f); if (isModel) m.mapsOn = true; ch(); refreshInspector(); }) }, a ? "Change" : "Load…"),
+      a ? h("button", { class: "btn", title: "Remove", onclick: () => { if (slot === "color") m.texture = null; else delete m.maps[slot]; ch(); refreshInspector(); } }, "\u00D7") : null);
+  });
+  const any = hasMaps(m), flip = checkField("Normal map from DirectX / Unreal (flip green)", () => m.normalFlip, v => { m.normalFlip = v; ch(); });
+  const tile = (i, label) => numField(label, () => (m.tile || [1, 1])[i], v => { m.tile = (m.tile || [1, 1]).slice(); m.tile[i] = v || 1; ch(); }, { step: 0.25, min: 0.01, max: 200 });
+  const offs = (i, label) => numField(label, () => (m.offset || [0, 0])[i], v => { m.offset = (m.offset || [0, 0]).slice(); m.offset[i] = v; ch(); }, { step: 0.05, min: -50, max: 50 });
+  return sect("Surface maps (PBR)",
+    h("p", { class: "muted" }, "A real material: colour, normal, roughness, metal, occlusion, height, glow and opacity pictures. Drop a whole set at once (a folder's files or a .zip from ambientCG, Poly Haven, Quixel…) and Play finds which picture is which from its name."),
+    isModel ? checkField("Use these maps on every part of this model", () => m.mapsOn, v => { m.mapsOn = v; ch(); refreshInspector(); }) : null,
+    h("div", { class: "row" }, h("button", { class: "btn primary", onclick: () => pickFiles(IMG_ACCEPT, async files => { toast("Reading the maps…", 3000); try { const r = await loadMapSet(m, files); if (isModel && r.used.length) m.mapsOn = true; ch(); refreshInspector(); toast(r.used.length ? "Loaded " + r.used.length + " map" + (r.used.length === 1 ? "" : "s") + ": " + r.used.join(", ") + (r.left.length ? ". Not placed: " + r.left.join(", ") : "") : "No picture here has a name Play recognises (colour, normal, rough, metal, ao, height…). Load them one by one below.", 9000); } catch (e) { toast("Could not read those: " + (e && e.message || e), 6000); } }) }, "Load a PBR set…"),
+      h("button", { class: "btn", title: "One picture that holds AO (red), roughness (green) and metal (blue), as glTF and Unreal use", onclick: () => pickFile(IMG_ACCEPT.replace(",.zip", ""), async f => { const key = await loadMap(m, "ao", f); m.maps.roughness = key; m.maps.metalness = key; m.roughness = 1; m.metalness = 1; if (isModel) m.mapsOn = true; ch(); refreshInspector(); }) }, "Packed ORM…")),
+    ...rows,
+    any ? h("div", {}, tile(0, "Tiling across"), tile(1, "Tiling up"), offs(0, "Shift across"), offs(1, "Shift up"), numField("Turn (degrees)", () => m.rot || 0, v => { m.rot = v; ch(); }, { step: 5, min: -360, max: 360 }),
+      rangeField("Normal strength", () => m.normalScale == null ? 1 : m.normalScale, v => { m.normalScale = v; ch(); }, 0, 3, 0.05), flip,
+      rangeField("Height strength", () => m.bump == null ? 1 : m.bump, v => { m.bump = v; ch(); }, 0, 5, 0.05), rangeField("Occlusion strength", () => m.aoStrength == null ? 1 : m.aoStrength, v => { m.aoStrength = v; ch(); }, 0, 1, 0.05),
+      m.maps.opacity ? checkField("Opacity cuts holes (leaves, fences) instead of fading", () => m.cutout, v => { m.cutout = v; ch(); }) : null) : null,
+    h("p", { class: "muted" }, "With a roughness or metal map, the Roughness and Metal sliders above are set to 1 so the picture decides. Pictures over 2048 px are scaled down to keep the project small."));
 }
 const BEH = [["none", "Nothing (just stands there)"], ["player", "Player (you control it)"], ["solid", "Solid (floor, wall, platform)"], ["pickup", "Pickup (coin, collect it)"], ["goal", "Goal (touch it to win)"], ["hazard", "Hazard (touch it: back to start)"], ["spinner", "Spinner (spins, and hurts)"], ["spin", "Spin (decoration)"], ["bounce", "Bob up and down (decoration)"], ["npc", "Character (guard, civilian, target)"], ["item", "Item (pick up with F)"], ["door", "Door (can be locked)"], ["zone", "Area (restricted zone)"], ["container", "Hiding place (for bodies)"], ["marker", "Marker (waypoint, hidden in game)"], ["vehicle", "Vehicle (drive it with F)"]];
 function panelBehaviour(ins) {
@@ -977,6 +1027,7 @@ function panelRig(ins) {
     clips.length ? rangeField("Speed", () => a.speed, v => { a.speed = v; S.stage.sync(); commit("anim"); }, 0.1, 3, 0.05) : null,
     clips.length ? checkField("Repeat", () => a.loop, v => { a.loop = v; S.stage.sync(); commit("anim"); }) : null,
     clips.length ? checkField("Preview in the editor", () => S.stage.previewAnim !== false, v => { S.stage.previewAnim = v; S.stage.sync(); }) : null));
+  if (o.type === "model" && o.asset && !String(o.asset).startsWith("builtin:")) { ins.append(RIGUI.skeletonSection(o)); ins.append(RIGUI.carSection(o)); }
   if (!movie && clips.length) ins.append(sect("When this is the Player", h("p", { class: "muted" }, "Pick the clip for each thing the player does. They blend smoothly."),
     ...[["idle", "Standing"], ["walk", "Walking"], ["run", "Running (hold Shift)"], ["jump", "Jumping up"], ["fall", "Falling"]].map(([k, l]) => selField(l, clipOpts, () => a[k], v => { a[k] = v; commit("anim"); }))));
   if (movie && clips.length) {
@@ -1818,7 +1869,7 @@ async function renderMovie(fmt, cancelled, progress, opt) {
 // ---------------------------------------------------------------- exporting a game as one web page
 const THREE_FILES = ["three.module.min.js", "addons/postprocessing/EffectComposer.js", "addons/postprocessing/RenderPass.js", "addons/postprocessing/UnrealBloomPass.js", "addons/postprocessing/OutputPass.js", "addons/postprocessing/Pass.js", "addons/postprocessing/MaskPass.js", "addons/postprocessing/ShaderPass.js",
   "addons/shaders/CopyShader.js", "addons/shaders/LuminosityHighPassShader.js", "addons/shaders/OutputShader.js", "addons/objects/Sky.js", "addons/environments/RoomEnvironment.js", "addons/loaders/GLTFLoader.js", "addons/loaders/OBJLoader.js", "addons/utils/BufferGeometryUtils.js", "addons/postprocessing/GTAOPass.js", "addons/shaders/GTAOShader.js", "addons/shaders/PoissonDenoiseShader.js", "addons/math/SimplexNoise.js", "addons/utils/SkeletonUtils.js", "addons/libs/meshopt_decoder.module.js"];
-const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js", "meshrig.js", "water.js", "rigik.js", "blendernav.js", "animgraph.js", "ragdoll.js", "btree.js", "matgraph.js"];
+const PLAY_FILES = ["stage.js","logic.js","particles.js","gi.js", "audio.js", "anim.js", "physics.js", "world.js", "ui.js", "nav.js", "vehicle.js", "meshedit.js", "meshrig.js", "water.js", "rigik.js", "blendernav.js", "animgraph.js", "ragdoll.js", "btree.js", "matgraph.js", "pbr.js", "modelrig.js", "carrig.js"];
 function resolveRel(from, rel) { const parts = from.split("/").slice(0, -1); rel.split("/").forEach(p => { if (p === "..") parts.pop(); else if (p !== ".") parts.push(p); }); return parts.join("/"); }
 const specOf = f => f === "three.module.min.js" ? "three" : "three/" + f;
 async function buildGameHTML() {
@@ -1991,5 +2042,5 @@ function boot() {
   window.__studioReady = true;
 }
 boot();
-window.__studioApi = { importLibrary, placeModel, addProcedural, makeVariant, updateAsset, makeAsset, placeAsset,  landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
+window.__studioApi = { get rigui() { return RIGUI; }, loadMapSet, importLibrary, placeModel, addProcedural, makeVariant, updateAsset, makeAsset, placeAsset,  landscape, addMesh, booleanOp, exportOBJ, editShape, addEffect, togglePT, applyQuality, CINE, openProject, newProjectDialog, addObject, select, togglePlay, setTime, insertKey, renderMovie, buildGameHTML, applyTime, commit, undo, redo, toggleCamView, setShow, viewAt: (pos, target) => { S.stage.editCam.position.set(...pos); S.orbit.target.set(...target); S.orbit.update(); S.stage.invalidate(); } };
 window.__studioApi.folder = FP; window.__studioApi.selectTools = () => document.getElementById('stage')._selt; window.__studioApi.versions = { list: () => DB.history(S.project.id), snap: why => DB.snap(S.project, why), dialog: versionsDialog }; window.__studioApi.report = reportText; window.__studioApi.noteErr = noteErr; window.__studioApi.importModelFiles = importModelFiles; window.__studioApi.buildGameHTML = () => buildGameHTML(); window.__studioApi.debug = { open: (on, tab) => DBG.open(on, tab), runTests, jump: jumpToScript, logic: () => S.stage && S.stage.logic, last: () => S.lastDbg };

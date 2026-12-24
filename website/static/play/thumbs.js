@@ -1,6 +1,7 @@
 /* HumanLang Play: small 3D pictures of things (for the Content Browser tiles).
    One shared off-screen renderer draws each thing once and the picture is remembered. */
 import * as THREE from "three";
+import { SLOTS, hasMaps, mapKey } from "./pbr.js";
 
 let R = null, scene = null, cam = null;
 const cache = new Map(), SIZE = 104;
@@ -24,7 +25,17 @@ const std = (o) => new THREE.MeshStandardMaterial(o);
 const SHAPES = { cube: () => new THREE.BoxGeometry(1, 1, 1), sphere: () => new THREE.SphereGeometry(0.6, 32, 20), plane: () => new THREE.PlaneGeometry(1.4, 1.4).rotateX(-Math.PI / 2.4), cylinder: () => new THREE.CylinderGeometry(0.5, 0.5, 1.1, 32), cone: () => new THREE.ConeGeometry(0.6, 1.2, 32), torus: () => new THREE.TorusGeometry(0.5, 0.2, 16, 40) };
 function memo(key, make) { if (cache.has(key)) return cache.get(key); const v = make(); cache.set(key, v); return v; }
 export const thumbShape = type => memo("shape:" + type, () => SHAPES[type] ? shot(new THREE.Mesh(SHAPES[type](), std({ color: 0x9fb4d6, roughness: 0.5, metalness: 0.05 }))) : "");
-export const thumbMaterial = m => memo("mat:" + JSON.stringify([m.color, m.roughness, m.metalness, m.emissive, m.opacity]), () => shot(new THREE.Mesh(new THREE.SphereGeometry(0.6, 40, 24), std({ color: m.color || "#cccccc", roughness: m.roughness == null ? 0.6 : m.roughness, metalness: m.metalness || 0, emissive: m.emissive && m.emissive !== "#000000" ? m.emissive : 0x000000, transparent: m.opacity != null && m.opacity < 1, opacity: m.opacity == null ? 1 : m.opacity }))));
+export const thumbMaterial = (m, stage) => {
+  const key = "mat:" + JSON.stringify([m.color, m.roughness, m.metalness, m.emissive, m.opacity, m.texture, m.maps, m.tile]);
+  if (cache.has(key)) return cache.get(key);
+  const mt = std({ color: m.color || "#cccccc", roughness: m.maps && m.maps.roughness ? 1 : m.roughness == null ? 0.6 : m.roughness, metalness: m.maps && m.maps.metalness ? 1 : m.metalness || 0, emissive: m.emissive && m.emissive !== "#000000" ? m.emissive : 0x000000, transparent: m.opacity != null && m.opacity < 1, opacity: m.opacity == null ? 1 : m.opacity });
+  const draw = () => { const u = shot(new THREE.Mesh(new THREE.SphereGeometry(0.6, 40, 24), mt)); cache.set(key, u); return u; };
+  if (!stage || !hasMaps(m)) return draw();
+  const pr = (async () => {
+    await Promise.all(SLOTS.map(([slot, , prop, srgb]) => { const k = mapKey(m, slot); if (!k || !stage.project.assets[k]) return null; return stage.loadTexture(k, !srgb).then(b => { const t = b.clone(); t.needsUpdate = true; t.repeat.set((m.tile || [1, 1])[0], (m.tile || [1, 1])[1]); mt[prop] = t; if (slot === "normal") mt.normalScale.set(1, m.normalFlip ? -1 : 1); if (slot === "height") mt.bumpScale = 2; }).catch(() => { }); }));
+    mt.needsUpdate = true; return draw();
+  })(); cache.set(key, pr); return pr;
+};
 /** a saved asset (its objects, parented as they are in the world), drawn with the real stage's node builder */
 export async function thumbAsset(stage, a) {
   const key = "asset:" + a.id + ":" + JSON.stringify(a.objs).length + ":" + a.objs.length; if (cache.has(key)) return cache.get(key);

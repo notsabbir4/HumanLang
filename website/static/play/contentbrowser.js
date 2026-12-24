@@ -17,7 +17,7 @@ export function installContentBrowser(S, H) {
     out["Mesh shapes"] = Object.keys(H.MESHES || {}).map(k => ({ name: k, icon: "\u25C7", sub: "editable", place: at => H.addMesh(k, null, at) }));
     out["Lights"] = [["Sun", "sun"], ["Point", "point"], ["Spot", "spot"]].map(([n, k]) => ({ name: n + " light", icon: "\u2600", place: at => { const o = H.addObject("light", at && { position: [at.x, 5, at.z] }); o.light.kind = k; if (k === "sun") o.light.intensity = 3; else if (k === "spot") o.light.intensity = 120; else o.light.intensity = 40; H.changed("light"); } }));
     out["Characters and vehicles"] = [["Character", "builtin:mannequin"], ["Car", "builtin:car"]].map(([n, a]) => ({ name: n, thumb: () => thumbBuiltin(S.stage, a), icon: n === "Car" ? "\u{1F697}" : "\u{1F9CD}", place: at => H.addObject("model", Object.assign({ name: n, asset: a }, at ? { position: [at.x, 0, at.z] } : {})) }));
-    out["Materials"] = (P.matlib || []).map(m => ({ name: m.name, thumb: () => thumbMaterial(m.material), icon: "\u25D1", color: m.material.color, sub: "drop on an object", material: m.material, del: () => { P.matlib = P.matlib.filter(x => x !== m); H.commit("mat"); }, rename: n => { m.name = n; H.commit("mat"); } }));
+    out["Materials"] = (P.matlib || []).map(m => ({ name: m.name, thumb: () => thumbMaterial(m.material, S.stage), icon: "\u25D1", color: m.material.color, sub: "drop on an object", material: m.material, del: () => { P.matlib = P.matlib.filter(x => x !== m); H.commit("mat"); }, rename: n => { m.name = n; H.commit("mat"); } }));
     out["Sounds"] = (H.soundList ? H.soundList() : []).map(([k, n]) => ({ name: n, icon: "\u266A", sub: "drop on an object", sound: k }));
     return out;
   };
