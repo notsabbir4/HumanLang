@@ -463,14 +463,12 @@ function buildOverlay() {
     ...(movie ? [{ label: "Look through the movie camera", run: toggleCamView }] : [])], { cls: "pillmenu", html: '<span id="vname">Perspective</span> <i class="caret">▼</i>' });
   const lit = menu("", litItems, { cls: "pillmenu", html: '<span id="litname">' + q() + '</span> <i class="caret">▼</i>' });
   const show = menu("", [{ head: "Show in the 3D view" }, { label: "Grid", check: () => S.showGrid !== false, run: () => setShow("grid", S.showGrid === false) }, { label: "Hint bar", check: () => S.showHint !== false, run: () => setShow("hint", S.showHint === false) }, { label: "Gizmos and helpers", check: () => S.stage.helpers !== false, run: () => S.stage.setHelpers(S.stage.helpers === false) }], { cls: "pillmenu", html: 'Show <i class="caret">▼</i>' });
-  const hamb = menu("", viewItemsForPill(), { cls: "pillmenu", html: icon('<path d="M4 7h16M4 12h16M4 17h16"/>', 15), title: "View options" });
   function litBtn() { const e = $("#litname"); if (e) e.textContent = q(); const sb = $("#st-q"); if (sb) sb.textContent = q() === "Ultra" ? "Ultra quality" : "Standard quality"; }
   function vname() { const e = $("#vname"); if (e) e.textContent = S.viewName || "Perspective"; }
   S.vname = vname;
-  view.append(h("div", { id: "vo" }, hamb, persp, lit, show));
+  view.append(h("div", { id: "vo" }, persp, lit, show));
   if (!S._vpHook) { S._vpHook = true; $("#stage").addEventListener("pointerdown", () => { if (S.viewName && S.viewName !== "Perspective") { S.viewName = "Perspective"; S.vname && S.vname(); } }); }
 }
-function viewItemsForPill() { return [{ label: "Show the bottom panel", check: () => !document.body.classList.contains("nobottom"), run: toggleBottom }, { label: "Quick tour", run: () => startTour(true) }, { label: "Keyboard shortcuts", run: shortcutsDialog }]; }
 function buildStatus() {
   const st = $("#status"); st.innerHTML = "";
   st.append(h("button", { id: "st-panel", class: "on", title: "Show or hide the bottom panel", onclick: toggleBottom, html: icon(ICO.panel, 13) + (S.project.kind === "movie" ? "Timeline" : (S.project.logic && S.project.logic.mode === "flow" ? "Flow" : "Script")) }),
@@ -528,8 +526,7 @@ function buildChrome() {
     { label: "Character (rigged, with animations)", run: () => { const o = addObject("model", { name: "Character", asset: "builtin:mannequin", position: [S.orbit.target.x, 0, S.orbit.target.z] }); o.anim.clip = "Idle"; S.stage.sync(); changed("anim"); } },
     "-", { label: "Import 3D model (.glb .gltf .fbx .obj .dae .stl .ply .zip)…", run: importModel }, { label: "Import sound (.wav, .mp3, .ogg)…", run: () => importSound() }];
   const mb = h("div", { class: "menubar" }), tbr = h("div", { class: "toolbar" });
-  const viewItems = [{ label: "Reset panel sizes", run: resetLayout }, "-", { label: "Frame everything", key: "Home", run: fitView }, { label: "Front view", run: () => viewFrom([0, 0.2, 1]) }, { label: "Right view", run: () => viewFrom([1, 0.2, 0]) }, { label: "Top view", run: () => viewFrom([0.001, 1, 0.001]) }, "-",
-    { label: "Show the grid", check: () => S.showGrid !== false, run: () => setShow("grid", S.showGrid === false) }, { label: "Show the hint bar", check: () => S.showHint !== false, run: () => setShow("hint", S.showHint === false) }, { label: "Show the bottom panel", check: () => !document.body.classList.contains("nobottom"), run: toggleBottom }];
+  const viewItems = [{ label: "Reset panel sizes", run: resetLayout }, { label: "Frame everything", key: "Home", run: fitView }, { label: "Show the bottom panel", check: () => !document.body.classList.contains("nobottom"), run: toggleBottom }];
   const helpItems = [{ label: "Quick tour of Play", run: () => startTour(true) }, { label: "Report a problem (copy the details)…", run: reportDialog }, { label: "What is in the app and what is coming", run: roadmapDialog }, { label: "Keyboard shortcuts", run: shortcutsDialog }, "-", { label: "Play guide on the website", run: () => window.open("https://github.com/notsabbir4/HumanLang/blob/main/docs/play.md", "_blank", "noopener") }];
   mb.append(
     h("a", { class: "brand", href: desktop ? "#" : "index.html", title: desktop ? "HumanLang Play" : "Back to the HumanLang website", onclick: desktop ? e => e.preventDefault() : null }, h("img", { class: "logo", src: new URL("./play-icon.png", import.meta.url).href, alt: "", width: 26, height: 26 }), h("span", { class: "bt" }, "Play")),
@@ -537,7 +534,7 @@ function buildChrome() {
       { head: "Export" }, { label: "HumanLang script (.hum)", run: exportHL }, ...(movie ? [{ label: "Render video (.webm)…", run: () => renderDialog("video") }, { label: "Render picture frames (.zip)…", run: () => renderDialog("frames") }, { label: "Save current picture (.png)", run: savePicture }, ...(CINE ? [{ label: "Cinematic still, path traced (.png)…", run: () => stillDialog() }] : [])]
         : [{ label: "Game as a web page (.html)", run: exportGame }, ...(window.hlDesktop && window.hlDesktop.exportGame ? [{ label: "Game as a program (a folder that runs on its own)…", run: exportProgram }] : []), { label: "Save current picture (.png)", run: savePicture }, ...(CINE ? [{ label: "Cinematic still, path traced (.png)…", run: () => stillDialog() }] : [])]), "-", { label: "Back to project list", run: () => { if (confirmLeave()) showGate(); } }]),
     menu("Edit", [{ label: "Undo", key: "Ctrl+Z", run: undo }, { label: "Redo", key: "Ctrl+Y", run: redo }, "-", { label: "Attach selected to the last one picked", key: "Ctrl+P", run: parentSelected }, { label: "Free from parent", key: "Alt+P", run: clearParentSel }, { label: "Save the selection as my asset…", run: () => makeAsset() }, "-", { label: "Duplicate", key: "Shift+D", run: duplicateSel }, { label: "Delete", key: "X", run: deleteSel }, { label: "Frame selected", key: "F", run: focusSel }]),
-    menu("Add", addItems), menu("View", viewItems), menu("Help", helpItems),
+    menu("View", viewItems), menu("Help", helpItems),
     h("span", { class: "grow" }), nameIn, h("span", { id: "savestate", class: "muted" }, ""));
   const tsep = () => h("span", { class: "tsep" });
   tbr.append(
@@ -570,9 +567,6 @@ function buildChrome() {
     h("hr"),
     CINE ? h("button", { class: "tool", id: "b-pt", title: "Preview with the path tracer (real bouncing light)", html: ic('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>') + "<span>Trace</span>", onclick: togglePT }) : null,
     h("button", { class: "tool", title: "Frame everything (Home)", html: ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>') + "<span>Frame</span>", onclick: fitView }),
-    h("button", { class: "tool", title: "Front view", html: ic('<rect x="5" y="5" width="14" height="14"/>') + "<span>Front</span>", onclick: () => viewFrom([0, 0.2, 1]) }),
-    h("button", { class: "tool", title: "Right view", html: ic('<path d="M5 5h14v14H5zM5 5l5 5"/>') + "<span>Right</span>", onclick: () => viewFrom([1, 0.2, 0]) }),
-    h("button", { class: "tool", title: "Top view", html: ic('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/>') + "<span>Top</span>", onclick: () => viewFrom([0.001, 1, 0.001]) }),
     !movie ? null : h("button", { class: "tool", id: "b-camview", title: "Look through the movie camera", html: ic('<rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3z"/>') + "<span>Camera</span>", onclick: toggleCamView })].filter(Boolean));
   setTool(S.tool); setSnap(S.snap);
   // right side
