@@ -1,0 +1,8 @@
+Play asset library
+
+Everything in this folder was made by Kenney (https://www.kenney.nl) and is released under Creative Commons Zero (CC0):
+http://creativecommons.org/publicdomain/zero/1.0/
+You can use it for personal, educational and commercial work. Crediting 'Kenney' or 'www.kenney.nl' is kind but not required.
+
+Packs: Retro Urban Kit 2.0, Blocky Characters 2.0, Retro Textures Fantasy, Development Essentials.
+Built with tools/build_play_library.py.

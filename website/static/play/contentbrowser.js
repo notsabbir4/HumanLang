@@ -18,6 +18,11 @@ export function installContentBrowser(S, H) {
     out["Lights"] = [["Sun", "sun"], ["Point", "point"], ["Spot", "spot"]].map(([n, k]) => ({ name: n + " light", icon: "\u2600", place: at => { const o = H.addObject("light", at && { position: [at.x, 5, at.z] }); o.light.kind = k; if (k === "sun") o.light.intensity = 3; else if (k === "spot") o.light.intensity = 120; else o.light.intensity = 40; H.changed("light"); } }));
     out["Characters and vehicles"] = [["Character", "builtin:mannequin"], ["Car", "builtin:car"]].map(([n, a]) => ({ name: n, thumb: () => thumbBuiltin(S.stage, a), icon: n === "Car" ? "\u{1F697}" : "\u{1F9CD}", place: at => H.addObject("model", Object.assign({ name: n, asset: a }, at ? { position: [at.x, 0, at.z] } : {})) }));
     out["Materials"] = (P.matlib || []).map(m => ({ name: m.name, thumb: () => thumbMaterial(m.material, S.stage), icon: "\u25D1", color: m.material.color, sub: "drop on an object", material: m.material, del: () => { P.matlib = P.matlib.filter(x => x !== m); H.commit("mat"); }, rename: n => { m.name = n; H.commit("mat"); } }));
+    (H.library ? H.library() : []).forEach(pk => {
+      out[pk.title + " (built in)"] = pk.items.map(it => pk.kind === "texture"
+        ? { name: it.name, icon: "\u25A6", thumb: () => H.libraryUrl(it.thumb), sub: "drop on an object", texture: it }
+        : { name: it.name, icon: "\u2B22", thumb: it.thumb ? () => H.libraryUrl(it.thumb) : null, sub: pk.credit, place: at => H.placeLibraryModel(it, at) });
+    });
     out["Sounds"] = (H.soundList ? H.soundList() : []).map(([k, n]) => ({ name: n, icon: "\u266A", sub: "drop on an object", sound: k }));
     return out;
   };
@@ -62,11 +67,12 @@ export function installContentBrowser(S, H) {
   }
   function place(it, at) {
     if (S.playing) return; const t = at || S.orbit.target;
-    if (it.material || it.sound) { const o = H.obj(); if (!o) return H.toast("Select an object first, then double-click. (Or drag it onto an object.)"); apply(it, o); return; }
+    if (it.material || it.sound || it.texture) { const o = H.obj(); if (!o) return H.toast("Select an object first, then double-click. (Or drag it onto an object.)"); apply(it, o); return; }
     it.place({ x: t.x, z: t.z });
   }
   function apply(it, o) {
     if (it.material) { o.material = Object.assign({}, o.material, JSON.parse(JSON.stringify(it.material))); H.changed("mat"); H.toast("Material put on " + o.name + "."); }
+    else if (it.texture) H.applyLibraryTexture(it.texture, o);
     else if (it.sound) { o.sound = Object.assign({}, o.sound, { clip: it.sound }); H.changed("snd"); H.toast("Sound put on " + o.name + "."); }
   }
   const stage = document.getElementById("stage");
@@ -74,7 +80,7 @@ export function installContentBrowser(S, H) {
   stage.addEventListener("drop", e => {
     const it = S.cbDrag; S.cbDrag = null; if (!it || S.playing) return; e.preventDefault();
     const st = S.stage, r = st.renderer.domElement.getBoundingClientRect(), nx = ((e.clientX - r.left) / r.width) * 2 - 1, ny = -(((e.clientY - r.top) / r.height) * 2 - 1);
-    if (it.material || it.sound) { const id = st.pick(nx, ny); const o = id && S.project.objects.find(x => x.id === id); if (!o) return H.toast("Drop it onto an object."); H.select(id); return apply(it, o); }
+    if (it.material || it.sound || it.texture) { const id = st.pick(nx, ny); const o = id && S.project.objects.find(x => x.id === id); if (!o) return H.toast("Drop it onto an object."); H.select(id); return apply(it, o); }
     const ray = new THREE.Raycaster(); ray.setFromCamera({ x: nx, y: ny }, st.editCam); const hit = new THREE.Vector3(); let at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit) ? hit : S.orbit.target;
     it.place({ x: at.x, z: at.z });
   });

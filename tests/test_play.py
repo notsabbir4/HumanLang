@@ -413,6 +413,22 @@ const st=__studio.stage.play;return [st.half.y>0.3,Math.abs(st.player.g.position
         self.assertTrue(r[0]); self.assertTrue(r[1]); self.assertGreaterEqual(r[2], 1)
         pg.evaluate("__studioApi.togglePlay()"); pg.close()
 
+    def test_built_in_library_models_and_textures(self):
+        pg = self.open("game", "blank")
+        pg.keyboard.press("Control+Space"); pg.wait_for_selector(".cb-side button")
+        cats = pg.eval_on_selector_all(".cb-side button", "b=>b.map(x=>x.textContent)")
+        self.assertTrue(any("Retro Urban Kit (built in)" in c for c in cats), cats)
+        self.assertTrue(any("Blocky Characters (built in)" in c for c in cats)); self.assertTrue(any("Textures" in c for c in cats))
+        pg.click(".cb-side button:has-text('Blocky Characters')"); pg.wait_for_selector(".cb-tile")
+        n = pg.evaluate("document.querySelectorAll('.cb-tile').length"); self.assertEqual(n, 18)
+        pg.dblclick(".cb-tile >> nth=0"); pg.wait_for_function("__studio.project.objects.some(o=>o.type==='model')", timeout=20000)
+        r = pg.evaluate("""async()=>{const P=__studio.project,o=P.objects.find(x=>x.type==='model'),a=P.assets[o.asset];await __studio.stage.measureModel(o.asset);return [o.name,a.from,a.data.startsWith('data:')]}""")
+        self.assertEqual(r[1], "characters/character-a.glb"); self.assertTrue(r[2])
+        pg.click(".cb-side button:has-text('Textures')"); pg.wait_for_selector(".cb-tile")
+        r = pg.evaluate("""async()=>{const o=__studioApi.addObject('cube',{name:'Wall'});__studio.stage.sync();document.querySelector('.cb-tile').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));await new Promise(r=>setTimeout(r,1500));return [o.material.texture,__studio.project.assets[o.material.texture]&&__studio.project.assets[o.material.texture].from]}""")
+        self.assertTrue(r[0] and r[1].startswith("textures/"), r)
+        self.assertEqual(self.errors, []); pg.close()
+
     def test_pbr_maps_load_by_name_and_reach_the_surface(self):
         pg = self.open("game", "blank")
         r = pg.evaluate("""async()=>{

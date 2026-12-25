@@ -719,7 +719,6 @@ export function paintColor(m, centers, radius, falloff, rgb, mode, strength) {
   next.forEach((t, i) => { col[i * 3] = t[0]; col[i * 3 + 1] = t[1]; col[i * 3 + 2] = t[2]; }); return next.size;
 }
 export function fillColor(m, rgb, verts) { const col = ensureColors(m), set = verts || Array.from({ length: vcount(m) }, (_, i) => i); set.forEach(i => { col[i * 3] = rgb[0]; col[i * 3 + 1] = rgb[1]; col[i * 3 + 2] = rgb[2]; }); }
-export function clearColors(m) { delete m.col; }
 /** the weight of one bone on a point (0 when it is not listed) */
 export function weightOf(m, v, bone) { const w = (m.w && m.w[v]) || []; for (let k = 0; k < w.length; k += 2) if (w[k] === bone) return w[k + 1]; return 0; }
 export function setWeight(m, v, bone, value) {

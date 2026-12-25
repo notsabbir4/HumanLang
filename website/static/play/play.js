@@ -224,7 +224,7 @@ function openProject(p, fresh) {
   tc.addEventListener("dragging-changed", e => { S.orbit.enabled = !e.value; if (!e.value) endDrag(); else S.dragStart = snapshotSel(); });
   tc.addEventListener("objectChange", () => { writeBack(); stage.render(); });
   stage.scene.add(tc); tc.setMode(S.tool);
-  installContentBrowser(S, { placeModel, makeVariant, updateAsset, addObject, addMesh, placeAsset, makeAsset, obj, select, commit, changed, toast, MESHES: ME.PRIMITIVES, soundList: () => { const o = []; Object.keys(C.SOUNDS).forEach(k => o.push(["builtin:" + k, C.SOUNDS[k]])); return o; } });
+  installContentBrowser(S, { library: () => LIBRARY.packs, libraryUrl, placeLibraryModel, applyLibraryTexture, placeModel, makeVariant, updateAsset, addObject, addMesh, placeAsset, makeAsset, obj, select, commit, changed, toast, MESHES: ME.PRIMITIVES, soundList: () => { const o = []; Object.keys(C.SOUNDS).forEach(k => o.push(["builtin:" + k, C.SOUNDS[k]])); return o; } });
   RIGUI = installRigUI(S, { h, sect, numField, selField, checkField, toast, commit, refreshInspector });
 const SELT = installSelectTools(S, { prefabs: () => S.project.prefabs || [], makeVariant, makeAsset, selObjs, obj, select, toast, changed, commit, addObject, setParent, busyEdit, duplicateSel, deleteSel, clearParentSel, rename });
   installBlenderNav(S, { sel: SELT, makeAsset, selObjs, parentSelected, clearParentSel, toast, busyEdit, obj, snapshotSel, writeBack, endDrag, focusSel, duplicateSel, deleteSel, editShape, fitView, select, changed, refreshValues, setTransformNow: (o, prop, v) => { setTransform(o, prop, v); changed("reset"); } });
@@ -1415,6 +1415,28 @@ async function importLibrary(ex) {
   commit("lib"); toast(n + " models are in Content > Models" + (bad ? " (" + bad + " could not be read)" : "") + ". Drag them into the 3D view. They keep their true size.", 7000);
   const cb = document.querySelector(".cb-open"); if (cb && n) { S.cbGoto = "Models"; cb.click(); }
   return null;
+}
+// ---------------------------------------------------------------- built-in asset library (library/index.json, made by tools/build_play_library.py; Kenney, CC0)
+const LIBRARY = { packs: [] };
+const libraryUrl = f => new URL("./library/" + f, import.meta.url).href;
+fetch(libraryUrl("index.json")).then(r => r.ok ? r.json() : { packs: [] }).then(j => { LIBRARY.packs = j.packs || []; S.refreshContent && S.refreshContent(); }).catch(() => { });
+/** the project keeps one copy of each library file it uses (found again by its file name) */
+async function libraryAsset(it, kind) {
+  const A = S.project.assets; let key = Object.keys(A).find(k => A[k].from === it.file);
+  if (key) return key;
+  const r = await fetch(libraryUrl(it.file)); if (!r.ok) throw new Error("not found");
+  key = (kind === "image" ? "tex" : "mdl") + C.uid();
+  A[key] = { name: it.file.split("/").pop(), kind, data: await readDataURL(await r.blob()), from: it.file }; return key;
+}
+async function placeLibraryModel(it, at) {
+  try { toast("Adding " + it.name + "…", 2500); const key = await libraryAsset(it, "glb"); const o = await placeModel(key, at); if (o) { o.name = it.name; S.stage.sync(); } return o; }
+  catch (e) { toast("Could not load " + it.name + " from the library.", 5000); return null; }
+}
+async function applyLibraryTexture(it, o) {
+  try {
+    const key = await libraryAsset(it, "image"), m = o.material; if (!m) return; m.texture = key; if (o.type === "model") m.mapsOn = true;
+    changed("mat"); refreshInspector(); toast(it.name + " put on " + o.name + ".");
+  } catch (e) { toast("Could not load that texture from the library.", 5000); }
 }
 async function placeModel(key, at) {
   const a = S.project.assets[key]; if (!a) return null; const m = await S.stage.measureModel(key);

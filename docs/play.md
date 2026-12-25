@@ -337,3 +337,9 @@ What Play still is not: it is one program thread with WebGL (three.js), it does 
 - **Car rig, independent way** (Car rig > Independent): build the bones yourself (or use the bones a model already has), then say which bone is the body and, for each wheel, which bone turns it and which one steers. The wheels turn around the bone's X axis and the model must face +Z.
 - Honest limits: four-wheeled cars only (trucks with six wheels and tracked vehicles are not rigged), no engine, gears or damage, and the steering wheel inside the car does not turn.
 
+
+## Built-in asset library (Kenney, CC0)
+
+Content Browser > "Retro Urban Kit (built in)", "Blocky Characters (built in)" and "Textures (built in)": 124 city pieces (walls, roads, trucks, trees, props), 18 blocky characters (with their animations) and 117+ textures. Double-click or drag a model into the view; double-click or drop a texture on an object to use it as its colour picture. A model is copied into your project the first time you use it, so saved projects and exported games keep working offline.
+- All of it is by Kenney (kenney.nl) under CC0, free for any use (see `website/static/play/library/LICENSE.txt`).
+- The files are rebuilt with `python3 tools/build_play_library.py <folder with the unzipped Kenney packs>`.

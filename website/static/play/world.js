@@ -124,7 +124,6 @@ export function updateTerrainLOD(g, camPos) {
 }
 
 // ---- scatter: many copies of one small mesh ---------------------------------------------------------------------------------------
-export const SCATTER_SHAPES = { pine: "Pine tree", rock: "Rock", bush: "Bush", grass: "Grass tuft", cube: "Cube", sphere: "Sphere" };
 function colored(geo, hex, jitter) { const c = new THREE.Color(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } geo.setAttribute("color", new THREE.BufferAttribute(a, 3)); return geo.index ? geo.toNonIndexed() : geo; }
 function shapeGeo(kind) {
   const keep = g => { g.deleteAttribute("uv"); return g; };
@@ -208,7 +207,6 @@ export async function autoLOD(root, camLike) {
 }
 
 // ---- live editing of a terrain (used by the landscape tools) ---------------------------------------------------------------------------
-export function terrainEditable(g) { const T = g.userData.terrain; return T && T.edit; }
 /** make the saved-grid editable (a terrain that was never edited gets an empty grid) and keep drawing from it */
 export function enableTerrainEdit(g) {
   const T = g.userData.terrain; if (T.edit.res) return T.edit; const e = newEdits(T.tp); T.edit.res = e.res; T.edit.delta = e.delta; T.edit.paint = null;

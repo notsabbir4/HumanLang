@@ -44,4 +44,3 @@ export function presetClip(kind, bones) {
   if (kind === "jump") return { name: "jump", duration: 0.8, loop: false, keys: [S(0, { UpperLeg_L: [0, 0, 0] }), S(0.2, { UpperLeg_L: [-40, 0, 0], UpperLeg_R: [-40, 0, 0], LowerLeg_L: [70, 0, 0], LowerLeg_R: [70, 0, 0], UpperArm_L: [20, 0, 0], UpperArm_R: [20, 0, 0], Spine: [15, 0, 0] }), S(0.5, { UpperLeg_L: [15, 0, 0], UpperLeg_R: [-15, 0, 0], LowerLeg_L: [20, 0, 0], LowerLeg_R: [40, 0, 0], UpperArm_L: [-120, 0, 0], UpperArm_R: [-120, 0, 0] }), S(0.8, { UpperLeg_L: [0, 0, 0] })] };
   const keys = []; for (let i = 0; i <= 4; i++) { const s = Math.sin(i / 4 * Math.PI * 2); keys.push(S(i / 4 * 3, { Chest: [s * 2.5, 0, 0], Spine: [s * 1.5, 0, 0], Head: [-s * 1.5, 0, 0], UpperArm_L: [0, 0, -2 - s * 1.5], UpperArm_R: [0, 0, 2 + s * 1.5] })); } return { name: "idle", duration: 3, loop: true, keys };
 }
-export function validateRig(r) { return !!(r && Array.isArray(r.bones) && r.bones.length); }

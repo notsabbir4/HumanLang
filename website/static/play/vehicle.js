@@ -5,7 +5,6 @@ import * as THREE from "three";
 const lerpAngle = (a, b, t) => { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * t; };
 
 /** A little car, about 4.2 long, 1.9 wide. Faces +z, wheels on y = 0. Parts named Wheel_FL/FR/RL/RR so they can spin and steer. */
-export const VEHICLE_STYLES = [["car", "Car"], ["truck", "Pickup truck"], ["buggy", "Buggy (open)"], ["boat", "Boat (floats on water)"]];
 export function makeCar(color, style) {
   style = style || "car";
   const root = new THREE.Group(), body = new THREE.Group(), col = new THREE.Color(color || "#c0392b"); body.name = "BodyGroup"; root.add(body);

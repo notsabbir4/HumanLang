@@ -1,6 +1,8 @@
 # Changelog
 
 ## Play 1.0 - "Forge" (unreleased; Play and HL now have separate version numbers)
+- Built-in asset library: the Kenney Retro Urban Kit, Blocky Characters and texture packs (CC0) are in the Content Browser, ready to place.
+- Clean-up: removed an unused logo file and 5 unused code pieces.
 - **Play: PBR textures, rigging for any model, car rigs.** Material tab: full PBR maps (colour, normal, roughness, metal, occlusion, height, glow, opacity), tiling, whole sets or zips loaded by file name, packed ORM, on shapes and on imported models. Rig tab: your own skeleton on any model (bones, parts that follow bones, smooth skin, cutting a mesh into loose pieces, clips). Car rig: Easy (mark the wheels, Play builds the rig and makes it drivable) and Independent (your own bones mapped to body and wheels).
 - **Games page: games made in Play.** The first one is Courier Run (Kenney assets, CC0). A "Play" game is one page shown in a frame, with a Full screen button.
 - **Play: fixes found by building a real game with a Kenney asset pack.** .glb models with outside pictures now keep their textures (no more white models). A zip or pick with many models fills Content > Models at true size. Imported-model heroes now touch pickups and goals (Play waits for models to load before starting). Deeper floor slab and safer start for walking models. The win screen shows the stealth rating only in stealth games.
