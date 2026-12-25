@@ -526,7 +526,7 @@ function buildChrome() {
     { label: "Character (rigged, with animations)", run: () => { const o = addObject("model", { name: "Character", asset: "builtin:mannequin", position: [S.orbit.target.x, 0, S.orbit.target.z] }); o.anim.clip = "Idle"; S.stage.sync(); changed("anim"); } },
     "-", { label: "Import 3D model (.glb .gltf .fbx .obj .dae .stl .ply .zip)…", run: importModel }, { label: "Import sound (.wav, .mp3, .ogg)…", run: () => importSound() }];
   const mb = h("div", { class: "menubar" }), tbr = h("div", { class: "toolbar" });
-  const viewItems = [{ label: "Reset panel sizes", run: resetLayout }, { label: "Frame everything", key: "Home", run: fitView }, { label: "Show the bottom panel", check: () => !document.body.classList.contains("nobottom"), run: toggleBottom }];
+  const viewItems = [{ label: "Reset panel sizes", run: resetLayout }, { label: "Frame everything", key: "Home", run: fitView }];
   const helpItems = [{ label: "Quick tour of Play", run: () => startTour(true) }, { label: "Report a problem (copy the details)…", run: reportDialog }, { label: "What is in the app and what is coming", run: roadmapDialog }, { label: "Keyboard shortcuts", run: shortcutsDialog }, "-", { label: "Play guide on the website", run: () => window.open("https://github.com/notsabbir4/HumanLang/blob/main/docs/play.md", "_blank", "noopener") }];
   mb.append(
     h("a", { class: "brand", href: desktop ? "#" : "index.html", title: desktop ? "HumanLang Play" : "Back to the HumanLang website", onclick: desktop ? e => e.preventDefault() : null }, h("img", { class: "logo", src: new URL("./play-icon.png", import.meta.url).href, alt: "", width: 26, height: 26 }), h("span", { class: "bt" }, "Play")),
@@ -740,8 +740,8 @@ function panelMaterial(ins) {
   }
   ins.append(sect("Surface", h("div", { class: "chips" }, PRESETS.map(([n, v]) => h("button", { class: "chip", onclick: () => { Object.assign(m, v); if (n === "Glow" && m.emissive === "#000000") m.emissive = "#ffffff"; ch(); refreshValues(); } }, n))),
     colorField("Colour", () => m.color, v => { m.color = v; ch(); }), rangeField("Metal", () => m.metalness, v => { m.metalness = v; ch(); }, 0, 1, 0.01), rangeField("Roughness", () => m.roughness, v => { m.roughness = v; ch(); }, 0, 1, 0.01),
-    rangeField("Opacity", () => m.opacity, v => { m.opacity = v; ch(); }, 0.05, 1, 0.01)));
-  ins.append(sect("Glow", colorField("Glow colour", () => m.emissive, v => { m.emissive = v; ch(); }), rangeField("Glow strength", () => m.emissiveIntensity, v => { m.emissiveIntensity = v; ch(); }, 0, 10, 0.1)));
+    rangeField("Opacity", () => m.opacity, v => { m.opacity = v; ch(); }, 0.05, 1, 0.01),
+    colorField("Glow colour", () => m.emissive, v => { m.emissive = v; ch(); }), rangeField("Glow strength", () => m.emissiveIntensity, v => { m.emissiveIntensity = v; ch(); }, 0, 10, 0.1)));
   ins.append(matGraphSection(o));
   ins.append(pbrSection(o, ch));
 }
@@ -1175,9 +1175,9 @@ function setupCurveDrag() {
 function panelMesh(ins) {
   const o = obj(); if (!o) return;
   const isMesh = o.type === "mesh" && o.mesh, M = () => { toMesh(o); return o.mesh; }, bump = tag => { o.mesh.rev = nextRev(); S.stage.sync(); commit(tag || "mesh"); if (S.modeler && S.modeler.active) S.modeler.rebuild(); };
-  ins.append(sect("Model it", h("p", { class: "muted" }, "Shape it with points, edges and faces, or sculpt it like clay. Press Tab with the shape selected."),
+  ins.append(sect("Model it", h("p", { class: "muted" }, "Shape it with points, edges and faces, or sculpt it like clay. Press Tab with the shape selected." + (o.type === "mesh" && o.mesh ? "" : " This is a basic shape: editing turns it into a mesh (it looks the same until you change it).")),
     h("div", { class: "chips" }, h("button", { class: "btn pri", onclick: () => editShape("edit") }, "Edit shape (Tab)"), h("button", { class: "btn", onclick: () => editShape("sculpt") }, "Sculpt"))));
-  if (!isMesh) { ins.append(sect("Note", h("p", { class: "muted" }, "This is a basic shape. Editing turns it into a mesh you can shape freely (it looks the same until you change it)."))); return; }
+  if (!isMesh) return;
   const m = o.mesh;
   if (m.gn || m.curve) panelProc(ins, o);
   ins.append(sect("Look", rangeField("Smooth shading angle", () => m.smooth != null ? m.smooth : 35, v => { m.smooth = Math.round(v); bump("shade"); }, 0, 180, 1),
