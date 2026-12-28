@@ -1,6 +1,7 @@
 # Changelog
 
-## Play 1.0 - "Forge" (unreleased; Play and HL now have separate version numbers)
+## 0.9.2 - 2026-12-29 - "Forge" (Play 1.0)
+This release is **Play 1.0 "Forge"**. The HumanLang language itself did not change; the 0.9.2 number labels the release files. Play and HL now have separate version numbers (Play 1.0 / HL 0.9.2).
 - Built-in asset library: the Kenney Retro Urban Kit, Blocky Characters and texture packs (CC0) are in the Content Browser, ready to place.
 - Clean-up: removed an unused logo file and 5 unused code pieces; each thing now has one place: no second Add menu, no second view-options button in the 3D view, and the Front/Right/Top views only in the view pill and the gizmo; Glow is part of Surface, the one-line Note section on basic shapes is part of Model it, and the bottom panel has one toggle (the status bar) besides the Script button.
 - **Play: PBR textures, rigging for any model, car rigs.** Material tab: full PBR maps (colour, normal, roughness, metal, occlusion, height, glow, opacity), tiling, whole sets or zips loaded by file name, packed ORM, on shapes and on imported models. Rig tab: your own skeleton on any model (bones, parts that follow bones, smooth skin, cutting a mesh into loose pieces, clips). Car rig: Easy (mark the wheels, Play builds the rig and makes it drivable) and Independent (your own bones mapped to body and wheels).
