@@ -21,7 +21,7 @@ async function exportStandalone({ execPath, platform, destParent, name, html }) 
   const title = clean(name), plat = platform || process.platform;
   let srcRoot, destRoot, resDir, exeDir, exeName = path.basename(execPath);
   if (plat === "darwin") {
-    const i = execPath.indexOf(".app/"); if (i < 0) throw new Error("Could not find the Play app to copy.");
+    const i = execPath.replace(/\\/g, "/").indexOf(".app/"); if (i < 0) throw new Error("Could not find the Play app to copy.");
     srcRoot = execPath.slice(0, i + 4); destRoot = path.join(destParent, title + ".app"); resDir = path.join(destRoot, "Contents", "Resources"); exeDir = path.join(destRoot, "Contents", "MacOS");
   } else { srcRoot = path.dirname(execPath); destRoot = path.join(destParent, title); resDir = path.join(destRoot, "resources"); exeDir = destRoot; }
   if (fs.existsSync(destRoot)) throw new Error("There is already something called \"" + path.basename(destRoot) + "\" in that folder. Pick another folder, or rename the game.");
