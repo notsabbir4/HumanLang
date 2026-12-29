@@ -16,6 +16,8 @@ jobs:
           - { os: macos-latest, name: mac, file: "HumanLang-Play-mac.dmg" }
           - { os: ubuntu-latest, name: linux, file: "HumanLang-Play-linux.AppImage" }
     runs-on: ${{ matrix.os }}
+    # GitHub's Mac machines are sometimes not available for a long time. A missing Mac app must not block the whole release.
+    continue-on-error: ${{ matrix.name == 'mac' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
