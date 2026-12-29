@@ -12,3 +12,4 @@ desktop/app/
 desktop/dist/
 desktop/node_modules/
 desktop/VERSION
+!desktop/build/
